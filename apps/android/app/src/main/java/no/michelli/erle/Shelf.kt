@@ -145,11 +145,48 @@ object Shelf {
         keep(c, Sheet(name, "", ""))
     }
 
-    /** Newest first, with those made here and not yet on the laptop. */
-    fun list(c: Context): List<Entry> {
+    /** Newest first, with those made here and not yet on the laptop. The same list until one changes. */
+    @Synchronized fun list(c: Context): List<Entry> {
         val all = onLaptop(c)
-        val here = waits(c).filter { name -> all.none { it.name == name } }.map { Entry(it, file(c, it).lastModified()) }
-        return (all + here).sortedByDescending { it.changed }
+        val waits = waits(c)
+        listed?.let { (of, with, list) -> if (of === all && with == waits) return list }
+        val names = if (waits.isEmpty()) emptySet() else all.mapTo(HashSet()) { it.name }
+        val here = waits.filter { it !in names }.map { Entry(it, file(c, it).lastModified()) }
+        return (all + here).sortedByDescending { it.changed }.also { listed = Triple(all, waits, it) }
+    }
+
+    private var listed: Triple<List<Entry>, List<String>, List<Entry>>? = null
+
+    /** Whether this document can be opened with the laptop out of reach. */
+    @Synchronized fun here(c: Context, name: String) = name in sheets || file(c, name).exists()
+
+    private val finder = Executors.newSingleThreadExecutor()
+
+    /**
+     * The documents with this in them, each with its line. The laptop is asked, first for those
+     * with the words and then for those that are about it, and [found] is told of each. With the
+     * laptop out of reach it is what this phone has. [still] is asked before anything is begun.
+     */
+    fun find(c: Context, typed: String, still: () -> Boolean, found: (List<Pair<String, String>>) -> Unit) {
+        val app = c.applicationContext
+        finder.execute {
+            for (near in listOf(false, true)) {
+                if (!still() || (near && Looking.pattern(typed) != null)) return@execute
+                val reply = ask(app, "/docs/find", JSONObject().put("words", typed).put("near", near))
+                val all = if (reply is Laptop.Reply.Body) JSONObject(reply.text).getJSONArray("found").let { hits ->
+                    (0 until hits.length()).map { hits.getJSONObject(it) }.map { it.getString("name") to it.getString("line") }
+                } else findHere(app, typed)
+                ui.post { if (still()) found(all) }
+                if (reply !is Laptop.Reply.Body) return@execute
+            }
+        }
+    }
+
+    private fun findHere(c: Context, typed: String): List<Pair<String, String>> {
+        val looking = Looking.of(typed) ?: return emptyList()
+        val times = list(c).associate { it.name to it.changed }
+        val names = dir(c, "notes").listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { json(it)?.optString("name") }
+        return names.filter { it in times }.sortedByDescending { times[it] }.mapNotNull { name -> sheet(c, name)?.let { looking.line(it.page) }?.let { name to it } }.take(50)
     }
 
     @Volatile private var there: List<Entry>? = null
@@ -274,6 +311,27 @@ object Shelf {
         val told = JSONObject(answer)
         if (told.has("note")) synchronized(this) { keep(c, (sheet(c, name) ?: Sheet(name, "", "")).read(told.getString("note"))) }
     }
+
+    /**
+     * A document about to be opened for the first time is asked for at once, past whatever waits
+     * in [line]. The answer is for an empty place only: by then the page may have been read, and
+     * written on.
+     */
+    fun fetch(c: Context, name: String) {
+        val app = c.applicationContext
+        if (here(app, name)) return
+        first.execute {
+            val note = ask(app, "/doc", JSONObject().put("name", name).put("brief", true)) as? Laptop.Reply.Body ?: return@execute
+            synchronized(this) {
+                if (here(app, name)) return@execute
+                read(app, name, note.text)
+                seen[name] = JSONObject(note.text).optLong("stamp")
+            }
+            tell()
+        }
+    }
+
+    private val first = Executors.newSingleThreadExecutor()
 
     /** What there is, and the open document again if it has changed. */
     private fun look(c: Context, open: String?): String? {

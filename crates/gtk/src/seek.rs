@@ -110,10 +110,9 @@ impl Ui {
     }
 
     /// A document was opened for the words in it: go to them, and the next key goes on.
-    pub fn seek_from_here(self: &Rc<Self>, typed: &str) {
+    pub fn seek_from_here(self: &Rc<Self>, typed: &str, line: &str) {
         let text = self.sheet.text();
-        let first = Looking::of(typed).map(|l| l.marks(&text)).and_then(|m| m.into_iter().next());
-        if let Some(first) = first {
+        if let Some(first) = Looking::of(typed).and_then(|l| l.at(&text, line)) {
             self.seek.last.replace(typed.into());
             self.sheet.go(text[..first.start].chars().count());
         }

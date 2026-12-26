@@ -69,7 +69,8 @@ Notes/                      the folder you chose
   `heard = spelling`, one to a line, as today.
 - **The key and the settings are not in the folder.** A vault is often synced, and a key must not
   be. They stay in `~/.config/erle`.
-- **The phone has no folder of its own.** It asks the laptop, which has the vault.
+- **The phone has no folder of its own.** It asks the laptop, which has the vault, and keeps what
+  has been opened on it ("The list on the phone").
 
 Elg's `vault.rs` (the index) and `templates.rs` (reading the folder) are the code to start from.
 
@@ -151,7 +152,7 @@ folder. The editor is shown running text only: not headings, properties, code, t
 What is said into a document is also kept as it was heard, in the day's note under `Walks/`.
 `docs/api.md` is everything the phone asks, in one place.
 
-Not yet done: nothing on the phone uses this. `spec/Document.tla` holds its promises, checked and broken on purpose
+`spec/Document.tla` holds its promises, checked and broken on purpose
 like the first.
 
 ## Finding, as built
@@ -184,6 +185,20 @@ The sidebar is the folders and nothing else. It hides, stays as it was left, and
 lies over the page. A folder shows its fifty newest, and more as you come near the end of them.
 
 Not there: finding in several documents and changing them all, and replacing.
+
+### The list on the phone, as built
+
+- **The phone has the names and dates of everything, and the words of what has been opened on it.**
+  Those can be read and written on with the laptop out of reach. The others are in lighter ink then.
+- **Newest first, with the dates in the margin.** A date is said once for all that follow, and stays
+  at the top while they pass.
+- **The folders are words over the list**: where you are, then the folders in it. Back goes out again.
+- **A handle at the edge** goes anywhere in the list and says the month. A page longer than three
+  screens has the same handle, and there it says the heading.
+- **The field finds the way Files does.** Names come from the phone itself, what is inside from the
+  laptop. With the laptop out of reach it looks in the words the phone has. What was found opens at
+  the place, marked until you type.
+- **A document opened for the first time is asked for when it is tapped**, not when its page is up.
 
 ## The editor, as built
 

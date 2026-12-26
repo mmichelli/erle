@@ -86,17 +86,6 @@ data class Sheet(val name: String, val base: String, val now: String,
         fun leaf(name: String) = name.substringAfterLast('/')
         fun within(name: String) = name.substringBeforeLast('/', "")
 
-        /** How well a name answers what was typed: 0 is the name itself, and null is not at all. */
-        fun answers(name: String, typed: String): Int? = leaf(name).let { leaf ->
-            when {
-                leaf.equals(typed, ignoreCase = true) || name.equals(typed, ignoreCase = true) -> 0
-                leaf.startsWith(typed, ignoreCase = true) -> 1
-                leaf.contains(typed, ignoreCase = true) -> 2
-                name.contains(typed, ignoreCase = true) -> 3
-                else -> null
-            }
-        }
-
         /** What turns [from] into [to], in one piece: from, until, and what stands there instead. */
         fun change(from: String, to: String): Triple<Int, Int, String>? {
             if (from == to) return null

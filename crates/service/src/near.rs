@@ -32,8 +32,24 @@ const BATCH: usize = 8;
 /// How long a document is left alone before it is read: it may still be written in.
 const QUIET: Duration = Duration::from_secs(5);
 
+/// A note without its properties, the lines between `---` at its top. They are not about anything.
+fn body(text: &str) -> &str {
+    let mut at = 0;
+    for (n, line) in text.split_inclusive('\n').enumerate() {
+        at += line.len();
+        match (n, line.trim_end()) {
+            (0, "---") => {}
+            (0, _) => return text,
+            (_, "---") => return &text[at..],
+            _ => {}
+        }
+    }
+    text
+}
+
 /// A document cut where it has blank lines, into pieces of a paragraph or two. A heading starts one.
 fn passages(text: &str) -> Vec<&str> {
+    let text = body(text);
     let mut all = Vec::new();
     let (mut from, mut at) = (0, 0);
     let mut blank = true;
@@ -324,6 +340,8 @@ mod tests {
         let words = |t: &str| t.split_whitespace().collect::<String>();
         assert_eq!(words(&all.concat()), words(&text), "only blank lines are");
         assert!(all.iter().all(|p| p.len() <= PASSAGE * 2 + 1), "{:?}", all.iter().map(|p| p.len()).collect::<Vec<_>>());
+        assert_eq!(passages("---\ntags: [river]\n---\n\nWarm.\n"), ["\nWarm.\n"], "but the properties");
+        assert_eq!(passages("---\nNever ended.\n").concat(), "---\nNever ended.\n");
         assert!(passages("\n---\n").is_empty() && passages("").is_empty());
         assert_eq!(line("# Two\n\n- Said **so**.\n"), "Said **so**.");
     }

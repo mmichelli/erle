@@ -241,9 +241,9 @@ impl Ui {
             match hit {
                 Hit::Named(name) => on.pick(&name),
                 Hit::New(name) => return on.named(&name, &naming),
-                Hit::Inside(name, _) => {
+                Hit::Inside(name, line) => {
                     on.pick(&name);
-                    on.seek_from_here(field.text().trim());
+                    on.seek_from_here(field.text().trim(), &line);
                 }
             }
             on.sheet.view.grab_focus();

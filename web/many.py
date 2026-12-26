@@ -88,23 +88,24 @@ def window(side, title, body):
 
 PAGE = ('<div class="column"><h2>Pricing</h2><p>The lira dropped twenty per cent in March and we ate all of it. I don’t want to touch prices '
         'before April, because half our customers are on yearly deals.</p><h2>Go-live</h2><p>Istanbul goes live on the ninth.</p></div>')
-windows = [
-    ("The laptop", "Folders are closed, and say how many. In a folder, newest first.",
-     window('<div class="find"><span>Find or new</span></div>' + tree(
+TREE = tree(
          (0, "›", "Archive", "14,212", 0), (0, "›", "Home", "318", 0), (0, "⌄", "Work", "2,940", 0), (1, "›", "2025", "1,104", 0),
          (1, "›", "Customers", "1,371", 0), (1, "›", "People", "86", 0), (1, "", "Board paper", "", 1), (1, "", "Pricing", "", 0),
-         (1, "", "Budget", "", 0), (1, "", "Offsite", "", 0), (1, "", "Supplier terms", "", 0), (1, "", "Roadmap", "", 0)), "Board paper", PAGE)),
-    ("Find, on the laptop", "One field, as on the phone. Esc brings the tree back.",
-     window('<div class="find">pric<u></u></div><div class="hits">'
+         (1, "", "Budget", "", 0), (1, "", "Offsite", "", 0), (1, "", "Supplier terms", "", 0), (1, "", "Roadmap", "", 0))
+windows = [
+    ("The laptop", "Folders are closed, and say how many. In a folder, newest first.",
+     window(TREE, "Board paper", PAGE)),
+    ("Files, on the laptop", "A name, a word, a pattern or a subject. Esc closes it.",
+     window(TREE, "Board paper", PAGE + '<div class="files"><div class="find">pric<u></u></div><div class="hits">'
             '<div class="on"><span><b>Pric</b>ing</span><small>Work</small></div><div><span>Old <b>pric</b>e list</span><small>Archive</small></div>'
             '<div><span><b>pric</b></span><small>New in Work</small></div>'
             '<div class="in"><span>Board paper</span><small>…want to touch <b>pric</b>es before April.</small></div>'
-            '<div class="in"><span>Istanbul</span><small>They asked for the <b>pric</b>e twice.</small></div></div>', "Board paper", PAGE)),
+            '<div class="in"><span>Istanbul</span><small>They asked for the <b>pric</b>e twice.</small></div></div></div>')),
 ]
 
 logic = [
-    ("Fifty at a time", "The laptop sends the next before you reach the end. The handle knows the whole length from the start."),
-    ("Asked at the laptop", "Finding looks at every name and inside every document. Out of reach, it looks at what the phone has."),
+    ("Fifty at a time", "The laptop draws the next before you reach the end. The phone has every name and date, so its handle knows the whole length."),
+    ("Asked at the laptop", "Finding looks at every name and inside every document. Out of reach, the phone looks in what has been opened on it."),
     ("Your place is kept", "Open a document, come back: same folder, same row."),
     ("Nothing moves under your finger", "What changes elsewhere waits until you stop scrolling."),
     ("Short lists stay short", "No folders, no row of words. One screen of documents, no handle."),
@@ -139,11 +140,12 @@ figure { margin: 0; } figcaption { margin-top: var(--apart); } figcaption b { di
 .keys { display: grid; gap: .4rem; padding: var(--close) var(--joined) var(--apart); background: var(--line); } .keys div { display: flex; justify-content: center; gap: .25rem; }
 .keys i { flex: 0 0 8.8%; height: 2.6rem; border-radius: .35rem; background: var(--sheet); font: 500 1rem/2.6rem var(--body); text-align: center; } .keys .wide { flex-basis: 60%; } .keys .go { flex-basis: 16%; }
 .windows { display: grid; gap: var(--section); margin-top: 4rem; }
-.window { display: grid; grid-template-columns: 240px 1fr; height: 36rem; border-radius: var(--corner); overflow: hidden; box-shadow: var(--lift); background: var(--sheet); font: 400 14px/20px var(--body); }
+.window { position: relative; display: grid; grid-template-columns: 240px 1fr; height: 36rem; border-radius: var(--corner); overflow: hidden; box-shadow: var(--lift); background: var(--sheet); font: 400 14px/20px var(--body); }
 .side { background: var(--ground); border-right: 1px solid var(--line); padding: 0 8px; } .brand { display: block; height: 48px; font: 600 14px/48px var(--body); text-align: center; }
-.window .find { font: 400 14px/20px var(--body); padding: 8px 12px; } .side > .find { margin-bottom: 8px; }
+.window .find { font: 400 14px/20px var(--body); padding: 8px 12px; }
 .t { display: flex; align-items: center; height: 36px; padding-right: 12px; border-radius: 8px; font-weight: 600; } .t span { flex: 1; } .t s { text-decoration: none; width: 18px; color: var(--soft); }
 .t small, .hits small { font: 400 14px/20px var(--body); color: var(--soft); font-variant-numeric: tabular-nums; } .doc { font-weight: 400; } .t.on, .hits .on { background: var(--line); }
+.files { position: absolute; top: 72px; left: 50%; width: 560px; margin-left: -280px; padding: 8px; background: var(--float); border-radius: var(--corner); box-shadow: var(--lift); }
 .hits div { padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; gap: 8px; } .hits .in { display: block; } .hits .in small { display: block; } .hits b { font-weight: 600; } .hits small b { color: var(--ink); }
 .bar { height: 48px; line-height: 48px; text-align: center; border-bottom: 1px solid var(--line); } .column { width: 640px; margin: 32px auto; font: var(--text); } .column h2 { font: 700 24px/32px var(--display); margin: 24px 0 4px; } .column p { margin: 0 0 12px; }
 dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--part) var(--section); margin: 4rem 0 0; } dt { font: var(--heading); } dd { margin: var(--joined) 0 0; font: var(--meta); color: var(--soft); }

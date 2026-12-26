@@ -81,6 +81,16 @@ impl Looking {
         }
     }
 
+    /// Where to open a document that was found with this `line` of it shown: at the words in that
+    /// line, or, when it was found by what it is about, at the line.
+    pub fn at(&self, text: &str, line: &str) -> Option<Range<usize>> {
+        let line = line.trim_start_matches('…');
+        let marks = self.marks(text);
+        let Some(from) = text.find(line).filter(|_| !line.is_empty()) else { return marks.into_iter().next() };
+        let shown = from..from + line.len();
+        Some(marks.into_iter().find(|m| m.start >= shown.start && m.start < shown.end).unwrap_or(shown))
+    }
+
     /// Where in `text` what is looked for stands: as it was typed, or else each of its words.
     pub fn marks(&self, text: &str) -> Vec<Range<usize>> {
         let whole = self.places(text);
@@ -138,6 +148,17 @@ mod tests {
         assert_eq!(line("prices", text), Some((0, "Old prices".into())));
         assert_eq!(line("oslo bergen", text), None);
         assert_eq!(line("ærlig", "Helt ÆRLIG talt"), Some((0, "Helt ÆRLIG talt".into())));
+    }
+
+    #[test]
+    fn a_found_document_opens_at_the_line_that_was_shown() {
+        let text = "# Price\n\nTaket må tettes.\n\nThe price is late.\n";
+        let at = |typed: &str, line: &str| Looking::of(typed).unwrap().at(text, line).map(|p| &text[p]);
+        assert_eq!(at("price", "…price is late."), Some("price"));
+        assert_eq!(Looking::of("price").unwrap().at(text, "The price is late.").unwrap().start, text.rfind("price").unwrap());
+        assert_eq!(at("leaking roof", "Taket må tettes."), Some("Taket må tettes."));
+        assert_eq!(at("price", "Changed since."), Some("Price"));
+        assert_eq!(at("roof", ""), None);
     }
 
     #[test]

@@ -9,6 +9,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.BackgroundColorSpan
 import android.text.style.*
 import androidx.appcompat.widget.AppCompatEditText
 
@@ -67,6 +68,7 @@ class Paper(c: Context) : AppCompatEditText(c) {
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable) {
                 if (dressing) return
+                sought(null)
                 breaks(s, start, gone, come)
                 dress()
             }
@@ -154,6 +156,18 @@ class Paper(c: Context) : AppCompatEditText(c) {
                 Marks.Look.LINK -> put(Under(), from, to)
             }
         }
+    }
+
+    /** The heading that [place] is under, or nothing. */
+    fun heading(place: Int) = rows.subList(0, rows.binarySearch { it.start.compareTo(place) }.let { if (it < 0) -it - 1 else it + 1 })
+        .asReversed().firstOrNull { it.line == Marks.Line.HEADING }?.said ?: ""
+
+    private var here: BackgroundColorSpan? = null
+
+    /** Mark what was looked for. Typing takes the mark away. */
+    fun sought(at: IntRange?) {
+        here?.let { text?.removeSpan(it) }
+        here = at?.let { BackgroundColorSpan(Look.rule(context)).also { mark -> text?.setSpan(mark, at.first, at.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
     }
 
     private fun sp(n: Float) = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, n, resources.displayMetrics).toInt()

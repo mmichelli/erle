@@ -17,20 +17,26 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.roundToInt
 
 /** One document: a page to write on, and the control to speak into it. */
 class Page : AppCompatActivity() {
     companion object {
         private const val NAME = "name"
+        private const val FIND = "find"
+        private const val LINE = "line"
         private const val LOOK = 2500L
         private const val SETTLED = 800L
 
-        fun of(c: Context, name: String) = Intent(c, Page::class.java).putExtra(NAME, name)
+        /** [find] is what was looked for, and [line] what was shown of the page: it opens there. */
+        fun of(c: Context, name: String, find: String? = null, line: String? = null) = Intent(c, Page::class.java)
+            .putExtra(NAME, name).putExtra(FIND, find).putExtra(LINE, line)
     }
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var name: String
     private lateinit var paper: Paper
+    private lateinit var scroll: ScrollView
     private lateinit var ring: Halo
     private lateinit var line: TextView
     private lateinit var undo: View
@@ -48,12 +54,16 @@ class Page : AppCompatActivity() {
     private var unheard = 0
     private var showing = false
 
+    /** What was looked for, until the page has been there. */
+    private var find: String? = null
+
     /** The page as the shelf last knew it. */
     private var shown = ""
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         name = intent.getStringExtra(NAME)!!
+        find = intent.getStringExtra(FIND).takeIf { b == null }
         setContentView(screen())
         Shelf.opened(this, name)
         show()
@@ -121,6 +131,28 @@ class Page : AppCompatActivity() {
         }
         back()
         slips()
+        val looking = find?.takeIf { sheet != null && paper.length() > 0 }?.let(Looking::of) ?: return
+        find = null
+        looking.at(paper.text.toString(), intent.getStringExtra(LINE) ?: "")?.let { at -> paper.post { goTo(at) } }
+    }
+
+    /** Bring what was looked for into view, a third down the page, and mark it until something is typed. */
+    private fun goTo(at: IntRange) {
+        val layout = paper.layout ?: return
+        if (at.last >= paper.length()) return
+        paper.sought(at)
+        scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(at.first)) - scroll.height / 3)
+    }
+
+    /** A long page, as the handle moves it. It says the heading. */
+    private val way = object : Handle.Way {
+        private fun most() = paper.height - scroll.height
+        override fun at() = if (paper.height < scroll.height * 3) null else (scroll.scrollY / most().toFloat()).coerceIn(0f, 1f)
+        override fun go(to: Float) = scroll.scrollTo(0, (to * most()).roundToInt())
+        override fun says(): String {
+            val layout = paper.layout ?: return ""
+            return paper.heading(layout.getLineStart(layout.getLineForVertical(scroll.scrollY + scroll.height / 3)))
+        }
     }
 
     /** Mark the words that may be wrong, and offer what could stand in one of them. */
@@ -237,9 +269,18 @@ class Page : AppCompatActivity() {
         line = Look.label(TextView(this), 14f, Look.faint(this)).apply { gravity = Gravity.CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val list = Look.sign(this, R.drawable.ic_docs, "Documents") { finish() }
         undo = Look.sign(this, R.drawable.ic_undo, "Undo") { undo() }
-        val sheet = ScrollView(this).apply { isFillViewport = true; addView(paper, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
-        sheet.setOnScrollChangeListener { _, _, _, _, _ -> paper.scrolled() }
-        sheet.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> paper.scrolled() }
+        scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+            addView(paper, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val handle = Handle(this, way)
+        val sheet = FrameLayout(this).apply {
+            addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(handle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> paper.scrolled(); handle.invalidate() }
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> paper.scrolled() }
         val reach = FrameLayout(this).apply {
             addView(undo, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START or Gravity.CENTER_VERTICAL))
             addView(ring, FrameLayout.LayoutParams(dp(88f), dp(88f), Gravity.CENTER))

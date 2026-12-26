@@ -77,12 +77,6 @@ class SheetTest {
         assertTrue(note.waiting && note.sent == null)
     }
 
-    @Test fun `the document itself answers before what only begins with it or holds it`() {
-        val names = listOf("Work/Planning", "Plan/Other", "The plan", "Work/Plan", "Milk")
-        assertEquals(listOf("Work/Plan", "Work/Planning", "The plan", "Plan/Other"),
-                     names.filter { Sheet.answers(it, "plan") != null }.sortedBy { Sheet.answers(it, "plan") })
-    }
-
     @Test fun `a key typed while a change from the laptop was on its way takes nothing away`() {
         val was = "One\n\nTwo\n\nThree"
         assertEquals("One\n\nTwo\n\nThree!\n\nFour", Sheet.both(was, "One\n\nTwo\n\nThree!", "$was\n\nFour"))
