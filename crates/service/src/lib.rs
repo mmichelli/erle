@@ -263,6 +263,10 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let Some(root) = &app.folder else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "no folder");
     };
+    // One at a time: a change reads the note, changes it and writes it, and two at once would
+    // have the second write over the first.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
     if path == "/docs" {
         return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates()}));
