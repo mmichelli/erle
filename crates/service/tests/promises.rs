@@ -643,3 +643,18 @@ async fn a_document_is_not_made_twice_and_needs_the_key() {
     let (code, _) = desk.post("/docs", Some("wrong"), b"{}".to_vec()).await;
     assert_eq!(code, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn changes_at_the_same_moment_all_land() {
+    let desk = Arc::new(desk(Setup::default()));
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    let all: Vec<_> = (0..12).map(|n| {
+        let desk = desk.clone();
+        tokio::spawn(async move { desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"add": {"text": format!("line {n}"), "kind": "said"}}})).await.0 })
+    }).collect();
+    for one in all {
+        assert_eq!(one.await.unwrap(), StatusCode::OK);
+    }
+    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Pricing"})).await;
+    assert_eq!(doc["blocks"].as_array().unwrap().len(), 12);
+}

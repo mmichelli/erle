@@ -135,8 +135,9 @@ A note changed in Obsidian is read as it stands the next time it is asked for. F
 whole or not at all. A name cannot point outside the folder. With a folder, the style sheet is
 `Style sheet.md` in it.
 
-Not yet done: nothing on the phone uses this, walks are not kept, and two changes at the same
-moment to one document are not guarded against. `spec/Document.tla` holds its promises, checked and broken on purpose
+Changes are taken one at a time, so two at the same moment both land.
+
+Not yet done: nothing on the phone uses this, and walks are not kept. `spec/Document.tla` holds its promises, checked and broken on purpose
 like the first.
 
 ## The editor, as built
