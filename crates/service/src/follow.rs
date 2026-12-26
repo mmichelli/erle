@@ -154,6 +154,23 @@ impl Follow {
     }
 }
 
+/// Whether the key and the notes may go to this address: over https, or on a private network,
+/// where the VPN or the house is the encryption. The phone has the same rule, in `Laptop.kt`.
+fn may_go_to(address: &str) -> bool {
+    let Some(rest) = address.strip_prefix("http://") else { return address.starts_with("https://") };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("").to_lowercase();
+    if let Some(six) = host.strip_prefix('[').and_then(|h| h.split(']').next()) {
+        return six.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local());
+    }
+    let name = host.split(':').next().unwrap_or("");
+    if let Ok(ip) = name.parse::<std::net::Ipv4Addr>() {
+        let [a, b, ..] = ip.octets();
+        return ip.is_loopback() || ip.is_private() || ip.is_link_local() || (a == 100 && (64..128).contains(&b));
+    }
+    !name.is_empty() && (!name.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".ts.net"].iter().any(|end| name.ends_with(end)))
+}
+
 /// The server, asked over the network.
 pub struct Http {
     pub address: String,
@@ -170,6 +187,9 @@ impl Http {
     }
 
     fn ask(&self, path: &str, body: serde_json::Value) -> Result<(u16, serde_json::Value), String> {
+        if !may_go_to(&self.address) {
+            return Err("the server's address needs https".into());
+        }
         let mut answer = self.agent.post(format!("{}{path}", self.address)).header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
         let code = answer.status().as_u16();
         let said = answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default();
@@ -284,6 +304,16 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_and_the_notes_go_in_the_clear_only_on_a_private_network() {
+        for yes in ["https://erle.example.com", "http://192.168.1.4:8439", "http://100.101.2.3:8439", "http://127.0.0.1", "http://[fd7a::1]:8439", "http://laptop", "http://laptop.tail1.ts.net"] {
+            assert!(may_go_to(yes), "{yes}");
+        }
+        for no in ["http://erle.example.com", "http://8.8.8.8:8439", "http://100.200.1.1", "http://laptop@evil.com", "http://[2001:db8::1]", "http://", "ftp://laptop"] {
+            assert!(!may_go_to(no), "{no}");
+        }
+    }
 
     /// A server that is a folder: the same calls the service makes for `/docs`, `/doc/text`
     /// and `/doc/write`.
