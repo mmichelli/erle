@@ -114,6 +114,11 @@ class Home : AppCompatActivity() {
                 Recorder.Companion.State.IDLE -> "Ready"
             }
             if (state != last) {
+                ring.contentDescription = getString(when (state) {
+                    Recorder.Companion.State.LISTENING -> R.string.stop
+                    Recorder.Companion.State.SENDING -> R.string.cancel
+                    Recorder.Companion.State.IDLE -> R.string.tap
+                })
                 line.text = when (state) {
                     Recorder.Companion.State.LISTENING -> "Press again when you are done."
                     Recorder.Companion.State.SENDING -> "Press to give up on it."

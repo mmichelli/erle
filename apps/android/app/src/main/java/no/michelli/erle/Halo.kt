@@ -13,7 +13,7 @@ import kotlin.math.min
  * The ring: whether it is listening, and whether it hears you, without a word to read.
  *
  * Its thickness is the microphone and the pattern travels, so it moves while you speak and is a
- * plain circle when you do not. Green while the microphone is open and never otherwise; an arc
+ * plain circle when you do not. Blue while the microphone is open and never otherwise; an arc
  * going round while the laptop works; a dot when nothing answered.
  */
 class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
@@ -98,7 +98,7 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     /**
      * Change state, over a quarter of a second rather than between frames.
      *
-     * Every one of these was a hard cut: grey to green with nothing in
+     * Every one of these was a hard cut: grey to blue with nothing in
      * between, and on the floating button the window snapping from a third of
      * its size to full at the same instant the drawing changed shape. A cut
      * reads as a redraw. A move reads as the same object doing something else,
@@ -125,7 +125,7 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         Mood.LISTENING -> LIVE
         // Its own colour, and it does not cool back through the live one.
         // The afterglow meant that for a few seconds after every recording
-        // the ring sat there green, and green has to mean the microphone is
+        // the ring sat there in the live colour, and that has to mean the microphone is
         // open or it means nothing at all.
         Mood.WAITING -> CALM
     }

@@ -62,6 +62,7 @@ class Setup : AppCompatActivity() {
         super.onResume()
         // Back from one of Android's own screens, where the answer may have
         // changed without this screen being told.
+        Bubble.asWanted(this)
         if (step in 1..3) show()
     }
 
@@ -176,12 +177,13 @@ class Setup : AppCompatActivity() {
             this.hint = hint
             setHintTextColor(Look.faint(this@Setup))
             setTextColor(Look.ink(this@Setup))
-            typeface = Look.hand(this@Setup)
             textSize = 19f
             background = null
             inputType = if (password)
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             else InputType.TYPE_TEXT_VARIATION_URI
+            // After the kind of input: a password field brings its own typeface.
+            typeface = Look.hand(this@Setup)
             setPadding(0, 0, 0, Look.dp(this@Setup, 10f))
         }
 
@@ -222,7 +224,12 @@ class Setup : AppCompatActivity() {
                         // Never a dead end: setting up before the laptop is running is normal.
                         say(false, heard.why)
                         optional("Carry on anyway")
-                    } else { proved = true; able(true); say(true, "It answered, and took the key.") }
+                    } else {
+                        proved = true
+                        able(true)
+                        skip.visibility = View.GONE
+                        say(true, "It answered, and took the key.")
+                    }
                 }
             }.start()
         }

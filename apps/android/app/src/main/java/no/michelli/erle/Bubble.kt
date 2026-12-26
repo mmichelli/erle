@@ -313,7 +313,7 @@ class Bubble : Service() {
         detector = null
         ui.removeCallbacks(watch)
         val voice = m.stop()
-        // Teal while the laptop works. It can be a minute and a half, and a
+        // An arc while the laptop works. It can be a minute and a half, and a
         // ring that went straight back to resting would look like a press
         // that did nothing.
         paint(Halo.Mood.WORKING)

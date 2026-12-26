@@ -67,7 +67,7 @@ class LaptopTest {
         val url = System.getenv("ERLE_TEST_URL"); assumeTrue(url != null)
         val key = System.getenv("ERLE_TEST_KEY") ?: ""
         assertTrue(Desk.read(Laptop.ask(url, "/type", key, ByteArray(0), text, 5000)) is Heard.Silence)
-        assertEquals("Key refused. Check it in Settings.",
+        assertEquals("The laptop refused the key.",
             (Laptop.ask(url, "/type", "wrong", ByteArray(0), text, 5000) as Laptop.Reply.Failed).why)
         val wav = java.io.File(System.getenv("ERLE_TEST_WAV") ?: return)
         val heard = Desk.read(Laptop.ask(url, "/transcribe", key, wav.readBytes(), "application/octet-stream", 60000))

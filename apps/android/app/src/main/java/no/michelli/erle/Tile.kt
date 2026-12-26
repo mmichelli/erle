@@ -1,7 +1,6 @@
 package no.michelli.erle
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile as QsTile
@@ -15,13 +14,16 @@ import android.service.quicksettings.TileService
 class Tile : TileService() {
 
     companion object {
-        fun refresh(c: Context) {
-            try { requestListeningState(c, android.content.ComponentName(c, Tile::class.java)) }
-            catch (e: Exception) { /* the tile is not on the shade */ }
-        }
+        /** The tile while the shade is open, which is the only time it can be redrawn. */
+        private var shown: Tile? = null
+
+        fun refresh() { shown?.draw() }
     }
 
-    override fun onStartListening() {
+    override fun onStartListening() { shown = this; draw() }
+    override fun onStopListening() { shown = null }
+
+    private fun draw() {
         qsTile?.apply {
             // Pressable while it is sending, because pressing it then means
             // "give up on that one" and there has to be a way to say it. An
@@ -40,16 +42,20 @@ class Tile : TileService() {
         }
     }
 
-    /** Android 14 stopped taking a plain Intent here, and ends the app that passes one. */
-    private fun setUp() {
-        val i = Intent(this, Setup::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /** A recording is started from [Press]. Android 14 takes only a PendingIntent for it. */
+    private fun press() {
+        val i = Intent(this, Press::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))
         else @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated") startActivityAndCollapse(i)
     }
 
     override fun onClick() {
-        if (Recorder.ready(this)) Recorder.toggle(this) else setUp()
-        onStartListening()
+        when {
+            Recorder.state != Recorder.Companion.State.IDLE -> Recorder.toggle(this)
+            isLocked -> unlockAndRun { press() }
+            else -> press()
+        }
+        draw()
     }
 }

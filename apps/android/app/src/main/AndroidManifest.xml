@@ -38,6 +38,10 @@
                   android:windowSoftInputMode="adjustResize"
                   android:parentActivityName=".Home"/>
 
+        <activity android:name=".Press" android:exported="false"
+                  android:theme="@style/Unseen" android:taskAffinity=""
+                  android:excludeFromRecents="true" android:noHistory="true"/>
+
         <!-- The recording lives in a foreground service so it keeps going with
              the screen off and the phone in a pocket, which is the whole point
              of not having to look at it. -->

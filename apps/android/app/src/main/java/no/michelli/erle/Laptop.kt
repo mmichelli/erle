@@ -99,7 +99,7 @@ object Laptop {
     }
 
     fun why(code: Int, path: String, host: String): String = when (code) {
-        403 -> "Key refused. Check it in Settings."
+        403 -> "The laptop refused the key."
         404 -> "$host has no $path. The laptop is older than this app."
         413 -> "That was too long to send."
         502, 503, 504 -> "$host is there, but Erle is not running on it."

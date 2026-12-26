@@ -256,6 +256,6 @@ class Recorder : Service() {
             Widget.forget()
         }
         Widget.refresh(this)
-        Tile.refresh(this)
+        Tile.refresh()
     }
 }

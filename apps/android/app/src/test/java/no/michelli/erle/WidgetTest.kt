@@ -8,7 +8,7 @@ import org.junit.Test
  * The home screen widget wears the same face as the floating button.
  *
  * It used to have its own three drawables and its own words, which meant two
- * places deciding what green means. They drifted: the button learned that
+ * places deciding what the live colour means. They drifted: the button learned that
  * resting is blue and the widget did not. The widget draws the same [Halo]
  * now, so there is one answer to what a colour means and one place it lives.
  *
@@ -23,7 +23,7 @@ class WidgetTest {
         assertEquals(Halo.Mood.WAITING, Widget.moodOf(Recorder.Companion.State.IDLE))
     }
 
-    @Test fun `recording is the one thing that is green`() {
+    @Test fun `recording is the one thing in the live colour`() {
         assertEquals(Halo.Mood.LISTENING, Widget.moodOf(Recorder.Companion.State.LISTENING))
     }
 

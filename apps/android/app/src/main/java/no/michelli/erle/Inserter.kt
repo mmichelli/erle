@@ -97,7 +97,12 @@ class Inserter : AccessibilityService() {
         }
     }
 
-    override fun onServiceConnected() { live = this; look() }
+    override fun onServiceConnected() {
+        live = this
+        look()
+        // Said even if it is no different: whether anybody is watching is itself news.
+        onFocus?.invoke(focused)
+    }
     override fun onDestroy() { live = null; note(false); super.onDestroy() }
     override fun onInterrupt() {}
 
