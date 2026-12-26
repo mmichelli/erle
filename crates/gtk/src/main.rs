@@ -953,6 +953,7 @@ fn build(app: &adw::Application) {
         Some(root) => ui.folder(root),
         None => ui.welcome(),
     }
+    faces(&ui.window);
     ui.window.present();
 }
 
@@ -1000,22 +1001,26 @@ fn say() -> Result<(), String> {
     std::fs::write(&pid, child.id().to_string()).map_err(|_| "Nothing could be recorded".to_string())
 }
 
-/// On Windows the faces travel with the program, in `fonts` beside its `bin`. Text is then laid
-/// out as on Linux, from a list of fonts that names that folder, so the page looks the same.
+/// On Windows the faces travel with the program, in `fonts` beside its `bin`: nobody has
+/// installed them, so the text layout is handed each file. On Linux they are installed.
 #[cfg(windows)]
-fn faces() {
-    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.parent()?.join("etc").join("fonts").join("fonts.conf")));
-    if let Some(list) = beside.filter(|list| list.is_file()) {
-        std::env::set_var("PANGOCAIRO_BACKEND", "fc");
-        std::env::set_var("FONTCONFIG_FILE", list);
+fn faces(window: &adw::ApplicationWindow) {
+    use gtk::pango::prelude::FontMapExt;
+    let Some(dir) = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.parent()?.join("fonts"))) else { return };
+    let Some(map) = window.pango_context().font_map() else { return };
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if file.path().extension().is_some_and(|kind| kind == "ttf") {
+            if let Err(why) = map.add_font_file(file.path()) {
+                eprintln!("{}: {why}", file.path().display());
+            }
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn faces() {}
+fn faces(_window: &adw::ApplicationWindow) {}
 
 fn main() {
-    faces();
     if std::env::args().nth(1).as_deref() == Some("say") {
         if let Err(why) = say() {
             eprintln!("{why}");
