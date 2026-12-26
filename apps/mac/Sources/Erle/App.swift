@@ -170,7 +170,13 @@ struct Fresh: View {
     var body: some View {
         TextField("", text: $desk.adding, axis: .vertical).textFieldStyle(.plain).font(Sys.text).foregroundStyle(Sys.ink)
             .lineSpacing(6).focused($writing).padding(.top, Sys.close).padding(.vertical, Sys.joined)
-            .onAppear { writing = true }
+            // Return in the part above gives the caret up, and the Mac hands it to the next field
+            // it knows, in the sidebar. Take it here, now and once the Mac has had its turn.
+            .onAppear {
+                writing = true
+                DispatchQueue.main.async { writing = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { if desk.fresh == at { writing = true } }
+            }
             .onSubmit { desk.add(from: at, stay: true) }
             .onChange(of: writing) { _, now in
                 if !now { desk.add(from: at, stay: false) }
@@ -192,10 +198,7 @@ struct Part: View {
             .lineLimit(desk.ordering ? 1 : 1000)
             .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
-            .onSubmit {
-                writing = false
-                desk.fresh = block.id
-            }
+            .onSubmit { desk.fresh = block.id }
         .onAppear { text = block.text }
         .onChange(of: block.text) { _, now in
             if !writing { text = now }

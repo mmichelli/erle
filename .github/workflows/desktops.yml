@@ -39,6 +39,7 @@ jobs:
           cat "/tmp/vault/Board paper.md"
           grep -q "before April. Typed on the Mac." "/tmp/vault/Board paper.md"
           grep -q "^A new paragraph.$" "/tmp/vault/Board paper.md"
+          test ! -e "/tmp/vault/A new paragraph..md"
           pkill Erle || true
   windows:
     runs-on: windows-latest
