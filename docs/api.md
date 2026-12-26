@@ -116,4 +116,9 @@ the document sees it: the laptop app within two seconds, another phone the next 
   has `"beside": true`; anything else is refused with 409 `changed`. Nothing that changed
   elsewhere is written over.
 - **Send late, land once.** With `once=<id>`, as above, for changes made while the laptop was out
-  of reach.
+  of reach. Keep them in the order they were made, send the oldest until it is answered, and read
+  the document again only when none wait. A second typing in words that went beside still names
+  the old part: it is found by `was`.
+
+`spec/Together.tla` holds these promises for two places writing at once, checked and broken on
+purpose; `an_edit_from_the_phone…` in `crates/service/tests/promises.rs` tries them on the service.

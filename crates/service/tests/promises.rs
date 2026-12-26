@@ -802,6 +802,14 @@ async fn an_edit_from_the_phone_lands_in_the_note_and_writes_over_nothing_that_c
     assert_eq!((code, done["beside"].as_bool()), (StatusCode::OK, Some(false)));
     assert_eq!(std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap(), "First part here.\n\nSecond part, from the phone.\n");
 
+    // Sent out of reach, and sent again because no answer came: written once (WrittenOnce).
+    for _ in 0..2 {
+        let (code, _) = desk.ask("/doc/change?once=edit-0001-a", rework("Second part, from the phone, twice.", "Second part, from the phone.")).await;
+        assert_eq!(code, StatusCode::OK);
+    }
+    assert_eq!(std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap(), "First part here.\n\nSecond part, from the phone, twice.\n");
+    desk.ask("/doc/change", rework("Second part, from the phone.", "Second part, from the phone, twice.")).await;
+
     // Meanwhile the same part is changed on the laptop. The phone, still holding the old
     // words, edits again: its words go beside, and the laptop's stand.
     std::fs::write(desk.notes().join("Doc.md"), "First part here.\n\nSecond part, from the desk.\n").unwrap();
@@ -809,6 +817,13 @@ async fn an_edit_from_the_phone_lands_in_the_note_and_writes_over_nothing_that_c
     assert_eq!((code, done["beside"].as_bool()), (StatusCode::OK, Some(true)));
     let note = std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap();
     assert!(note.contains("Second part, from the desk.") && note.contains("Phone again."), "{note}");
+
+    // The phone types in its own words again. It knows them by the old part's number: they are
+    // found by how they read, and the desk's are left alone (TypedOverIsGone).
+    let (code, done) = desk.ask("/doc/change", rework("Phone, once more.", "Phone again.")).await;
+    assert_eq!((code, done["beside"].as_bool()), (StatusCode::OK, Some(false)));
+    let note = std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap();
+    assert!(note.contains("Second part, from the desk.") && note.contains("Phone, once more.") && !note.contains("Phone again."), "{note}");
 
     // Cutting a part that no longer reads as the phone saw it is refused.
     let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Doc", "was": "Second part here.", "change": {"cut": {"id": second}}})).await;

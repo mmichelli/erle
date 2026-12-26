@@ -466,7 +466,7 @@ crates/ears      + ears-demo
 crates/writer    + writer-demo
 crates/voice     + voice-demo
 apps/android     the Kotlin views
-spec/            Erle.tla (the door, dictation), Route.tla, Walk.tla, Document.tla
+spec/            Erle.tla (the door, dictation), Route.tla, Walk.tla, Document.tla, Together.tla
 packaging/linux  the user service
 ```
 
@@ -478,6 +478,7 @@ packaging/linux  the user service
 | `Route.tla` | every utterance has exactly one route; a sentence for a person never reaches the assistant, and the other way round |
 | `Walk.tla` | nothing said on a walk is lost through a dead zone, a restart or a full disk; nothing is heard twice; order is kept |
 | `Document.tla` (exists) | yours stays yours (a `Written` block never replaces a `Said` one unasked); undo takes back exactly Erle's last change; a hand edit is never written over |
+| `Together.tla` (exists) | two places write in one note: nothing is written over that its writer had not read; sent twice is written once; nothing typed out of reach is lost; what you typed over is gone |
 
 A change to a rule changes its specification first, each has deliberate breaks that must be
 caught, and the real programs are run against them with the stand-in engines.
