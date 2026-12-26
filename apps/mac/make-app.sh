@@ -11,7 +11,8 @@ rm -rf "target/Erle.app"; mkdir -p "$APP/MacOS" "$APP/Resources"
 # The headings' font, with the licence it has to travel with.
 cp -R packaging/fonts "$APP/Resources/"
 cp apps/mac/.build/release/Erle "$APP/MacOS/Erle"
-cp target/release/erle target/release/erle-mcp "$APP/MacOS/"
+cp target/release/erle "$APP/MacOS/erle-service"
+cp target/release/erle-mcp "$APP/MacOS/"
 cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

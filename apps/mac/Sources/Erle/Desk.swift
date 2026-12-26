@@ -75,7 +75,7 @@ final class Desk: ObservableObject {
 
     /// Start the service beside the app, with its own key and this folder, and wait for it.
     private func serve() async {
-        guard let folder, let program = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("erle") else { return }
+        guard let folder, let program = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("erle-service") else { return }
         guard let key = Settings.key(service: program) else { return tell("Erle's service could not be set up") }
         let port = Int(Settings.read()["ERLE_PORT"] ?? "") ?? 8439
         let service = Service(port: port, key: key)
