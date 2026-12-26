@@ -3,23 +3,55 @@ package no.michelli.erle
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * The ring: whether it is listening, and whether it hears you, without a word to read.
  *
- * Its thickness is the microphone and the pattern travels, so it moves while you speak and is a
- * plain circle when you do not. Blue while the microphone is open and never otherwise; an arc
+ * One line, bent by the voice and drawn like ink, thicker here and thinner there. Each word comes
+ * in at the top and runs down both sides, and in silence it is a plain circle. Every recording
+ * bends in its own way. Blue while the microphone is open and never otherwise; an arc
  * going round while the laptop works; a dot when nothing answered.
  */
 class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     : View(c, attrs) {
 
     enum class Mood { WAITING, LISTENING, WORKING, GONE }
+
+    /**
+     * The way one recording bends: three ripples, the slowest the largest. Each goes a whole
+     * number of times round, so the line meets itself, and drifts at its own speed either way,
+     * so it does not repeat.
+     */
+    class Form(chance: Random) {
+        private val times = (2..7).shuffled(chance).take(3).sorted()
+        private val speed = List(3) { (0.7f + 1.6f * chance.nextFloat()) * if (chance.nextBoolean()) 1 else -1 }
+        private val start = List(3) { chance.nextFloat() * ROUND_ONCE }
+
+        /** How far the line is from round at [angle], -1 to 1. */
+        fun bend(angle: Float, time: Float): Float {
+            var sum = 0f
+            for (i in 0 until 3) sum += SIZE[i] * sin(times[i] * angle + speed[i] * time + start[i])
+            return sum / SIZE.sum()
+        }
+
+        /** How much ink is on the line there, 0 to 1. Two thick places, going slowly round. */
+        fun ink(angle: Float, time: Float) =
+            (0.5f + 0.5f * sin(2 * angle - 1.7f * time + start[0])).pow(1.5f)
+
+        private companion object { val SIZE = floatArrayOf(1f, 0.75f, 0.5f) }
+    }
 
     companion object {
 
@@ -29,6 +61,17 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         const val SETTLE = 700f                  // ms from finished to resting
         const val MOVE = 260f                    // ms from one state to the next
         const val ROUND = 2600f                  // ms for the working arc to go round
+
+        const val BEND = 0.17f                   // how far the voice may bend the line, of its room
+        const val THICKEN = 0.036f               // and how much it may add to either side of it
+        private const val REACH = 12             // readings from the top of the ring to the bottom
+        private const val STEPS = 180
+        private const val ROUND_ONCE = 2 * PI.toFloat()
+
+        private var form = Form(Random)
+
+        /** The next recording bends in a way of its own. */
+        fun roll() { form = Form(Random) }
 
         fun clock(s: Int) = "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
     }
@@ -43,6 +86,8 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     private var mood = Mood.WAITING
     private val levels = FloatArray(POINTS)
     private var head = 0
+    private var heardAt = 0L
+    private var gap = 45f                // ms between readings, which differs by who is asking
     private var phase = 0f
     private var settled = 0f
     private var last = 0L
@@ -89,6 +134,9 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val box = RectF()
+    private val line = Path()
+    private val outer = FloatArray(STEPS)
+    private val inner = FloatArray(STEPS)
 
     private val still: Boolean by lazy {
         Settings.Global.getFloat(
@@ -113,7 +161,12 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         shift = if (snap) 1f else 0f
         if (snap) was = next
         if (next == Mood.GONE) java.util.Arrays.fill(levels, 0f)
-        if (next == Mood.LISTENING) { java.util.Arrays.fill(levels, 0f); head = 0 }
+        if (next == Mood.LISTENING) {
+            java.util.Arrays.fill(levels, 0f)
+            head = 0
+            // The widget is a new ring for every picture, so there it is rolled between recordings.
+            if (!snap) roll()
+        }
         last = 0L
         invalidate()
     }
@@ -138,11 +191,14 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         if (mood != Mood.LISTENING) return
         head = (head + 1) % POINTS
         levels[head] = level.coerceIn(0f, 1f)
+        val now = SystemClock.uptimeMillis()
+        gap = (now - heardAt).coerceIn(20L, 120L).toFloat()
+        heardAt = now
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        val now = android.os.SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         val step = if (last == 0L) 16f else (now - last).coerceAtMost(64L).toFloat()
         last = now
 
@@ -245,38 +301,62 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         canvas.drawCircle(cx, cy, r, ink)
     }
 
-    /** The sound: one circle whose thickness is the microphone. */
+    /**
+     * How loud it was [ago] readings back, evened out over its neighbours so that a syllable is
+     * a swell and not a spike.
+     */
+    private fun loud(ago: Float): Float {
+        val whole = ago.toInt()
+        val part = ago - whole
+        return even(whole) * (1f - part) + even(whole + 1) * part
+    }
+
+    private fun even(i: Int) = (at(i - 2) + 2f * at(i - 1) + 3f * at(i) + 2f * at(i + 1) + at(i + 2)) / 9f
+
+    private fun at(i: Int) = levels[(head - i.coerceAtLeast(0) + POINTS) % POINTS]
+
+    /** The sound: one line, bent and inked by the voice. */
     private fun ring(canvas: Canvas, cx: Float, cy: Float, span: Float,
                      colour: Int, heat: Float) {
         if (mood != Mood.LISTENING || still) for (i in levels.indices) levels[i] *= 0.86f
-        // Small enough that nothing else is drawn means small enough that the
-        // swell has nowhere to go, so the ring uses the room instead of
-        // leaving headroom for a wave it will not show. The area you can press
-        // is the window either way, so this costs no accuracy and buys the
-        // resting button back most of its size.
-        val r = span * (if (terse) 0.70f else 0.56f)
-        box.set(cx - r, cy - r, cx + r, cy + r)
+        // Small enough that nothing else is drawn means the ring can use the room.
+        val r = span * (if (terse) 0.70f else 0.64f)
         // A floor, or a third-size button on a low-density screen is a
         // hairline nobody can find against a bright app behind it.
-        val thin = maxOf(span * 0.045f, Look.dp(context, 1.25f).toFloat())
-        // A third of the radius at full voice. It was a fifth, and the
-        // difference between quiet and talking was a ring that got slightly
-        // thicker, which is not something anyone sees out of the corner of an
-        // eye.
-        val fat = span * 0.34f
-        ink.strokeCap = Paint.Cap.ROUND
-        ink.color = colour
-        ink.alpha = (255 * (RESTING + (1f - RESTING) * heat)).toInt()
-        val arc = 360f / POINTS
-        for (i in 0 until POINTS) {
-            val at = (head + i) % POINTS
-            // Barely smoothed. Averaging three samples evenly took the tops
-            // off exactly the peaks that make it look like speech.
-            val loud = (levels[(at + POINTS - 1) % POINTS] +
-                        4f * levels[at] + levels[(at + 1) % POINTS]) / 6f
-            ink.strokeWidth = thin + (fat - thin) * loud
-            canvas.drawArc(box, i * arc - 90f - arc * 0.25f, arc * 1.5f, false, ink)
+        val thin = maxOf(span * 0.038f, Look.dp(context, 1.25f).toFloat()) / 2f
+
+        val now = SystemClock.uptimeMillis()
+        val time = (now % 1_000_000L) / 1000f
+        // Between two readings the wave keeps moving, or it would step rather than flow.
+        val since = 2f - ((now - heardAt) / gap).coerceIn(0f, 1f)
+        val voice = maxOf(loud(since), 0.8f * loud(since + 3f))
+        for (i in 0 until STEPS) {
+            val angle = i * ROUND_ONCE / STEPS
+            // From the top, nought, to the bottom, one, and the same on both sides.
+            val down = (1f - cos(angle)) / 2f
+            val swell = 0.5f * voice + 0.5f * loud(since + REACH * down)
+            val middle = r + span * BEND * swell * form.bend(angle, time)
+            val half = thin + span * THICKEN * swell * form.ink(angle, time)
+            outer[i] = middle + half
+            inner[i] = middle - half
         }
+        line.rewind()
+        line.fillType = Path.FillType.EVEN_ODD       // after the rewind, which forgets it
+        loop(cx, cy, outer)
+        loop(cx, cy, inner)
+        fill.color = colour
+        fill.alpha = (255 * (RESTING + (1f - RESTING) * heat)).toInt()
+        canvas.drawPath(line, fill)
+    }
+
+    private fun loop(cx: Float, cy: Float, far: FloatArray) {
+        for (i in 0 until STEPS) {
+            val angle = i * ROUND_ONCE / STEPS
+            val x = cx + far[i] * sin(angle)
+            val y = cy - far[i] * cos(angle)
+            if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
+        }
+        line.close()
     }
 
     /** While the laptop works: one arc going round. */

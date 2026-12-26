@@ -46,6 +46,7 @@ class Widget : AppWidgetProvider() {
             java.util.Arrays.fill(heard, 0f)
             at = 0
             level = 0f
+            Halo.roll()
         }
 
         fun refresh(c: Context) {
