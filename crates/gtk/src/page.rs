@@ -613,9 +613,6 @@ impl Page {
             if y > seen.y() + seen.height() {
                 break;
             }
-            if start.has_tag(&self.tags.edited) {
-                fill(c.mark, EDGE - system::APART, y, system::UNIT, tall);
-            }
             match row.line {
                 line if line.code() => fill(c.ground, EDGE - system::INSIDE, y, wide + 2 * system::INSIDE, tall),
                 Line::Quote => fill(c.line, EDGE, y, system::UNIT, tall),

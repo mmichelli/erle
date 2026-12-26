@@ -100,7 +100,7 @@ fn face(t: &Type) -> String {
 /// The window's style sheet. GTK cannot ask for dark inside a style sheet, so the colours are
 /// put in here.
 pub fn css(dark: bool) -> String {
-    let Colours { ground, sheet, ink, soft, line, mark, good, live } = colours(dark);
+    let Colours { ground, sheet, ink, soft, line, mark: _, good, live } = colours(dark);
     let (aside, press, text, h3, h2, h1, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&THIRD), face(&SECOND), face(&FIRST), face(&TITLE));
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
@@ -128,7 +128,6 @@ entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: 
 .h2 {{ {h2} margin-top: {GROUP}px; margin-bottom: {JOINED}px; }}
 .h3 {{ {h3} margin-top: {APART}px; margin-bottom: {JOINED}px; }}
 .text, .edited {{ {text} margin-bottom: {INSIDE}px; }}
-.edited {{ border-left: {UNIT}px solid {mark}; padding-left: {INSIDE}px; margin-left: -{APART}px; }}
 .plain {{ font-family: monospace; font-size: {small}px; line-height: {line20}px; color: {soft}; margin-bottom: {INSIDE}px; }}
 .meta {{ {aside} color: {soft}; }}
 .good {{ color: {good}; }}
