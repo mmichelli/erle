@@ -39,7 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = setting("CLEAN_MODEL").unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());
     let assistant = setting("ASSISTANT");
     // The editor sends the text it is given to Anthropic. It is off unless it is turned on.
-    let editor_model = setting("EDITOR_MODEL").unwrap_or_else(|| "claude-opus-5-6".to_string());
+    let editor_model = setting("EDITOR_MODEL").unwrap_or_else(|| "claude-sonnet-5-6".to_string());
     let editor = if on("EDITOR") {
         match anthropic::Client::from_env() {
             Ok(client) => Some(Arc::new(real::ClaudeEditor { client, model: editor_model.clone(), runtime: tokio::runtime::Handle::current() }) as Arc<dyn erle_service::Editor>),
