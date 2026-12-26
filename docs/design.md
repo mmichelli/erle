@@ -117,7 +117,8 @@ note is rendered from it and stays plain.
 - **Whose words** is a count of the words standing, by kind.
 
 Not yet done: the journal is not written to the folder, nothing on the phone or the service
-uses the document yet, and `Document.tla` is not written.
+uses the document yet. `spec/Document.tla` holds its promises, checked and broken on purpose
+like the first.
 
 ## The editor, as built
 
@@ -425,7 +426,7 @@ packaging/linux  the user service
 | `Erle.tla` (exists) | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
 | `Route.tla` | every utterance has exactly one route; a sentence for a person never reaches the assistant, and the other way round |
 | `Walk.tla` | nothing said on a walk is lost through a dead zone, a restart or a full disk; nothing is heard twice; order is kept |
-| `Document.tla` | yours stays yours (a `Written` block never replaces a `Said` one unasked); undo takes back exactly Erle's last change; a hand edit is never written over |
+| `Document.tla` (exists) | yours stays yours (a `Written` block never replaces a `Said` one unasked); undo takes back exactly Erle's last change; a hand edit is never written over |
 
 A change to a rule changes its specification first, each has deliberate breaks that must be
 caught, and the real programs are run against them with the stand-in engines.

@@ -1,0 +1,121 @@
+----------------------------- MODULE Document -----------------------------
+(* The document, and what `crates/core/src/spine.rs` promises about it.
+
+   A document is blocks. Each knows who put its words there. Words are not modelled: a block's
+   text is a number that goes up when the text changes, and `foreign` says whether a word stands
+   in it that the writer neither said, typed nor accepted.
+
+   Three promises:
+     YoursStaysYours        no block ever holds a word that is nobody's but a machine's
+     HandIsNotWrittenOver   a machine never changes a block that was done by hand
+     UndoIsExact            undo puts back exactly what stood before Erle's last change,
+     NotPastAHandEdit       and never reaches past a hand edit made outside, or past an undo *)
+EXTENDS Naturals, Sequences
+
+CONSTANTS MaxBlocks, MaxText, MaxChanges
+
+VARIABLES doc,      \* the blocks, in order
+          journal,  \* one entry for each change: what stood before, and whether undo stops there
+          next,     \* the number the next block gets
+          prev,     \* not in the program: what stood before the last change Erle may take back
+          last      \* not in the program: what the last step was
+
+vars == <<doc, journal, next, prev, last>>
+
+Kinds == {"said", "repaired", "edited", "hand"}
+Block == [id : 0..MaxBlocks, kind : Kinds, text : 0..MaxText, foreign : BOOLEAN]
+
+Init ==
+    /\ doc = <<>> /\ journal = <<>> /\ next = 0 /\ prev = "none" /\ last = "none"
+
+Room == Len(journal) < MaxChanges
+
+\* Every change Erle makes is written down with what stood before, and may be taken back.
+Wrote(step) ==
+    /\ journal' = Append(journal, [before |-> doc, wall |-> FALSE])
+    /\ prev' = doc /\ last' = step
+
+Put(i, block) == [doc EXCEPT ![i] = block]
+
+\* Something said, or typed in Erle, as a new block at the end.
+Add(kind) ==
+    /\ Room /\ Len(doc) < MaxBlocks /\ next < MaxBlocks
+    /\ doc' = Append(doc, [id |-> next, kind |-> kind, text |-> 0, foreign |-> FALSE])
+    /\ next' = next + 1
+    /\ Wrote("add")
+
+\* The cleaner offers a tidier block. It may have made a word up (`brings`).
+Repair(i, brings) ==
+    /\ Room /\ i \in DOMAIN doc /\ doc[i].text < MaxText
+    /\ IF doc[i].kind # "hand" /\ ~brings
+       THEN /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "repaired", !.text = @ + 1])
+            /\ next' = next
+            /\ Wrote("machine")
+       ELSE /\ UNCHANGED <<doc, journal, next, prev>> /\ last' = "refused"
+
+\* The writer changes a block by hand, in Erle.
+Hand(i) ==
+    /\ Room /\ i \in DOMAIN doc /\ doc[i].text < MaxText
+    /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "hand", !.text = @ + 1])
+    /\ next' = next
+    /\ Wrote("hand")
+
+\* The writer accepts a suggestion from the editor.
+Accept(i) ==
+    /\ Room /\ i \in DOMAIN doc /\ doc[i].text < MaxText
+    /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "edited", !.text = @ + 1])
+    /\ next' = next
+    /\ Wrote("accept")
+
+\* The first block goes last. No word changes.
+Move ==
+    /\ Room /\ Len(doc) > 1
+    /\ doc' = Append(Tail(doc), Head(doc))
+    /\ next' = next
+    /\ Wrote("move")
+
+Cut ==
+    /\ Room /\ Len(doc) > 0
+    /\ doc' = Tail(doc)
+    /\ next' = next
+    /\ Wrote("cut")
+
+\* The note was changed outside Erle. It is by hand now, and undo does not go past it.
+Absorb(i) ==
+    /\ Room /\ i \in DOMAIN doc /\ doc[i].text < MaxText
+    /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "hand", !.text = @ + 1])
+    /\ next' = next
+    /\ journal' = Append(journal, [before |-> doc, wall |-> TRUE])
+    /\ prev' = "none" /\ last' = "absorb"
+
+\* Take back the last change, if it is Erle's to take back. The taking back stays written down.
+Undo ==
+    /\ Len(journal) > 0
+    /\ ~journal[Len(journal)].wall
+    /\ doc' = journal[Len(journal)].before
+    /\ journal' = [journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> TRUE]]
+    /\ next' = next
+    /\ prev' = "none" /\ last' = "undo"
+
+Next ==
+    \/ \E k \in {"said", "hand"} : Add(k)
+    \/ \E i \in 1..MaxBlocks : \E b \in BOOLEAN : Repair(i, b)
+    \/ \E i \in 1..MaxBlocks : Hand(i) \/ Accept(i) \/ Absorb(i)
+    \/ Move \/ Cut \/ Undo
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+TypeOK ==
+    /\ doc \in Seq(Block) /\ Len(doc) <= MaxBlocks
+    /\ Len(journal) <= MaxChanges
+
+YoursStaysYours == \A i \in DOMAIN doc : ~doc[i].foreign
+
+HandIsNotWrittenOver ==
+    [][last' = "machine" => \A i \in DOMAIN doc : doc[i].kind = "hand" => doc'[i] = doc[i]]_vars
+
+UndoIsExact == [][last' = "undo" => prev # "none" /\ doc' = prev]_vars
+
+NotPastAHandEdit == [][(last \in {"absorb", "undo"}) => (last' # "undo")]_vars
+=============================================================================

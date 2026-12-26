@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break Erle.tla in one deliberate way at a time, and see that TLC notices.
+"""Break Erle.tla and Document.tla in one deliberate way at a time, and see that TLC notices.
 
 A promise is only worth trusting when breaking it is caught.
 
@@ -34,9 +34,19 @@ MUTANTS = [
  ("a word the cleaner made up is typed", "/\\ own' = [own EXCEPT ![r] = FALSE]", "/\\ own' = [own EXCEPT ![r] = answered /\\ invented]", {"YourWords"}),
 ]
 
-def run(jar, d):
+DOCUMENT = [
+ ("a repair brings a word nobody said", "IF doc[i].kind # \"hand\" /\\ ~brings\n       THEN /\\ doc' = Put(i, [doc[i] EXCEPT !.kind = \"repaired\", !.text = @ + 1])",
+  "IF doc[i].kind # \"hand\"\n       THEN /\\ doc' = Put(i, [doc[i] EXCEPT !.kind = \"repaired\", !.text = @ + 1, !.foreign = brings])", {"YoursStaysYours"}),
+ ("a machine writes over what was done by hand", "IF doc[i].kind # \"hand\" /\\ ~brings", "IF ~brings", {"HandIsNotWrittenOver"}),
+ ("undo reaches past a hand edit made outside", "    /\\ ~journal[Len(journal)].wall\n", "", {"NotPastAHandEdit", "UndoIsExact"}),
+ ("undo puts back something older than the last change", "    /\\ doc' = journal[Len(journal)].before\n", "    /\\ doc' = journal[1].before\n", {"UndoIsExact"}),
+ ("a hand edit made outside can be taken back", "[before |-> doc, wall |-> TRUE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", "[before |-> doc, wall |-> FALSE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", {"NotPastAHandEdit", "UndoIsExact"}),
+ ("a taking back can itself be taken back", "[journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> TRUE]]", "[journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> FALSE]]", {"NotPastAHandEdit", "UndoIsExact"}),
+]
+
+def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
-                          "-metadir", os.path.join(d, "states"), "-config", "Erle.cfg", "Erle"], cwd=d, capture_output=True, text=True).stdout
+                          "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
     hit = set(re.findall(r"(?:Invariant|Action property|Temporal property) (\w+) (?:is|was) violated", out))
     # Older versions do not say which: only this one is about what happens in the end.
     if "Temporal properties were violated" in out: hit.add("AnsweredInTheEnd")
@@ -46,18 +56,19 @@ def run(jar, d):
 
 def main():
     jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
-    spec = open(os.path.join(HERE, "Erle.tla")).read()
-    for what, old, new, expect in MUTANTS:
-        if only and not any(o in what for o in only): continue
-        if spec.count(old) != 1:
-            print(f"BROKEN   {what}: its text is there {spec.count(old)} times"); survived += 1; continue
-        with tempfile.TemporaryDirectory() as d:
-            open(os.path.join(d, "Erle.tla"), "w").write(spec.replace(old, new))
-            shutil.copy(os.path.join(HERE, "Erle.cfg"), d)
-            hit = run(jar, d)
-        ok = bool(hit & expect)
-        survived += not ok
-        print(f"{'caught  ' if ok else 'SURVIVED'} {what} -> {', '.join(sorted(hit)) or 'nothing'}", flush=True)
+    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT)):
+        spec = open(os.path.join(HERE, name + ".tla")).read()
+        for what, old, new, expect in mutants:
+            if only and not any(o in what for o in only): continue
+            if spec.count(old) != 1:
+                print(f"BROKEN   {what}: its text is there {spec.count(old)} times"); survived += 1; continue
+            with tempfile.TemporaryDirectory() as d:
+                open(os.path.join(d, name + ".tla"), "w").write(spec.replace(old, new))
+                shutil.copy(os.path.join(HERE, name + ".cfg"), d)
+                hit = run(jar, d, name)
+            ok = bool(hit & expect)
+            survived += not ok
+            print(f"{'caught  ' if ok else 'SURVIVED'} {what} -> {', '.join(sorted(hit)) or 'nothing'}", flush=True)
     print(f"\n{survived} not caught as expected" if survived else "\nall mutants caught")
     sys.exit(1 if survived else 0)
 
