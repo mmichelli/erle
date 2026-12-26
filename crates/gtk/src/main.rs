@@ -6,28 +6,39 @@
 //! and whether any of it came from the editor.
 mod client;
 mod keys;
+mod marks;
+mod page;
 mod system;
 mod view;
+mod writing;
 
 use adw::prelude::*;
 use client::{Service, Suggestion};
 use erle_core::check::{self, Found};
 use erle_core::names::Table;
-use erle_core::spine::{BlockId, Kind, Op, Spine};
+use erle_core::spine::{Block, BlockId, Kind, Op, Spine};
 use gtk::{gdk, glib};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use erle_vault::{Trouble, Vault};
-use keys::{Act, Habit, Heard};
+use keys::{Act, Habit, Heard, Writing};
+use page::Page;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::SystemTime;
+use writing::{From, Offer, Open};
 
 struct Ui {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
     list: gtk::ListBox,
+    /// What is shown: `writing`, the page a document is written on, or `page`, everything else.
+    stack: gtk::Stack,
+    sheet: Rc<Page>,
     page: gtk::Box,
-    /// The document's blocks, one row each. Made anew for each document shown.
+    /// The name of what is shown, in the title bar.
+    head: gtk::Label,
+    /// While the document is ordered: its blocks, one row each.
     blocks: RefCell<Option<gtk::ListBox>>,
     /// The block each row shows, in order.
     ids: RefCell<Vec<BlockId>>,
@@ -35,21 +46,41 @@ struct Ui {
     tools: gtk::Box,
     vault: RefCell<Option<Vault>>,
     open: RefCell<Option<String>>,
+    /// The open document as it was last seen in the folder.
+    note: RefCell<Open>,
+    saving: Rc<Cell<Option<glib::SourceId>>>,
+    checking: Rc<Cell<Option<glib::SourceId>>>,
+    /// The note could not be written the last time. It is tried again, and said once.
+    failing: Cell<bool>,
+    /// Whether the last thing the writer did was to type.
+    typing: Cell<bool>,
+    /// What is still to be written down when something else is shown.
+    leaving: RefCell<Option<Box<dyn Fn()>>>,
     /// The rules, loaded once: loading them for each part made every correction wait.
     checker: RefCell<check::Checker>,
     /// Words the writer said to keep as they are, for as long as the window is open.
     kept: RefCell<HashSet<String>>,
-    /// What the editor suggested and the writer has not yet answered, first one first.
-    editing: RefCell<Vec<Suggestion>>,
+    /// What was found in each part, by how it reads, and the names it was checked against.
+    checked: RefCell<HashMap<String, Vec<Found>>>,
+    table: RefCell<Table>,
+    named_at: RefCell<Option<(PathBuf, Option<SystemTime>)>>,
+    /// Everything found on the page, the one offered on now, and which one is next.
+    findings: RefCell<Vec<Offer>>,
+    offered: RefCell<Option<Offer>>,
+    next: Cell<From>,
+    /// What the editor suggested and the writer has not yet answered, first one first, each
+    /// with the part it is about as that reads.
+    editing: RefCell<Vec<(String, Suggestion)>>,
     /// The recorder, while the microphone is open, and the file it writes.
     recording: RefCell<Option<(std::process::Child, tempfile::TempPath)>>,
     speak: gtk::Button,
-    /// The field a new document is named in, and the one a new part is written in.
+    /// The field a new document is named in.
     new: gtk::Entry,
-    write: RefCell<Option<gtk::Entry>>,
     /// The headings of the open document, under the list of documents.
     outline: gtk::ListBox,
-    outlined: RefCell<Vec<BlockId>>,
+    /// What stands over them, when there are any.
+    over_outline: gtk::Label,
+    outlined: RefCell<Vec<(usize, u8, String)>>,
     /// The actions bar in the middle of the title bar, which says its own keys.
     bar: gtk::Button,
     habit: Cell<Habit>,
@@ -68,8 +99,9 @@ struct Ui {
     /// Whether the document is shown for ordering: each part on one line.
     ordering: Cell<bool>,
     order: gtk::Button,
+    editor: gtk::Button,
     /// When the open note was last changed on disk, as last shown.
-    seen: Cell<Option<std::time::SystemTime>>,
+    seen: Cell<Option<SystemTime>>,
 }
 
 /// What a name typed in the field on the left makes.
@@ -104,6 +136,13 @@ fn label(text: &str, class: &str) -> gtk::Label {
     let label = gtk::Label::builder().label(text).xalign(0.0).wrap(true).selectable(class != "title" && class != "meta").build();
     label.add_css_class(class);
     label
+}
+
+/// Call a button in the bar something else. Its keys stay what they are.
+fn named(button: &gtk::Button, name: &str) {
+    if let Some(label) = button.child().and_then(|c| c.first_child()).and_then(|c| c.downcast::<gtk::Label>().ok()) {
+        label.set_label(name);
+    }
 }
 
 fn why(trouble: Trouble) -> String {
@@ -144,26 +183,37 @@ impl Ui {
         self.notes.replace(vault.adjustments());
     }
 
+    /// Nothing is open.
     fn empty(&self) {
         self.open.replace(None);
+        self.note.replace(Open::default());
+        for timer in [&self.saving, &self.checking] {
+            if let Some(timer) = timer.take() {
+                timer.remove();
+            }
+        }
+        self.typing.set(false);
+        self.findings.borrow_mut().clear();
+        self.offered.replace(None);
+        self.head.set_label("");
         self.blocks.replace(None);
         self.ids.borrow_mut().clear();
         self.tools.set_sensitive(false);
-        self.write.replace(None);
-        self.offers.borrow_mut().clear();
         self.outlined.borrow_mut().clear();
         while let Some(row) = self.outline.row_at_index(0) {
             self.outline.remove(&row);
         }
+        self.over_outline.set_visible(false);
+        self.bare();
+    }
+
+    /// Nothing on the line above the bar.
+    fn bare(&self) {
+        self.offers.borrow_mut().clear();
         while let Some(child) = self.foot.first_child() {
             self.foot.remove(&child);
         }
         self.foot.set_visible(false);
-    }
-
-    /// What the checks find in a block, less what the writer said to keep.
-    fn found(&self, names: &Table, text: &str) -> Vec<Found> {
-        self.checker.borrow_mut().check(text, names).into_iter().filter(|f| !self.kept.borrow().contains(&view::about(text, f))).collect()
     }
 
     /// The block that is selected, if one is.
@@ -172,7 +222,6 @@ impl Ui {
         self.ids.borrow().get(usize::try_from(row.index()).ok()?).copied()
     }
 
-    /// Ask for one change to the open document, say why if it is refused, and show what stands.
     /// The service, if it keeps the same folder as this window and is running. Then it is the
     /// one that writes.
     fn server(&self) -> Option<Service> {
@@ -185,202 +234,48 @@ impl Ui {
         service.up().then_some(service)
     }
 
-    fn change(self: &Rc<Self>, op: &Op, then: Option<BlockId>) {
-        let Some(name) = self.open.borrow().clone() else { return };
-        // The server is truth: where the service keeps this folder, it makes the change.
-        if let Some(service) = self.server() {
-            if let Err(trouble) = service.ask("/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(op)})) {
-                self.say(&trouble);
+    /// The document for ordering: each part on one line, the one `select` names selected.
+    fn show_order(self: &Rc<Self>, name: &str, select: Option<BlockId>) {
+        if self.open.borrow().as_deref() != Some(name) {
+            // Opened as it is written first: its parts are read from there.
+            self.ordering.set(false);
+            self.show(name, None);
+            self.ordering.set(true);
+            if self.open.borrow().is_none() {
+                return;
             }
-            return self.show(&name, then);
         }
-        let done = self.vault.borrow().as_ref().map(|v| v.change(&name, op, &erle_vault::clock()));
-        if let Some(Err(trouble)) = done {
-            self.say(&why(trouble));
-        }
-        self.show(&name, then);
-    }
-
-    /// One document, as it stands in the folder now, with `select` selected if it is still there.
-    fn show(self: &Rc<Self>, name: &str, select: Option<BlockId>) {
+        self.save();
         self.clear();
-        self.empty();
-        let opened = self.vault.borrow().as_ref().map(|v| (v.open(name), Table::load(&v.root.join("Style sheet.md"))));
-        let Some((Ok(doc), names)) = opened else { return };
-        self.open.replace(Some(name.to_string()));
-        self.tools.set_sensitive(true);
-        self.seen.set(self.changed(name));
-        self.page.append(&label(name, "title"));
-
+        self.ids.borrow_mut().clear();
+        self.bare();
+        self.offered.replace(None);
+        self.sheet.offered(None);
+        self.stack.set_visible_child_name("page");
         let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).activate_on_single_click(false).build();
         rows.add_css_class("blocks");
-        let mut all: Vec<(BlockId, Found)> = Vec::new();
-        for block in doc.blocks().iter().filter(|b| doc.properties() != Some(b.id)) {
-            let found = if block.prose() { self.found(&names, &block.text) } else { Vec::new() };
-            let text = label("", view::style(block));
-            text.set_selectable(false);
-            let spans: Vec<(usize, usize)> = match self.editing.borrow().first() {
-                Some(first) => if first.block == block.id { vec![(first.start, first.end)] } else { Vec::new() },
-                None => found.iter().map(|f| (f.start, f.end)).collect(),
-            };
-            text.set_markup(&view::marked(&block.text, &spans));
-            if self.ordering.get() {
-                // For ordering, a part is its first line and no more.
-                text.set_wrap(false);
-                text.set_lines(1);
-                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                text.set_markup(&view::marked(block.text.lines().next().unwrap_or(""), &[]));
+        {
+            let open = self.note.borrow();
+            for block in open.doc.blocks().iter().filter(|b| open.doc.properties() != Some(b.id)) {
+                let text = gtk::Label::builder().label(block.text.lines().next().unwrap_or("")).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+                text.add_css_class(view::style(block));
                 text.add_css_class("ordered");
+                rows.append(&text);
+                self.ids.borrow_mut().push(block.id);
             }
-            rows.append(&text);
-            self.ids.borrow_mut().push(block.id);
-            if block.level > 0 {
-                let heading = gtk::Label::builder().label(&block.text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-                heading.set_margin_start(system::INSIDE * (i32::from(block.level) - 1));
-                self.outline.append(&heading);
-                self.outlined.borrow_mut().push(block.id);
-            }
-            all.extend(found.into_iter().map(|f| (block.id, f)));
         }
         self.page.append(&rows);
-
-        let write = gtk::Entry::builder().placeholder_text("Write here").build();
-        write.add_css_class("write");
+        // Enter or a double click on a part: write in it.
         let on = self.clone();
-        write.connect_activate(move |entry| {
-            let text = entry.text().trim().to_string();
-            if !text.is_empty() {
-                let after = on.selected().or_else(|| on.ids.borrow().last().copied());
-                on.change(&Op::Add { after, level: 0, text, kind: Kind::Hand }, None);
-            }
-        });
-        self.page.append(&write);
-        self.write.replace(Some(write));
-
-        // Enter or a double click on a block: write it again by hand, in place.
-        let on = self.clone();
-        let from = doc.clone();
-        rows.connect_row_activated(move |_, row| on.rewrite(row, &from));
+        rows.connect_row_activated(move |_, _| on.run(Act::Order));
+        self.blocks.replace(Some(rows.clone()));
         if let Some(at) = select.and_then(|id| self.ids.borrow().iter().position(|b| *b == id)) {
-            rows.select_row(rows.row_at_index(at as i32).as_ref());
-        }
-        self.blocks.replace(Some(rows));
-        self.footer(&doc, all);
-    }
-
-    /// The line under the document: whose it is, how the checks stand, and the first thing
-    /// found with what could stand there instead. One at a time.
-    fn footer(self: &Rc<Self>, doc: &Spine, found: Vec<(BlockId, Found)>) {
-        self.foot.set_visible(true);
-        // While the editor's suggestions are being answered, the checks wait.
-        let suggested = self.editing.borrow().first().cloned();
-        if let Some(first) = suggested {
-            return self.suggestion(doc, first);
-        }
-        // Nothing found, nothing said: the line is not there.
-        self.foot.set_visible(false);
-        let Some((id, first)) = found.into_iter().next() else { return };
-        let Some(text) = doc.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone()) else { return };
-        self.foot.set_visible(true);
-        let about = view::about(&text, &first);
-        for (pick, offer) in first.offers.iter().take(3).enumerate() {
-            let button = gtk::Button::builder().label(offer).build();
-            button.add_css_class("offer");
-            let (on, text, first) = (self.clone(), text.clone(), first.clone());
-            // The writer chose it, so it is the writer's: by hand.
-            button.connect_clicked(move |_| on.change(&Op::Rework { id, text: check::accept(&text, &first, pick), kind: Kind::Hand }, Some(id)));
-            self.foot.append(&button);
-            self.offers.borrow_mut().push(button);
-        }
-        let keep = gtk::Button::builder().label("Keep mine").build();
-        keep.add_css_class("offer");
-        let on = self.clone();
-        keep.connect_clicked(move |_| {
-            on.kept.borrow_mut().insert(about.clone());
-            let open = on.open.borrow().clone();
-            if let Some(name) = open {
-                on.show(&name, Some(id));
+            let row = rows.row_at_index(at as i32);
+            rows.select_row(row.as_ref());
+            if let Some(row) = row {
+                row.grab_focus();
             }
-        });
-        self.foot.append(&keep);
-        self.offers.borrow_mut().push(keep);
-    }
-
-    /// One suggestion of the editor's under the document: why, what could stand there, and
-    /// "Keep mine". Nothing changes unless the writer picks.
-    fn suggestion(self: &Rc<Self>, doc: &Spine, first: Suggestion) {
-        self.foot.set_visible(true);
-        let Some(text) = doc.blocks().iter().find(|b| b.id == first.block).map(|b| b.text.clone()) else {
-            // The part it was about has gone: on to the next.
-            self.editing.borrow_mut().remove(0);
-            return;
-        };
-        let was = view::cut(&text, first.start, first.end);
-        self.foot.append(&gtk::Box::builder().hexpand(true).build());
-        let why = label(if first.why.is_empty() { &was } else { &first.why }, "meta");
-        why.set_wrap(false);
-        why.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        why.set_tooltip_text(Some(&first.why));
-        self.foot.append(&why);
-        let next = |on: &Rc<Self>| {
-            on.editing.borrow_mut().remove(0);
-            let open = on.open.borrow().clone();
-            if let Some(name) = open {
-                on.show(&name, None);
-            }
-        };
-        for offer in first.offers.iter().take(3) {
-            let button = gtk::Button::builder().label(offer).build();
-            button.add_css_class("offer");
-            let (on, first, was, offer) = (self.clone(), first.clone(), was.clone(), offer.clone());
-            button.connect_clicked(move |_| {
-                let Some(name) = on.open.borrow().clone() else { return };
-                let Some(service) = service() else { return on.say("Erle's service is not set up on this laptop") };
-                let body = serde_json::json!({"name": name, "block": first.block, "start": first.start, "end": first.end, "was": was, "offer": offer});
-                let on = on.clone();
-                glib::spawn_future_local(async move {
-                    let done = gtk::gio::spawn_blocking(move || service.ask("/doc/accept", &body)).await;
-                    if let Ok(Err(why)) = done {
-                        on.say(&why);
-                    }
-                    next(&on);
-                });
-            });
-            self.foot.append(&button);
-            self.offers.borrow_mut().push(button);
         }
-        let keep = gtk::Button::builder().label("Keep mine").build();
-        keep.add_css_class("offer");
-        let on = self.clone();
-        keep.connect_clicked(move |_| next(&on));
-        self.foot.append(&keep);
-        self.offers.borrow_mut().push(keep);
-    }
-
-    /// Ask the editor to read the open document.
-    fn read(self: &Rc<Self>) {
-        let Some(name) = self.open.borrow().clone() else { return };
-        let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
-        self.say("The editor is reading");
-        let on = self.clone();
-        glib::spawn_future_local(async move {
-            let asked = name.clone();
-            let answer = gtk::gio::spawn_blocking(move || service.ask("/doc/edit", &serde_json::json!({"name": asked}))).await;
-            match answer {
-                Ok(Ok(answer)) => {
-                    let all = client::suggestions(&answer);
-                    if all.is_empty() {
-                        on.say("The editor has nothing to suggest");
-                    }
-                    on.editing.replace(all);
-                    if on.open.borrow().as_deref() == Some(name.as_str()) {
-                        on.show(&name, None);
-                    }
-                }
-                Ok(Err(why)) => on.say(&why),
-                Err(_) => on.say("The editor did not answer"),
-            }
-        });
     }
 
     /// Open the microphone, or close it and have what was said added to the document.
@@ -396,14 +291,14 @@ impl Ui {
             match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn() {
                 Ok(child) => {
                     self.recording.replace(Some((child, wav)));
-                    self.speak.set_label("Stop");
+                    named(&self.speak, "Stop");
                     self.speak.add_css_class("live");
                 }
                 Err(_) => self.say("The microphone could not be opened"),
             }
             return;
         };
-        self.speak.set_label("Speak");
+        named(&self.speak, "Speak");
         self.speak.remove_css_class("live");
         // Asked to stop, so it finishes the file. Killed only if it will not.
         let asked = std::process::Command::new("kill").args(["-INT", &child.id().to_string()]).status().is_ok_and(|s| s.success());
@@ -411,7 +306,7 @@ impl Ui {
             let _ = child.kill();
         }
         let Some(service) = service() else { return };
-        let after = self.selected();
+        let after = if self.ordering.get() { self.selected() } else { self.before() };
         let on = self.clone();
         glib::spawn_future_local(async move {
             let said = name.clone();
@@ -428,14 +323,20 @@ impl Ui {
                 Err(_) => on.say("Nothing was heard"),
             }
             if on.open.borrow().as_deref() == Some(name.as_str()) {
-                on.show(&name, None);
+                if let Some(ends) = on.follow() {
+                    on.sheet.show(ends);
+                }
             }
         });
     }
 
-    /// One of the notes that say how Erle behaves, to be written as plain text. Ctrl+Enter
-    /// keeps it; what stood there before can be put back.
-    fn note(self: &Rc<Self>, note: &str) {
+    /// One of the notes that say how Erle behaves, to be written as plain text. It is kept when
+    /// something else is shown; what stood there before can be put back.
+    fn setting(self: &Rc<Self>, note: &str) {
+        if !self.leave() {
+            return;
+        }
+        self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
         self.editing.borrow_mut().clear();
@@ -444,67 +345,54 @@ impl Ui {
         let about = label(about, "meta");
         about.set_margin_bottom(system::APART);
         self.page.append(&about);
-        let text = match self.server() {
-            Some(service) => service.ask("/note", &serde_json::json!({"name": note})).ok().and_then(|n| n["text"].as_str().map(String::from)),
-            None => self.vault.borrow().as_ref().and_then(|v| v.adjustment(note).ok()),
-        }
-        .unwrap_or_default();
+        let text = self.vault.borrow().as_ref().and_then(|v| v.adjustment(note).ok()).unwrap_or_default();
         let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).vexpand(true).build();
         field.add_css_class("note");
         field.buffer().set_text(&text);
-        let keep = {
-            let (on, field, note) = (self.clone(), field.clone(), note.to_string());
-            move || {
-                let buffer = field.buffer();
-                let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim_end().to_string() + "\n";
-                if let Some(service) = on.server() {
-                    let done = service.ask("/note/change", &serde_json::json!({"name": note, "text": text, "who": "by hand"}));
-                    return on.say(&done.map_or_else(|why| why, |_| "Kept".to_string()));
-                }
-                let done = on.vault.borrow().as_ref().map(|v| v.adjust_by(&note, &text, &erle_vault::clock(), "by hand"));
-                on.say(match done {
-                    Some(Ok(())) => "Kept",
-                    Some(Err(Trouble::Refused(_))) => "There is nothing to keep",
-                    _ => "It could not be written",
-                });
+        let (on, of, kept, was) = (self.clone(), note.to_string(), field.buffer(), text);
+        self.leaving.replace(Some(Box::new(move || {
+            let text = kept.text(&kept.start_iter(), &kept.end_iter(), true).trim_end().to_string() + "\n";
+            if text.trim() == was.trim() {
+                return;
             }
-        };
-        let keys = gtk::EventControllerKey::new();
-        let kept = keep.clone();
-        keys.connect_key_pressed(move |_, key, _, held| {
-            let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && held.contains(gdk::ModifierType::CONTROL_MASK);
-            let save = key == gdk::Key::s && held.contains(gdk::ModifierType::CONTROL_MASK);
-            if enter || save {
-                kept();
-                return glib::Propagation::Stop;
+            if let Err(trouble) = on.adjust(&of, &text) {
+                on.say(&trouble);
             }
-            glib::Propagation::Proceed
-        });
-        field.add_controller(keys);
+        })));
         self.page.append(&field);
+        field.grab_focus();
 
         self.foot.set_visible(true);
         let back = gtk::Button::builder().label("Put back").tooltip_text("As it was before it was last kept").build();
         back.add_css_class("offer");
         let (on, note) = (self.clone(), note.to_string());
         back.connect_clicked(move |_| {
-            let done = match on.server() {
-                Some(service) => Some(service.ask("/note/back", &serde_json::json!({"name": note})).map(|_| ()).map_err(|_| Trouble::NotThere)),
+            // What is on the page is not kept: what stood there before is what is wanted.
+            on.leaving.take();
+            let done = match on.server().and_then(|s| s.change("/note/back", &serde_json::json!({"name": note}))) {
+                Some(done) => Some(done.map(|_| ()).map_err(|_| Trouble::NotThere)),
                 None => on.vault.borrow().as_ref().map(|v| v.take_back(&note, &erle_vault::clock())),
             };
             match done {
                 Some(Ok(())) => {
                     on.list();
-                    on.note(&note);
+                    on.setting(&note);
                 }
                 _ => on.say("There is nothing to put back"),
             }
         });
         self.foot.append(&back);
-        let keep_button = gtk::Button::builder().label("Keep").build();
-        keep_button.add_css_class("offer");
-        keep_button.connect_clicked(move |_| keep());
-        self.foot.append(&keep_button);
+    }
+
+    /// Write one of the notes that say how Erle behaves: the service does, where it keeps the
+    /// folder and is there.
+    fn adjust(&self, note: &str, text: &str) -> Result<(), String> {
+        if let Some(asked) = self.server().and_then(|s| s.change("/note/change", &serde_json::json!({"name": note, "text": text, "who": "by hand"}))) {
+            return asked.map(drop);
+        }
+        let vault = self.vault.borrow();
+        let vault = vault.as_ref().ok_or("Choose the folder first")?;
+        vault.adjust_by(note, text, &erle_vault::clock(), "by hand").map_err(why)
     }
 
     /// Setup: where the notes are, whether the service is running, and the editor, which is
@@ -521,6 +409,10 @@ impl Ui {
             label.set_selectable(false);
             label
         };
+        if !self.leave() {
+            return;
+        }
+        self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
         self.page.append(&label("Setup", "title"));
@@ -673,25 +565,18 @@ impl Ui {
         let naming = self.naming.replace(Naming::Document);
         self.new.set_placeholder_text(Some("New document"));
         let when = erle_vault::clock();
+        let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };
+        // The service makes it, if it keeps this folder and is there.
+        let asked = self.server().filter(|_| naming != Naming::Kind).and_then(|s| s.change("/doc/new", &serde_json::json!({"name": name, "template": template})));
+        if let Some(Err(trouble)) = &asked {
+            return self.say(trouble);
+        }
         let made = match &naming {
-            Naming::Kind if self.server().is_some() => {
-                let made = self.server().expect("it was there").ask("/note/change", &serde_json::json!({"name": format!("Templates/Writing/{name}"), "text": "# \n", "who": "by hand"}));
-                if let Err(trouble) = &made {
-                    self.say(trouble);
-                    return;
-                }
-                Some(Ok(()))
-            }
-            Naming::Kind => self.vault.borrow().as_ref().map(|v| v.adjust_by(&format!("Templates/Writing/{name}"), "# \n", &when, "by hand")),
-            Naming::From(_) | Naming::Document if self.server().is_some() => {
-                let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };
-                let made = self.server().expect("it was there").ask("/doc/new", &serde_json::json!({"name": name, "template": template}));
-                if let Err(trouble) = &made {
-                    self.say(trouble);
-                    return;
-                }
-                Some(Ok(()))
-            }
+            _ if asked.is_some() => Some(Ok(())),
+            Naming::Kind => match self.adjust(&format!("Templates/Writing/{name}"), "# \n") {
+                Ok(()) => Some(Ok(())),
+                Err(trouble) => return self.say(&trouble),
+            },
             Naming::From(kind) => self.vault.borrow().as_ref().map(|v| v.create(name, Some(kind), &when).map(|_| ())),
             Naming::Document => self.vault.borrow().as_ref().map(|v| v.create(name, None, &when).map(|_| ())),
         };
@@ -701,10 +586,11 @@ impl Ui {
                 self.list();
                 if naming == Naming::Kind {
                     self.list.unselect_all();
-                    self.note(&format!("Templates/Writing/{name}"));
+                    self.setting(&format!("Templates/Writing/{name}"));
                 } else {
                     let at = self.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d == name));
                     self.list.select_row(at.and_then(|at| self.list.row_at_index(at as i32)).as_ref());
+                    self.run(Act::Rewrite);
                 }
             }
             Some(Err(trouble)) => self.say(&why(trouble)),
@@ -713,27 +599,9 @@ impl Ui {
     }
 
     /// When the note of that name was last changed on disk.
-    fn changed(&self, name: &str) -> Option<std::time::SystemTime> {
+    fn changed(&self, name: &str) -> Option<SystemTime> {
         let root = self.vault.borrow().as_ref().map(|v| v.root.clone())?;
         std::fs::metadata(root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()
-    }
-
-    /// Show the open document again if it was changed elsewhere: said into from the phone,
-    /// or written in Obsidian. Not while a part is being written here.
-    fn follow(self: &Rc<Self>) {
-        let Some(name) = self.open.borrow().clone() else { return };
-        let writing = gtk::prelude::RootExt::focus(&self.window).is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
-        if writing || self.changed(&name) == self.seen.get() {
-            return;
-        }
-        if self.changed(&name).is_none() {
-            // It was deleted or renamed elsewhere.
-            self.clear();
-            self.empty();
-            self.list();
-            return;
-        }
-        self.show(&name, self.selected());
     }
 
     /// Select the part `by` places on from the one selected, and bring it into view.
@@ -754,21 +622,9 @@ impl Ui {
         }
     }
 
-    /// The open document and the part selected in it, or a word about what is missing.
-    fn part(&self) -> Option<(Spine, BlockId)> {
-        let name = self.open.borrow().clone()?;
-        let doc = self.vault.borrow().as_ref().and_then(|v| v.open(&name).ok())?;
-        match self.selected() {
-            Some(id) => Some((doc, id)),
-            None => {
-                self.say("Select a part first");
-                None
-            }
-        }
-    }
-
     fn keys(&self, habit: Habit) {
         self.habit.set(habit);
+        self.sheet.view.set_editable(habit != Habit::Vim);
         self.so_far.borrow_mut().clear();
         let kept = config().join("erle").join("keys");
         let _ = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(kept, habit.name()));
@@ -784,47 +640,48 @@ impl Ui {
             Act::Speak => self.speak(),
             Act::Editor => self.read(),
             Act::Order => {
-                self.ordering.set(!self.ordering.get());
-                if self.ordering.get() { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
-                let open = self.open.borrow().clone();
-                if let Some(name) = open {
-                    self.show(&name, self.selected());
+                let Some(name) = self.open.borrow().clone() else { return };
+                let ordering = !self.ordering.get();
+                let at = self.part().map(|(id, _)| id);
+                self.ordering.set(ordering);
+                if ordering { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
+                self.show(&name, at);
+                if !ordering {
+                    self.sheet.view.grab_focus();
                 }
             }
-            Act::Next => self.go(1),
-            Act::Previous => self.go(-1),
+            Act::Next | Act::Previous => {
+                let by = if act == Act::Next { 1 } else { -1 };
+                if self.ordering.get() { self.go(by) } else { self.sheet.line(by) }
+            }
             Act::NextDocument => self.document(1),
             Act::PreviousDocument => self.document(-1),
-            Act::MoveUp | Act::MoveDown => {
-                let Some((doc, id)) = self.part() else { return };
-                if let Some(op) = view::step(&doc, id, act == Act::MoveUp) {
-                    self.change(&op, Some(id));
+            Act::MoveUp | Act::MoveDown => self.alter(|doc, id| view::step(doc, id, act == Act::MoveUp)),
+            Act::Heading => self.alter(|doc, id| {
+                let level = doc.blocks().iter().find(|b| b.id == id)?.level;
+                Some(Op::Promote { id, level: view::next_level(level) })
+            }),
+            Act::Rewrite | Act::Write => {
+                if self.open.borrow().is_none() {
+                    return;
+                }
+                if self.ordering.get() {
+                    self.run(Act::Order);
+                }
+                self.sheet.view.set_editable(true);
+                self.sheet.view.grab_focus();
+                if act == Act::Write {
+                    self.sheet.after();
                 }
             }
-            Act::Heading => {
-                let Some((doc, id)) = self.part() else { return };
-                if let Some(level) = doc.blocks().iter().find(|b| b.id == id).map(|b| b.level) {
-                    self.change(&Op::Promote { id, level: view::next_level(level) }, Some(id));
+            Act::Cut => self.alter(|_, id| Some(Op::Cut { id })),
+            Act::Undo | Act::Redo => {
+                if act == Act::Undo { self.sheet.undo() } else { self.sheet.redo() }
+                let name = self.open.borrow().clone();
+                if let Some(name) = name.filter(|_| self.ordering.get()) {
+                    self.show_order(&name, self.selected());
                 }
             }
-            Act::Rewrite => {
-                let Some((doc, _)) = self.part() else { return };
-                let row = self.blocks.borrow().as_ref().and_then(gtk::ListBox::selected_row);
-                if let Some(row) = row {
-                    self.rewrite(&row, &doc);
-                }
-            }
-            Act::Write => {
-                let write = self.write.borrow().clone();
-                if let Some(write) = write {
-                    write.grab_focus();
-                }
-            }
-            Act::Cut => {
-                let Some((_, id)) = self.part() else { return };
-                self.change(&Op::Cut { id }, None);
-            }
-            Act::Undo => self.change(&Op::Undo, self.selected()),
             Act::Accept | Act::KeepMine => {
                 let offers = self.offers.borrow().clone();
                 let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
@@ -836,8 +693,8 @@ impl Ui {
             Act::NewDocument => self.name(Naming::Document),
             Act::NewKind => self.name(Naming::Kind),
             Act::Whose => {
-                let open = self.open.borrow().clone();
-                let doc = open.and_then(|name| self.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()));
+                self.save();
+                let doc = self.open.borrow().as_ref().map(|_| self.note.borrow().doc.clone());
                 if let Some(doc) = doc {
                     let [(_, said), (_, repaired), (_, edited), (_, hand)] = doc.whose();
                     self.say(&format!("{} said · {hand} by hand · {edited} the editor’s · 0 anyone else’s", said + repaired));
@@ -921,7 +778,7 @@ impl Ui {
                     Some(Pick::From(kind)) => on.name(Naming::From(kind)),
                     Some(Pick::Note(note)) => {
                         on.list.unselect_all();
-                        on.note(&note);
+                        on.setting(&note);
                     }
                     None => {}
                 }
@@ -947,67 +804,12 @@ impl Ui {
         search.grab_focus();
     }
 
-    /// Put a block's words in a field where it stands. Ctrl+Enter keeps what is written, as
-    /// written by hand. Escape leaves it as it was.
-    fn rewrite(self: &Rc<Self>, row: &gtk::ListBoxRow, doc: &Spine) {
-        let Some(id) = usize::try_from(row.index()).ok().and_then(|at| self.ids.borrow().get(at).copied()) else { return };
-        let Some(block) = doc.blocks().iter().find(|b| b.id == id) else { return };
-        let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
-        field.buffer().set_text(&block.text);
-        let was = block.text.clone();
-        let keys = gtk::EventControllerKey::new();
-        let (on, of) = (self.clone(), field.clone());
-        keys.connect_key_pressed(move |_, key, _, held| {
-            if key == gdk::Key::Escape {
-                let open = on.open.borrow().clone();
-                if let Some(name) = open {
-                    on.show(&name, Some(id));
-                }
-                return glib::Propagation::Stop;
-            }
-            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && held.contains(gdk::ModifierType::CONTROL_MASK) {
-                let buffer = of.buffer();
-                let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_string();
-                on.reworked(id, &was, text);
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        });
-        field.add_controller(keys);
-        row.set_child(Some(&field));
-        field.grab_focus();
-    }
-
-    /// Keep a rewrite of the part that read `was` when it was opened. The note may have changed
-    /// since, here or elsewhere. Nothing that changed is written over: the part is found by
-    /// what it read, and if it reads so no longer the rewrite is added beside it.
-    fn reworked(self: &Rc<Self>, id: BlockId, was: &str, text: String) {
-        let Some(name) = self.open.borrow().clone() else { return };
-        let op = Op::Rework { id, text, kind: Kind::Hand };
-        // The same rule whoever writes: the service while it answers, the folder otherwise.
-        let beside = match self.server() {
-            Some(service) => service
-                .ask("/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(&op), "was": was}))
-                .map(|done| done["beside"].as_bool().unwrap_or(false)),
-            None => match self.vault.borrow().as_ref().map(|v| v.change_as_seen(&name, &op, was, &erle_vault::clock())) {
-                Some(Ok((_, beside))) => Ok(beside),
-                Some(Err(trouble)) => Err(why(trouble)),
-                None => return,
-            },
-        };
-        match beside {
-            Ok(true) => self.say("That part had changed. Yours is beside it"),
-            Ok(false) => {}
-            Err(trouble) => self.say(&trouble),
-        }
-        self.show(&name, Some(id));
-    }
-
     fn welcome(self: &Rc<Self>) {
+        self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
         let hello = label("Where are your notes?", "welcome");
-                self.page.append(&hello);
+        self.page.append(&hello);
         let choose = gtk::Button::builder().label("Choose the folder").halign(gtk::Align::Start).build();
         choose.add_css_class("fill");
         let ui = self.clone();
@@ -1031,6 +833,9 @@ impl Ui {
     }
 
     fn folder(self: &Rc<Self>, root: PathBuf) {
+        if !self.leave() {
+            return;
+        }
         self.vault.replace(Some(Vault { root }));
         self.list();
         match self.list.row_at_index(0) {
@@ -1066,7 +871,9 @@ fn build(app: &adw::Application) {
     let lists = gtk::Box::new(gtk::Orientation::Vertical, 0);
     lists.append(&over("Documents"));
     lists.append(&list);
-    lists.append(&over("In this document"));
+    let over_outline = over("In this document");
+    over_outline.set_visible(false);
+    lists.append(&over_outline);
     lists.append(&outline);
     side.append(&gtk::ScrolledWindow::builder().child(&lists).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
     side.append(&new);
@@ -1116,9 +923,14 @@ fn build(app: &adw::Application) {
     low.append(&float);
     let body = gtk::Overlay::new();
     body.add_css_class("sheet");
-    body.set_child(Some(&scroll));
+    let sheet = Page::new(style.is_dark());
+    let stack = gtk::Stack::new();
+    stack.add_named(&scroll, Some("page"));
+    stack.add_named(&sheet.scroll, Some("writing"));
+    body.set_child(Some(&stack));
     body.add_overlay(&low);
-    let head = adw::HeaderBar::builder().title_widget(&gtk::Label::new(None)).build();
+    let name = gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let head = adw::HeaderBar::builder().title_widget(&name).build();
     let main = adw::ToolbarView::new();
     main.add_top_bar(&head);
     main.set_content(Some(&body));
@@ -1132,15 +944,48 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), outline, over_outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
         if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
-            on.editing.borrow_mut().clear();
-            on.show(&name, None);
+            if on.open.borrow().as_deref() != Some(name.as_str()) {
+                on.editing.borrow_mut().clear();
+                on.show(&name, None);
+            }
         }
+    });
+    // A click on a document is a wish to write in it. Walking the list with the arrows is not.
+    let on = ui.clone();
+    ui.list.connect_row_activated(move |_, _| {
+        if !on.ordering.get() {
+            on.sheet.view.grab_focus();
+        }
+    });
+    let on = ui.clone();
+    style.connect_dark_notify(move |style| on.sheet.dark(style.is_dark()));
+    let on = ui.clone();
+    ui.sheet.on_typed(move || on.typed());
+    let on = ui.clone();
+    ui.sheet.on_moved(move || on.moved());
+    let on = ui.clone();
+    ui.sheet.on_link(move |to| {
+        if to.starts_with("http://") || to.starts_with("https://") {
+            gtk::UriLauncher::new(&to).launch(Some(&on.window), gtk::gio::Cancellable::NONE, |_| {});
+            return;
+        }
+        let at = on.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d.to_lowercase() == to.to_lowercase()));
+        match at {
+            Some(at) => on.list.select_row(on.list.row_at_index(at as i32).as_ref()),
+            None => on.say("There is no document of that name"),
+        }
+    });
+    // Nothing that was typed is lost with the window. If it cannot be written, the first try to
+    // close says so.
+    let (on, warned) = (ui.clone(), Cell::new(false));
+    ui.window.connect_close_request(move |_| {
+        if on.leave() || warned.replace(true) { glib::Propagation::Proceed } else { glib::Propagation::Stop }
     });
     let on = ui.clone();
     new.connect_activate(move |entry| {
@@ -1150,7 +995,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    for (button, act) in [(&ui.speak, Act::Speak), (&ui.order, Act::Order), (&editor, Act::Editor), (&ui.bar, Act::Actions)] {
+    for (button, act) in [(&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.bar, Act::Actions)] {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }
@@ -1158,14 +1003,13 @@ fn build(app: &adw::Application) {
     // A heading in the list on the left goes to it in the document.
     let on = ui.clone();
     ui.outline.connect_row_activated(move |_, row| {
-        let id = usize::try_from(row.index()).ok().and_then(|at| on.outlined.borrow().get(at).copied());
-        let at = id.and_then(|id| on.ids.borrow().iter().position(|b| *b == id));
-        let rows = on.blocks.borrow().clone();
-        if let (Some(at), Some(rows)) = (at, rows) {
-            if let Some(row) = rows.row_at_index(at as i32) {
-                rows.select_row(Some(&row));
-                row.grab_focus();
-            }
+        if on.ordering.get() {
+            on.run(Act::Order);
+        }
+        let at = usize::try_from(row.index()).ok().and_then(|at| on.outlined.borrow().get(at).map(|h| h.0));
+        if let Some(at) = at {
+            on.sheet.go(at);
+            on.sheet.view.grab_focus();
         }
     });
 
@@ -1178,7 +1022,19 @@ fn build(app: &adw::Application) {
             return glib::Propagation::Proceed;
         }
         let focus = gtk::prelude::RootExt::focus(&on.window);
-        let writing = focus.is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
+        let page = on.sheet.view.has_focus();
+        if page && key == gdk::Key::Escape && on.habit.get() == Habit::Vim {
+            on.sheet.view.set_editable(false);
+            on.so_far.borrow_mut().clear();
+            return glib::Propagation::Stop;
+        }
+        let writing = if page {
+            if on.sheet.view.is_editable() { Writing::Page } else { Writing::Nothing }
+        } else if focus.is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>()) {
+            Writing::Field
+        } else {
+            Writing::Nothing
+        };
         let pressed = keys::press(held.contains(gdk::ModifierType::CONTROL_MASK), held.contains(gdk::ModifierType::ALT_MASK), held.contains(gdk::ModifierType::SHIFT_MASK), key.to_unicode(), key.name().as_deref().unwrap_or(""));
         // The actions bar opens on VS Code's keys in every habit, so nobody is ever locked out.
         let heard = if pressed == "Ctrl+Shift+p" { Heard::Run(Act::Actions) } else { keys::hear(on.habit.get(), &mut on.so_far.borrow_mut(), pressed, writing) };

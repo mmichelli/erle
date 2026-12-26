@@ -611,6 +611,30 @@ async fn a_note_changed_in_obsidian_is_by_hand_and_undo_stops_there() {
 }
 
 #[tokio::test]
+async fn what_is_typed_is_written_and_never_over_what_somebody_else_wrote() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"add": {"text": "its a big list", "kind": "said"}}})).await;
+    let note = desk.notes().join("Pricing.md");
+    let was = std::fs::read_to_string(&note).unwrap();
+    let now = format!("{was}\nTyped.\n");
+
+    let (code, doc) = desk.ask("/doc/write", serde_json::json!({"name": "Pricing", "was": was, "now": now})).await;
+    assert_eq!((code, texts(&doc)), (StatusCode::OK, vec!["its a big list".to_string(), "Typed.".to_string()]));
+    assert_eq!((doc["blocks"][0]["kind"].as_str(), doc["blocks"][1]["kind"].as_str()), (Some("said"), Some("by hand")));
+
+    // Whoever still thinks it reads as it did is told how it reads, and writes nothing.
+    let (code, told) = desk.ask("/doc/write", serde_json::json!({"name": "Pricing", "was": was, "now": "mine"})).await;
+    assert_eq!((code, told["changed"].as_str()), (StatusCode::OK, Some(now.as_str())));
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), now);
+    let (code, _) = desk.ask("/doc/write", serde_json::json!({"name": "Pricing", "now": "mine"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, _) = desk.ask("/doc/write", serde_json::json!({"name": "../secret", "was": "", "now": "mine"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert!(!desk.log().contains("Typed"), "{}", desk.log());
+}
+
+#[tokio::test]
 async fn a_name_cannot_leave_the_folder() {
     let desk = desk(Setup::default());
     std::fs::write(desk.around.disk.path().join("secret.md"), "outside").unwrap();

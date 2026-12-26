@@ -68,19 +68,26 @@ pub const BUTTON: i32 = 32;
 pub const PILL: i32 = 999;
 pub const ROUND: i32 = 8;
 
-struct Colours {
-    ground: &'static str,
-    sheet: &'static str,
-    ink: &'static str,
-    soft: &'static str,
-    line: &'static str,
-    mark: &'static str,
-    good: &'static str,
-    live: &'static str,
+/// What the floating bar and the line above it cover at the bottom of the page.
+pub const COVERED: i32 = 2 * BUTTON + GROUP + PART + 4 * JOINED + CLOSE;
+
+pub struct Colours {
+    pub ground: &'static str,
+    pub sheet: &'static str,
+    pub ink: &'static str,
+    pub soft: &'static str,
+    pub line: &'static str,
+    pub mark: &'static str,
+    pub good: &'static str,
+    pub live: &'static str,
 }
 
 const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", mark: "#EEDDC0", good: "#1E7A4C", live: "#2F63B0" };
 const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", mark: "#4A3F2A", good: "#6FD0A0", live: "#7AA7E8" };
+
+pub fn colours(dark: bool) -> &'static Colours {
+    if dark { &DARK } else { &LIGHT }
+}
 
 fn face(t: &Type) -> String {
     format!("font-family: {}; font-size: {}px; font-weight: {}; line-height: {}px;", if t.display { DISPLAY } else { BODY }, t.size, t.weight, t.line)
@@ -89,14 +96,11 @@ fn face(t: &Type) -> String {
 /// The window's style sheet. GTK cannot ask for dark inside a style sheet, so the colours are
 /// put in here.
 pub fn css(dark: bool) -> String {
-    let c = if dark { DARK } else { LIGHT };
-    let Colours { ground, sheet, ink, soft, line, mark, good, live } = c;
+    let Colours { ground, sheet, ink, soft, line, mark, good, live } = colours(dark);
     let (aside, press, text, h3, h2, h1, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&THIRD), face(&SECOND), face(&FIRST), face(&TITLE));
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
     let (row, button) = (pad(ROW, &PRESS), pad(BUTTON, &PRESS));
-    // What the floating bar and the line above it cover at the bottom of the page.
-    let clear = 2 * BUTTON + GROUP + PART + 4 * JOINED + CLOSE;
     let edge = SIDE + MARGIN;
     format!(
         r#"
@@ -125,24 +129,24 @@ entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: 
 .plain {{ font-family: monospace; font-size: {small}px; line-height: {line20}px; color: {soft}; margin-bottom: {INSIDE}px; }}
 .meta {{ {aside} color: {soft}; }}
 .good {{ color: {good}; }}
-.live {{ background: {live}; color: #FFFFFF; }}
 .foot {{ min-height: {BUTTON}px; }}
 .floatbar {{ background: {sheet}; border-radius: {PILL}px; padding: {JOINED}px; box-shadow: 0 6px 24px rgba(0,0,0,0.16), 0 0 0 1px {line}; }}
 .floatbar.foot {{ padding: {JOINED}px {JOINED}px {JOINED}px {APART}px; }}
 .floatbar button {{ {press} min-height: {BUTTON}px; padding: 0 {APART}px; border-radius: {PILL}px; background: none; }}
 .floatbar button:hover {{ background: {line}; }}
 .floatbar button.on {{ background: {ink}; color: {sheet}; }}
+.floatbar button.live, .floatbar button.live:hover {{ background: {live}; color: #FFFFFF; }}
+.floatbar button.live label {{ color: #FFFFFF; }}
+toast {{ margin-bottom: {COVERED}px; }}
 .floatbar .keys {{ {aside} color: {soft}; }}
 .floatbar button.on .keys {{ color: {sheet}; }}
-.page {{ padding-bottom: {clear}px; }}
+.page {{ padding-bottom: {COVERED}px; }}
 .blocks, .blocks row {{ background: transparent; }}
 .blocks {{ margin-left: -{INSIDE}px; margin-right: -{INSIDE}px; }}
 .blocks row {{ padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
 .blocks row:selected {{ background: transparent; color: {ink}; }}
 .blocks row:selected > label {{ background: {ground}; box-shadow: 0 0 0 {CLOSE}px {ground}; border-radius: {JOINED}px; }}
-.blocks textview, .blocks textview text {{ {text} background: {ground}; color: {ink}; }}
-.blocks textview {{ padding: {CLOSE}px {INSIDE}px; margin: 0 -{INSIDE}px {INSIDE}px -{INSIDE}px; border-radius: {ROUND}px; }}
-entry.write {{ {text} min-height: {ROW}px; margin-top: {INSIDE}px; border-radius: {ROUND}px; }}
+textview.writing, textview.writing text {{ {text} line-height: normal; background: {sheet}; color: {ink}; caret-color: {ink}; }}
 .offer {{ {press} min-height: {line20}px; padding: {button}px {APART}px; border-radius: {PILL}px; }}
 .welcome {{ {title} margin-top: {PART}px; }}
 .ordered {{ margin-top: 0; margin-bottom: 0; }}

@@ -16,22 +16,6 @@ pub fn style(block: &Block) -> &'static str {
     }
 }
 
-/// A block's text for the screen, with what was found in it underlined. Places count characters.
-pub fn marked(text: &str, spans: &[(usize, usize)]) -> String {
-    let escape = |part: String| part.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let chars: Vec<char> = text.chars().collect();
-    let (mut out, mut at) = (String::new(), 0);
-    for (start, end) in spans.iter().copied().filter(|(start, end)| start < end && *end <= chars.len()) {
-        if start < at {
-            continue; // one inside another: the first is shown
-        }
-        out += &escape(chars[at..start].iter().collect());
-        out += &format!("<span underline=\"error\">{}</span>", escape(chars[start..end].iter().collect()));
-        at = end;
-    }
-    out + &escape(chars[at..].iter().collect())
-}
-
 /// The characters from `start` to `end`.
 pub fn cut(text: &str, start: usize, end: usize) -> String {
     text.chars().skip(start).take(end.saturating_sub(start)).collect()
@@ -105,15 +89,6 @@ mod tests {
         let d = doc(&[(1, "Ask", Kind::Hand), (2, "Why", Kind::Hand), (0, "said", Kind::Said), (0, "| a | b |", Kind::Hand), (0, "```\ncode\n```", Kind::Hand)]);
         let d = apply(&d, &Op::Rework { id: 2, text: "edited".into(), kind: Kind::Edited }).unwrap();
         assert_eq!(d.blocks().iter().map(style).collect::<Vec<_>>(), ["h1", "h2", "edited", "plain", "plain"]);
-    }
-
-    #[test]
-    fn what_was_found_is_underlined_where_it_is_and_nothing_else_is_markup() {
-        let f = |start: usize, end: usize| (start, end);
-        assert_eq!(marked("a <b> & c", &[]), "a &lt;b&gt; &amp; c");
-        assert_eq!(marked("I recieve é <x>", &[f(2, 9)]), "I <span underline=\"error\">recieve</span> é &lt;x&gt;");
-        assert_eq!(marked("née recieve", &[f(4, 11), f(5, 8), f(0, 99)]), "née <span underline=\"error\">recieve</span>");
-        assert_eq!(cut("née recieve", 4, 11), "recieve");
     }
 
     #[test]

@@ -27,6 +27,7 @@ Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
 | `/doc` | `{"name"}` | the document |
 | `/doc/new` | `{"name", "template"?}` | the new document; 409 `taken` if the name is |
 | `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |
+| `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was` |
 
 The document:
 

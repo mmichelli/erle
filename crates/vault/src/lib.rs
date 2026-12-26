@@ -122,10 +122,15 @@ impl Vault {
         apply(&self.kept(name), &Op::Absorb { markdown }).map_err(Trouble::Refused)
     }
 
+    /// Write the note and what is kept beside it.
+    fn put_down(&self, name: &str, now: &Spine) -> Result<(), Trouble> {
+        write_whole(&self.root, &self.note(name), &now.markdown())?;
+        write_whole(&self.root, &self.beside(name), &now.keep())
+    }
+
     /// Write the note, what is kept beside it, and the journal lines not yet written down.
     fn save(&self, name: &str, written: usize, now: &Spine, when: &str) -> Result<(), Trouble> {
-        write_whole(&self.root, &self.note(name), &now.markdown())?;
-        write_whole(&self.root, &self.beside(name), &now.keep())?;
+        self.put_down(name, now)?;
         let lines = now.journal();
         // An undo takes a line away and puts one in its place, so there is always the last one.
         let from = written.min(lines.len().saturating_sub(1));
@@ -209,6 +214,37 @@ impl Vault {
         self.save(name, written, &now, when)?;
         Ok(now)
     }
+
+    /// Write down what the writer typed in the note. `was` is the note as it read when the typing
+    /// began. If it reads so no longer, somebody else has written in it since: nothing is
+    /// written, and what stands there now is given back to be brought together with what was typed.
+    pub fn write(&self, name: &str, was: &str, now: &str, when: &str) -> Result<Written, Trouble> {
+        let name = sound(name)?;
+        let path = self.note(name);
+        match read(&self.root, &path) {
+            Some(stands) if stands != was => return Ok(Written::Changed(stands)),
+            None if path.symlink_metadata().is_ok() => return Err(Trouble::Folder("the note could not be read".into())),
+            _ => {} // as it was, or gone: what was typed is not lost with it
+        }
+        let kept = self.kept(name);
+        let before = apply(&kept, &Op::Absorb { markdown: was.into() }).map_err(Trouble::Refused)?;
+        let typed = before.typed(now);
+        // The journal says it once for a run of typing, not each time it is written down.
+        if typed.journal().len() > kept.journal().len() {
+            self.save(name, kept.journal().len(), &typed, when)?;
+        } else {
+            self.put_down(name, &typed)?;
+        }
+        Ok(Written::Down(typed))
+    }
+}
+
+/// What came of writing down what was typed.
+#[derive(Debug, PartialEq)]
+pub enum Written {
+    Down(Spine),
+    /// Not written: the note was changed elsewhere, and reads like this now.
+    Changed(String),
 }
 
 /// The notes an assistant may read and write to adjust how Erle behaves. Nothing else.
@@ -426,6 +462,43 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&note).unwrap(), edited);
         let doc = vault.open("Real").unwrap();
         assert_eq!(doc.blocks().last().unwrap().kind, Kind::Said, "what was not touched by hand is still whose it was");
+    }
+
+    #[test]
+    fn what_is_typed_is_written_down_and_never_over_what_somebody_else_wrote() {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        let note = disk.path().join("Real.md");
+        std::fs::write(&note, REAL).unwrap();
+        vault.change("Real", &Op::Add { after: Some(vault.open("Real").unwrap().blocks().last().unwrap().id), level: 0, text: "said".into(), kind: Kind::Said }, "then").unwrap();
+        let was = std::fs::read_to_string(&note).unwrap();
+
+        // Typed in three goes.
+        let mut before = was.clone();
+        for word in ["Under", "Right under", "Right here under"] {
+            let now = was.replace("Under the heading", &format!("{word} the heading"));
+            assert!(matches!(vault.write("Real", &before, &now, "then").unwrap(), Written::Down(_)));
+            assert_eq!(std::fs::read_to_string(&note).unwrap(), now);
+            before = now;
+        }
+        assert_eq!(vault.open("Real").unwrap().blocks().last().unwrap().kind, Kind::Said);
+        let journal = std::fs::read_to_string(disk.path().join(".erle/journal.txt")).unwrap();
+        assert_eq!(journal.matches("Real: by hand\n").count(), 1, "{journal}");
+
+        // Changed elsewhere since: not written over.
+        let theirs = format!("{before}\nfrom Obsidian\n");
+        std::fs::write(&note, &theirs).unwrap();
+        assert_eq!(vault.write("Real", &before, "mine", "then").unwrap(), Written::Changed(theirs.clone()));
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), theirs);
+
+        // Deleted elsewhere while something was being typed: what was typed is written.
+        std::fs::remove_file(&note).unwrap();
+        vault.write("Real", &theirs, "mine", "then").unwrap();
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "mine");
+        // A note that cannot be read is not written over.
+        std::fs::write(&note, [0xff, 0xfe]).unwrap();
+        assert!(vault.write("Real", "mine", "more", "then").is_err());
+        assert_eq!(std::fs::read(&note).unwrap(), [0xff, 0xfe]);
     }
 
     #[cfg(unix)]

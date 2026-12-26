@@ -322,6 +322,23 @@ fn read(markdown: &str) -> (String, Vec<(u8, String, String)>) {
     (lead, blocks)
 }
 
+impl Spine {
+    /// The document after the writer typed in the note, here. What was not touched is still whose
+    /// it was; the rest is by hand. A run of typing is one line in the journal, however often it is
+    /// written down.
+    pub fn typed(&self, markdown: &str) -> Spine {
+        const LINE: &str = "by hand";
+        let mut next = apply(self, &Op::Absorb { markdown: markdown.into() }).unwrap_or_else(|_| self.clone());
+        if next.journal.len() > self.journal.len() {
+            next.journal.pop();
+            if next.journal.last().is_none_or(|e| e.line != LINE) {
+                next.journal.push(Entry { line: LINE.into(), before: None });
+            }
+        }
+        next
+    }
+}
+
 /// The document after `op`, or why not. The document given is never changed.
 pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
     let mut next = spine.clone();
@@ -406,6 +423,8 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
                     }
                 })
                 .collect();
+            // Undo does not go past this, so what stood before the earlier changes is never asked for.
+            next.journal.iter_mut().for_each(|e| e.before = None);
             next.journal.push(Entry { line: format!("by hand, outside: {changed} changed, {} gone", left.len()), before: None });
             return Ok(next);
         }
@@ -512,6 +531,23 @@ mod tests {
         assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo));
         let s2 = said(&s, "and the totals");
         assert_eq!(apply(&s2, &Op::Undo).unwrap().blocks(), s.blocks());
+    }
+
+    #[test]
+    fn a_run_of_typing_is_one_line_in_the_journal_and_takes_nothing_from_what_was_said() {
+        let s = three();
+        let typed = ["its a big", "its a bigger", "its a bigger list"].iter().fold(s.clone(), |s, now| {
+            let was = s.blocks()[1].text.clone();
+            s.typed(&s.markdown().replace(&was, now))
+        });
+        assert_eq!(texts(&typed), ["the list goes out friday", "its a bigger list", "i need you to check the numbers"]);
+        assert_eq!(typed.journal().len(), s.journal().len() + 1);
+        assert_eq!(typed.blocks().iter().map(|b| b.kind).collect::<Vec<_>>(), [Kind::Said, Kind::Hand, Kind::Said]);
+        assert_eq!(typed.typed(&typed.markdown()), typed, "nothing typed is no change");
+        assert_eq!(apply(&typed, &Op::Undo), Err(Refused::NothingToUndo), "Erle takes back nothing past what was typed");
+        let later = said(&typed, "one more").typed("all new");
+        assert!(!later.keep().contains("one more"), "and what can never be taken back is not kept");
+        assert_eq!(later.journal().len(), typed.journal().len() + 2, "a new run after something else is a line of its own");
     }
 
     #[test]

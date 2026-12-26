@@ -569,11 +569,11 @@ style sheet, and setup of the service itself.
 | read documents, whose words | yes | yes | yes |
 | new document, from a template | yes | yes | yes |
 | change the order, headings | yes | yes | yes |
-| write and correct by hand | a little | yes | yes |
+| write and correct by hand | a little | yes | yes: the document is one page to write on |
 | spelling and grammar | yes | yes | yes, one finding at a time, with Keep mine |
 | the editor, one suggestion at a time | yes | yes | yes, tried against a stand-in service |
 | undo | yes | yes | yes |
-| templates, style sheet, editor's brief | no | yes | yes: written as plain text, kept with Ctrl+Enter, put back if wanted |
+| templates, style sheet, editor's brief | no | yes | yes: written as plain text, kept when you leave it, put back if wanted |
 | set up the key, the folder, the editor | the folder | all of it | the folder, the editor on or off, restarting the service. Not the key |
 
 The laptop app is the client of the service on the same machine: the folder's documents, whose
@@ -581,9 +581,17 @@ words they are, the editor's suggestions one at a time, setup (the key, the fold
 on or off) and whether the service is running. It uses `erle-core` and `erle-vault` directly for
 documents, so they work with the service stopped.
 
-As built (`design/linux-app.png`): select a part and move it, make it a heading or cut it;
-Enter or a double click writes it again by hand in place; "Write here" adds a part; what the
-checks find is underlined and offered one at a time under the document. Tried by driving the
+As built: the document is one page. Click anywhere and type; it is written down half a second
+after the last key, and undo and redo are the page's own. Markdown is shown as it reads: the
+signs (`##`, `**`, the address of a link) show only on the line the cursor is on, and the
+note's properties are not shown. The page holds the note character for character
+(`crates/gtk/src/marks.rs` only says how each looks), so nothing is written that was not typed.
+Enter begins a new paragraph, the next item of a list or a line of code; Shift+Enter is a line
+break. What the checks find is underlined, and the one nearest to the cursor is offered on above
+the bar. The keys for moving a part, making it a heading and cutting it work on the part the
+cursor is in. What somebody else writes in the note meanwhile is brought in around the cursor,
+line by line and then word by word (`crates/core/src/merge.rs`); where both changed the same
+words, both stand. Tried by driving the
 real window with clicks in a virtual display. Speak and Editor go through the service on the
 same laptop, found from its own settings file (`~/.config/erle/env`); everything else the app
 does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Typing into another app is `erle-app say` on a shortcut of the desktop's. The key is made by the app on first setup ("Set it up"); nobody types one. It needs `libgtk-4-dev` and
@@ -596,12 +604,12 @@ asks the editor, and its suggestions are answered one at a time. Unlike the phon
 three screens: the document stays where it is.
 
 **The server is truth.** Where the service keeps a folder, the service alone writes its
-documents and the notes that say how Erle behaves. The laptop app asks it for every change
-and every new document, as the phone does,
-and shows what the folder then holds. The folder stays yours to edit, in Obsidian or anything
-else, and the service takes what it finds there as written by hand. If the service is not
-running, work goes on: the app writes the folder itself, and the service finds it there when it
-is back.
+documents and the notes that say how Erle behaves. The laptop app asks it for every change and
+every new document, as the phone does, and shows what the folder then holds. What is typed goes
+the same way (`/doc/write`), and is not written if the note has changed since: it is brought
+together with the change first. The folder stays yours to edit, in Obsidian or anything else, and
+the service takes what it finds there as written by hand. If the service is not running, work
+goes on: the app writes the folder itself, and the service finds it there when it is back.
 
 **Sync, without a second copy to fight over.** A document exists once, as a note in the folder
 on the laptop. The laptop app shows a change made elsewhere within two seconds. The phone is

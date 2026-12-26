@@ -80,16 +80,45 @@ fn trouble(status: u16, body: &Value) -> String {
 
 impl Service {
     fn send(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<Value, String> {
+        let (status, body) = self.answer(path, kind, body, seconds).map_err(|_| "Erle's service is not running".to_string())?;
+        if status == 200 { Ok(body) } else { Err(trouble(status, &body)) }
+    }
+
+    /// Its status and what it said, or why it could not be asked.
+    fn answer(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<(u16, Value), ureq::Error> {
         let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(seconds))).http_status_as_error(false).build().into();
         let mut answer = agent
             .post(&format!("http://{}:{}{path}", self.host, self.port))
             .header("X-Erle-Key", &self.key)
             .header("Content-Type", kind)
-            .send(body)
-            .map_err(|_| "Erle's service is not running".to_string())?;
+            .send(body)?;
         let status = answer.status().as_u16();
-        let body: Value = answer.body_mut().read_json().unwrap_or(Value::Null);
-        if status == 200 { Ok(body) } else { Err(trouble(status, &body)) }
+        Ok((status, answer.body_mut().read_json().unwrap_or(Value::Null)))
+    }
+
+    /// Ask it to write in the folder it keeps. Nothing if it is not there: then nobody else
+    /// writes in the folder, and the window may. The window waits for this, so not for long.
+    pub fn change(&self, path: &str, body: &Value) -> Option<Result<Value, String>> {
+        match self.answer(path, "application/json", body.to_string().as_bytes(), 3) {
+            Ok((200, body)) => Some(Ok(body)),
+            Ok((status, body)) => Some(Err(trouble(status, &body))),
+            Err(ureq::Error::Timeout(_)) => Some(Err("Erle's service did not answer".into())),
+            Err(_) => None,
+        }
+    }
+
+    /// Ask it to write down what was typed in a note that read `was`. It gives back how the note
+    /// reads if somebody else has written in it since. Nothing if it is not there, or is from
+    /// before it could be asked this.
+    pub fn write(&self, name: &str, was: &str, now: &str) -> Option<Result<Option<String>, String>> {
+        let body = serde_json::json!({"name": name, "was": was, "now": now});
+        match self.answer("/doc/write", "application/json", body.to_string().as_bytes(), 3) {
+            Ok((200, body)) => Some(Ok(body["changed"].as_str().map(String::from))),
+            Ok((404, _)) => None,
+            Ok((status, body)) => Some(Err(trouble(status, &body))),
+            Err(ureq::Error::Timeout(_)) => Some(Err("Erle's service did not answer".into())),
+            Err(_) => None,
+        }
     }
 
     /// Ask with a JSON body. The editor can take a while.

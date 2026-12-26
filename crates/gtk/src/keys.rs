@@ -20,6 +20,7 @@ pub enum Act {
     Write,
     Cut,
     Undo,
+    Redo,
     Accept,
     KeepMine,
     NewDocument,
@@ -65,7 +66,7 @@ pub struct Action {
     /// Its keys in VS Code's, Vim's and Emacs's habit: presses apart by a space, each press
     /// its modifiers and a key. Empty where a habit has none.
     keys: [&'static str; 3],
-    /// Whether it runs while words are being written in a field.
+    /// Whether it runs while words are being written in a field that is not the document.
     pub anywhere: bool,
 }
 
@@ -78,17 +79,18 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Speak, "Document: Speak into it, or stop", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
     action(Act::Order, "Document: Order it, each part on one line, or read it again", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
     action(Act::Editor, "Document: Edit: ask the editor to read it", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
-    action(Act::Next, "Go: Next part", ["Down", "j", "Ctrl+n"], false),
-    action(Act::Previous, "Go: Previous part", ["Up", "k", "Ctrl+p"], false),
+    action(Act::Next, "Go: Next line", ["", "j", "Ctrl+n"], false),
+    action(Act::Previous, "Go: Previous line", ["", "k", "Ctrl+p"], false),
     action(Act::NextDocument, "Go: Next document", ["Ctrl+Page_Down", "g t", "Ctrl+x Right"], false),
     action(Act::PreviousDocument, "Go: Previous document", ["Ctrl+Page_Up", "g Shift+t", "Ctrl+x Left"], false),
     action(Act::MoveUp, "Part: Move up", ["Alt+Up", "Shift+k", "Alt+Up"], false),
     action(Act::MoveDown, "Part: Move down", ["Alt+Down", "Shift+j", "Alt+Down"], false),
     action(Act::Heading, "Part: Heading, smaller heading, or text", ["Ctrl+Shift+h", "g h", "Alt+Right"], false),
-    action(Act::Rewrite, "Part: Write it again", ["F2", "i", "Ctrl+c Ctrl+c"], false),
+    action(Act::Rewrite, "Go: Write in the document", ["Ctrl+1", "i", "Ctrl+c Ctrl+c"], false),
     action(Act::Write, "Part: Write a new one after it", ["Ctrl+Return", "o", "Alt+Return"], false),
-    action(Act::Cut, "Part: Cut", ["Ctrl+Shift+k", "d d", "Ctrl+k"], false),
-    action(Act::Undo, "Undo Erle's last change", ["Ctrl+z", "u", "Ctrl+/"], false),
+    action(Act::Cut, "Part: Cut", ["Ctrl+Shift+k", "d d", "Ctrl+Shift+BackSpace"], false),
+    action(Act::Undo, "Undo", ["Ctrl+z", "u", "Ctrl+/"], false),
+    action(Act::Redo, "Redo", ["Ctrl+Shift+z", "Ctrl+r", "Ctrl+?"], false),
     action(Act::Accept, "Finding: Take the first offer", ["Ctrl+.", "z =", "Alt+$"], false),
     action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+.", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+f"], false),
@@ -161,6 +163,16 @@ pub fn press(ctrl: bool, alt: bool, shift: bool, typed: Option<char>, name: &str
     format!("{}{}{}{key}", if ctrl { "Ctrl+" } else { "" }, if alt { "Alt+" } else { "" }, if shift { "Shift+" } else { "" })
 }
 
+/// Where the words typed now would go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Writing {
+    Nothing,
+    /// The open document.
+    Page,
+    /// Some other field: a name, a setting.
+    Field,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Heard {
     /// The keys so far are an action's.
@@ -173,11 +185,11 @@ pub enum Heard {
 
 /// Take one more press. `so_far` holds the presses of a binding not yet finished, and is
 /// emptied when they run something or turn out to be nothing.
-pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: bool) -> Heard {
+pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: Writing) -> Heard {
     so_far.push(pressed);
     // While words are being written a bare key is a letter. Only keys held with Ctrl or Alt run.
     let held = |a: &Action| a.presses(habit).first().is_some_and(|p| p.starts_with("Ctrl+") || p.starts_with("Alt+"));
-    let fits = |a: &&Action| (!writing || (a.anywhere && held(a))) && a.presses(habit).len() >= so_far.len() && a.presses(habit).iter().zip(so_far.iter()).all(|(want, got)| want == got);
+    let fits = |a: &&Action| (writing == Writing::Nothing || (held(a) && (a.anywhere || writing == Writing::Page))) && a.presses(habit).len() >= so_far.len() && a.presses(habit).iter().zip(so_far.iter()).all(|(want, got)| want == got);
     let mut begun = ACTIONS.iter().filter(fits).peekable();
     if begun.peek().is_none() {
         // A press that finishes nothing may still begin something.
@@ -210,7 +222,7 @@ mod tests {
 
     fn run(habit: Habit, presses: &[&str]) -> Vec<Heard> {
         let mut so_far = Vec::new();
-        presses.iter().map(|p| hear(habit, &mut so_far, (*p).to_string(), false)).collect()
+        presses.iter().map(|p| hear(habit, &mut so_far, (*p).to_string(), Writing::Nothing)).collect()
     }
 
     #[test]
@@ -229,7 +241,9 @@ mod tests {
     fn every_action_that_changes_something_has_keys_in_every_habit() {
         for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::Whose | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
             for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
-                assert!(!a.presses(habit).is_empty(), "{} in {habit:?}", a.name);
+                // The arrows go from line to line without being asked for.
+                let arrows = habit == Habit::VsCode && matches!(a.act, Act::Next | Act::Previous);
+                assert!(arrows || !a.presses(habit).is_empty(), "{} in {habit:?}", a.name);
             }
         }
     }
@@ -257,11 +271,15 @@ mod tests {
     #[test]
     fn while_writing_only_what_runs_anywhere_is_heard() {
         let mut so_far = Vec::new();
-        for (habit, key) in [(Habit::Vim, "j"), (Habit::Vim, "d"), (Habit::VsCode, "Ctrl+z"), (Habit::Emacs, "Ctrl+k"), (Habit::Vim, ":"), (Habit::Vim, "Space")] {
-            assert_eq!(hear(habit, &mut so_far, key.into(), true), Heard::Nothing, "{key} is typed, not run");
+        for (habit, key) in [(Habit::Vim, "j"), (Habit::Vim, "d"), (Habit::VsCode, "Ctrl+z"), (Habit::Emacs, "Ctrl+Shift+BackSpace"), (Habit::Vim, ":"), (Habit::Vim, "Space")] {
+            assert_eq!(hear(habit, &mut so_far, key.into(), Writing::Field), Heard::Nothing, "{key} is typed, not run");
         }
-        assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+p".into(), true), Heard::Run(Act::Actions));
-        assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+e".into(), true), Heard::Run(Act::Editor));
+        assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+p".into(), Writing::Field), Heard::Run(Act::Actions));
+        assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+e".into(), Writing::Field), Heard::Run(Act::Editor));
+        // In the document itself every held key is Erle's, and a bare one is still a letter.
+        for (habit, key, heard) in [(Habit::VsCode, "Ctrl+z", Heard::Run(Act::Undo)), (Habit::VsCode, "Alt+Up", Heard::Run(Act::MoveUp)), (Habit::Emacs, "Ctrl+n", Heard::Run(Act::Next)), (Habit::Vim, "j", Heard::Nothing), (Habit::VsCode, "Down", Heard::Nothing)] {
+            assert_eq!(hear(habit, &mut so_far, key.into(), Writing::Page), heard, "{key}");
+        }
     }
 
     #[test]
