@@ -29,16 +29,23 @@ jobs:
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
+            unzip
       - run: cargo build --release -p erle-app
-      - name: Open it on a folder and take a picture
+      - run: packaging/windows/bundle.sh
+      - name: Open it from its own folder, with nothing else in reach, and take a picture
         run: |
           mkdir -p /tmp/vault
           printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board has recieved it yet.\n' > "/tmp/vault/Board paper.md"
-          ./target/release/erle-app.exe --folder "$(cygpath -m /tmp/vault)" > /tmp/app.log 2>&1 &
-          sleep 25
+          PATH="/c/Windows/System32:/c/Windows" ./target/Erle-windows/Erle.exe --folder "$(cygpath -m /tmp/vault)" > /tmp/app.log 2>&1 &
+          sleep 30
           powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$bmp=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; \$g=[System.Drawing.Graphics]::FromImage(\$bmp); \$g.CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$bmp.Save('shot.jpg',[System.Drawing.Imaging.ImageFormat]::Jpeg)"
           echo "SHOT-BEGIN win-document"; base64 -w 76 shot.jpg; echo "SHOT-END win-document"
-          cat /tmp/app.log | tail -20
-          tasklist | grep -i erle-app
+          echo "APP-LOG"; tail -20 /tmp/app.log
+          tasklist | grep -i "Erle.exe"
+          ! grep -q "couldn't load font" /tmp/app.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Erle-windows
+          path: target/Erle-windows
 permissions:
   contents: read
