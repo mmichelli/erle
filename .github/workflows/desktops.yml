@@ -43,7 +43,7 @@ jobs:
           # A word the checker found: the caret in its part, and the first fix is taken.
           osascript -l JavaScript scripts/ci-type.js "Istanbul goes live on the ninth. Nobody on the board has recieved it yet."
           sleep 3; shot offered
-          osascript -l JavaScript scripts/ci-press.js "received"
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
           sleep 4; shot fixed
           grep -q "has received it yet" "/tmp/vault/Board paper.md"
           pkill Erle || true
@@ -53,5 +53,24 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test -p erle-core -p erle-vault -p erle-mcp
       - run: cargo build -p erle-service
+  # The laptop app on Windows: the same program as on Linux, built with the Windows parts of GTK.
+  windows-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+      - run: cargo build --release -p erle-app
 permissions:
   contents: read
