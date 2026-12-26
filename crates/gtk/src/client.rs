@@ -7,33 +7,59 @@ use std::time::Duration;
 /// Where the service is and the key it wants, as its own settings file says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
+    /// Where it listens: this laptop, unless `ERLE_BIND` names another address.
+    pub host: String,
     pub port: u16,
     pub key: String,
 }
 
 /// Read the service's settings file: lines of `ERLE_KEY=…` and `ERLE_PORT=…`. No key, no service.
 pub fn service(env: &str) -> Option<Service> {
-    let value = |name: &str| {
-        env.lines().filter_map(|l| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('=')).find(|(k, _)| k.trim() == name).map(|(_, v)| v.trim().trim_matches(['"', '\'']).to_string())
-    };
+    let value = |name: &str| setting(env, name);
     let key = value("ERLE_KEY").or_else(|| value("SAYDESK_KEY")).filter(|k| !k.is_empty())?;
-    Some(Service { port: value("ERLE_PORT").and_then(|p| p.parse().ok()).unwrap_or(8439), key })
+    // An address that means "every address" is reached on this laptop itself.
+    let host = value("ERLE_BIND").or_else(|| value("SAYDESK_BIND")).filter(|h| !h.is_empty() && h != "0.0.0.0" && h != "::").unwrap_or_else(|| "127.0.0.1".into());
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
+    Some(Service { host, port: value("ERLE_PORT").and_then(|p| p.parse().ok()).unwrap_or(8439), key })
 }
 
 /// One setting in the service's file, as it stands: `ERLE_EDITOR`, `ERLE_FOLDER`.
 pub fn setting(env: &str, name: &str) -> Option<String> {
     env.lines()
-        .filter_map(|l| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('='))
+        .filter_map(|l| l.trim_start().strip_prefix("export ").unwrap_or(l.trim_start()).split_once('='))
         .find(|(k, _)| k.trim() == name)
-        .map(|(_, v)| v.trim().trim_matches(['"', '\'']).to_string())
+        .map(|(_, v)| unquoted(v))
+}
+
+/// A value as systemd reads it: quotes taken off, and inside double quotes a backslash
+/// stands for the character after it.
+fn unquoted(value: &str) -> String {
+    let trimmed = value.trim();
+    if let Some(inner) = trimmed.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' { chars.next().unwrap_or('\\') } else { c });
+        }
+        return out;
+    }
+    trimmed.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')).unwrap_or(trimmed).to_string()
+}
+
+/// A value written so that systemd reads back exactly it: quoted unless it is plainly safe.
+fn quoted(value: &str) -> String {
+    if !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "/_-.".contains(c)) {
+        return value.to_string();
+    }
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The service's file with one setting changed, or taken out. Every other line is left as it is.
 pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
-    let is = |l: &str| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('=').is_some_and(|(k, _)| k.trim() == name);
+    let is = |l: &str| l.trim_start().strip_prefix("export ").unwrap_or(l.trim_start()).split_once('=').is_some_and(|(k, _)| k.trim() == name);
     let mut lines: Vec<String> = env.lines().filter(|l| !is(l)).map(String::from).collect();
     if let Some(value) = value {
-        lines.push(format!("{name}={value}"));
+        lines.push(format!("{name}={}", quoted(value)));
     }
     lines.join("\n") + "\n"
 }
@@ -56,7 +82,7 @@ impl Service {
     fn send(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<Value, String> {
         let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(seconds))).http_status_as_error(false).build().into();
         let mut answer = agent
-            .post(&format!("http://127.0.0.1:{}{path}", self.port))
+            .post(&format!("http://{}:{}{path}", self.host, self.port))
             .header("X-Erle-Key", &self.key)
             .header("Content-Type", kind)
             .send(body)
@@ -154,16 +180,33 @@ mod tests {
             write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             String::from_utf8_lossy(&asked).to_string()
         });
-        (Service { port, key: "right".into() }, seen)
+        (Service { host: "127.0.0.1".into(), port, key: "right".into() }, seen)
     }
 
     #[test]
     fn the_service_is_found_from_its_own_settings() {
-        assert_eq!(service("# Erle\nERLE_KEY=abc\nERLE_PORT=9000\n"), Some(Service { port: 9000, key: "abc".into() }));
-        assert_eq!(service("export ERLE_KEY=\"abc\"\n"), Some(Service { port: 8439, key: "abc".into() }));
+        assert_eq!(service("# Erle\nERLE_KEY=abc\nERLE_PORT=9000\n"), Some(Service { host: "127.0.0.1".into(), port: 9000, key: "abc".into() }));
+        assert_eq!(service("export ERLE_KEY=\"abc\"\n"), Some(Service { host: "127.0.0.1".into(), port: 8439, key: "abc".into() }));
         assert_eq!(service("SAYDESK_KEY=old\n").map(|s| s.key), Some("old".into()));
         assert_eq!(service("ERLE_PORT=9000\nERLE_KEY=\n"), None);
         assert_eq!(service(""), None);
+    }
+
+    #[test]
+    fn a_folder_with_any_name_is_read_back_as_it_was_written() {
+        for folder in ["/home/me/Notes", "/home/me/My notes ", "/home/me/a\\b", "/home/me/say \"hi\" #1 $x", "/home/me/blåbær"] {
+            let env = set("ERLE_KEY=abc\n", "ERLE_FOLDER", Some(folder));
+            assert_eq!(setting(&env, "ERLE_FOLDER").as_deref(), Some(folder), "{env}");
+        }
+        assert_eq!(set("", "ERLE_FOLDER", Some("/home/me/Notes")), "ERLE_FOLDER=/home/me/Notes\n", "a plain name is left plain");
+    }
+
+    #[test]
+    fn the_service_is_asked_where_it_listens() {
+        assert_eq!(service("ERLE_KEY=k\n").unwrap().host, "127.0.0.1");
+        assert_eq!(service("ERLE_KEY=k\nERLE_BIND=172.17.0.1\n").unwrap().host, "172.17.0.1");
+        assert_eq!(service("ERLE_KEY=k\nERLE_BIND=0.0.0.0\n").unwrap().host, "127.0.0.1");
+        assert_eq!(service("ERLE_KEY=k\nERLE_BIND=::1\n").unwrap().host, "[::1]");
     }
 
     #[test]
@@ -213,7 +256,7 @@ mod tests {
             assert_eq!(service.ask("/doc/edit", &serde_json::json!({})), Err(says.to_string()));
             seen.join().unwrap();
         }
-        let nobody = Service { port: 1, key: "k".into() };
+        let nobody = Service { host: "127.0.0.1".into(), port: 1, key: "k".into() };
         assert_eq!(nobody.ask("/doc/edit", &serde_json::json!({})), Err("Erle's service is not running".into()));
     }
 

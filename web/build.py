@@ -242,8 +242,8 @@ html = f"""<!doctype html>
 <section class="wrap hero">
   <div>
     <h1>Say it. It is written in your&nbsp;words.</h1>
-    <p class="lede"><b>Keep your own phrasing.</b> Erle turns what you say on a walk into writing that sounds like you. Every word that lands is one you said.</p>
-    <p class="state">Being built in the open. It runs from the source today.</p>
+    <p class="lede"><b>Keep your own phrasing.</b> Talk on a walk. Every word that lands is one you said.</p>
+    <p class="state">Open source. Runs from the source today.</p>
   </div>
   <div class="pair">
     {window("linux-app", "Erle on a laptop, showing the same board paper as the phone.")}
@@ -255,7 +255,7 @@ html = f"""<!doctype html>
   <div>
     <p class="kicker">Don’t sound like a meat proxy</p>
     <h2>No word lands that you did not say.</h2>
-    <p>Erle may take words out, and put in a capital and a full stop. It may not put a word in. A program checks this each time you speak, with no model in it, and what fails the check is thrown away.</p>
+    <p>Erle takes words out. It never puts one in.</p>
   </div>
   <div class="proof">
     <div class="said"><small>Heard</small><s>um</s> so the <s>the</s> lira dropped twenty per cent in march and we ate all of it</div>
@@ -264,14 +264,14 @@ html = f"""<!doctype html>
   </div>
 </div></section>
 
-{step(1, 'Get thoughts out of your head', 'Speak', '<p>Press once and talk, with the phone in your pocket. Erle waits while you finish a thought, then writes it down as you said it.</p><p>It works in other apps too: speak into the field you are in, and the words are typed on your laptop.</p>', P['speak'])}
-{step(2, 'Structure a project', 'Order', '<p>Afterwards, everything you said is a list. Bracket a few lines and they are a section. Write a word beside them and that is the heading. Strike a line and it is left out, not lost.</p><p>With a pen or a finger. The order is yours.</p>', P['order'], True)}
-{step(3, 'Sound like yourself', 'Edit', '<p>An editor reads what you wrote, as in publishing. It marks a slip, asks a question, offers another word or another order.</p><p>You answer each one. “Stet” leaves it as you said it. Nothing changes until you say so.</p>', P['edit'])}
+{step(1, 'Get thoughts out of your head', 'Speak', '<p>Press once and talk. Phone in your pocket.</p>', P['speak'])}
+{step(2, 'Structure a project', 'Order', '<p>Bracket lines into a section. Write the heading beside them. Strike what you don’t want.</p>', P['order'], True)}
+{step(3, 'Sound like yourself', 'Edit', '<p>An editor marks, asks and offers. You answer. “Stet” leaves it as you said it.</p>', P['edit'])}
 
 <section class="part tint"><div class="wrap">
   <p class="kicker">The measure</p>
   <h2>Whose words are these?</h2>
-  <p class="lead">When a document is done, Erle counts where its words came from. The last number is always nought.</p>
+  <p class="lead">The last number is always nought.</p>
   <div class="measure" role="img" aria-label="Of 214 words, 209 were said, 3 written by hand, 2 suggested by the editor and accepted, none from anyone else."><i class="a"></i><i class="b"></i><i class="c"></i></div>
   <div class="counts">
     <div><b>209</b><span style="--k: var(--ink)">said by you</span></div>
@@ -284,25 +284,25 @@ html = f"""<!doctype html>
 <section class="part"><div class="wrap">
   <p class="kicker">At the desk</p>
   <h2 id="laptop">The same document, with a keyboard</h2>
-  <p class="lead">On the laptop Erle is a native app over the same folder. What you said on the walk is already there. Move a part, make it a heading, write a line by hand. Spelling and grammar are checked on your own machine and offered one at a time, and “Keep mine” is always one of the answers.</p>
+  <p class="lead">What you said on the walk is already there.</p>
   <figure>{window("linux-app", "Erle on a laptop: documents on the left, a board paper in the middle with one misspelled word underlined, and under it three spellings to choose from beside a button that says Keep mine.")}</figure>
   <div class="pairshots">
     <figure>{window("linux-app-order", "The same document with each part on one line, for putting it in order.")}<figcaption>Order: each part on one line.</figcaption></figure>
     <figure>{window("linux-app-actions", "A bar listing what Erle can do, each with its keys.")}<figcaption>Everything by name, with its keys.</figcaption></figure>
   </div>
   <div class="three">
-    <div><b>Keys you already know</b><p>Choose VS Code’s, Vim’s or Emacs’s. Cutting a part is Ctrl+Shift+K, <code>dd</code> or C-k.</p></div>
-    <div><b>One copy</b><p>A document is one note in your folder. The phone speaks into it and the laptop shows it within two seconds. There is nothing to sync.</p></div>
-    <div><b>Yours to shape</b><p>The kinds of document, your spellings and your brief to the editor are notes too. You can change them, and so can an assistant you allow. It cannot write into a document.</p></div>
+    <div><b>Your keys</b><p>VS Code’s, Vim’s or Emacs’s.</p></div>
+    <div><b>One copy</b><p>One note in your folder. Nothing to sync.</p></div>
+    <div><b>Yours to shape</b><p>Templates and your spellings are notes too.</p></div>
   </div>
 </div></section>
 
 <section class="part tint"><div class="wrap">
   <h2>Yours, on your machines</h2>
   <div class="three">
-    <div><b>A folder of notes</b><p>Every document is a plain Markdown note in a folder you choose. It opens in Obsidian, or anything else, and what you change there is kept as yours.</p></div>
-    <div><b>Your laptop does the work</b><p>The phone is a microphone and a screen. Hearing, writing and checking happen on your own laptop.</p></div>
-    <div><b>Asked, not assumed</b><p>The editor is a large model elsewhere. It is off until you turn it on, and sees a document only when you ask it to read one.</p></div>
+    <div><b>A folder of notes</b><p>Plain Markdown. Opens in Obsidian.</p></div>
+    <div><b>Your laptop does the work</b><p>Hearing, writing and checking happen on it.</p></div>
+    <div><b>The editor is off</b><p>Until you turn it on. It reads a document only when you ask.</p></div>
   </div>
 </div></section>
 </main>

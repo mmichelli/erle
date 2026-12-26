@@ -491,6 +491,17 @@ impl Ui {
     /// Setup: where the notes are, whether the service is running, and the editor, which is
     /// off unless the writer turns it on.
     fn setup(self: &Rc<Self>) {
+        self.setup_asking(1);
+    }
+
+    /// Setup, asking the service up to `times`, a second apart: after a restart it needs a moment.
+    fn setup_asking(self: &Rc<Self>, times: u32) {
+        // Nothing on this page is for copying, and a selectable heading takes the focus.
+        let label = |text: &str, class: &str| {
+            let label = label(text, class);
+            label.set_selectable(false);
+            label
+        };
         self.clear();
         self.empty();
         self.page.append(&label("Setup", "title"));
@@ -505,16 +516,16 @@ impl Ui {
         let root = self.vault.borrow().as_ref().map(|v| v.root.clone());
         self.page.append(&label(&root.as_ref().map_or("Not chosen".to_string(), |r| r.display().to_string()), "text"));
         let theirs = env.as_deref().and_then(|e| client::setting(e, "ERLE_FOLDER"));
-        if let (Some(root), Some(env)) = (&root, &env) {
+        if let (Some(root), Some(_)) = (&root, &env) {
             if theirs.as_deref() != Some(&root.display().to_string()) {
-                let say = label(&match &theirs { Some(other) => format!("The service uses another folder: {other}"), None => "The service has not been told about this folder.".to_string() }, "meta");
-                self.page.append(&say);
-                let tell = gtk::Button::builder().label("Use this folder in the service").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
+                let tell = gtk::Button::builder().label("Use it for what I say on the phone").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
                 tell.add_css_class("offer");
-                let (on, file, env, root) = (self.clone(), env_file.clone(), env.clone(), root.display().to_string());
+                let (on, file, root) = (self.clone(), env_file.clone(), root.display().to_string());
                 tell.connect_clicked(move |_| {
+                    // The file as it is now, not as it was when the page was drawn: the editor may have been switched since.
+                    let Ok(env) = std::fs::read_to_string(&file) else { return on.say("The service's settings could not be read") };
                     match std::fs::write(&file, client::set(&env, "ERLE_FOLDER", Some(&root))) {
-                        Ok(()) => on.setup(),
+                        Ok(()) => on.restart(),
                         Err(_) => on.say("The service's settings could not be written"),
                     }
                 });
@@ -528,51 +539,75 @@ impl Ui {
         self.page.append(&change);
 
         part("The service");
-        let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop. The app works without it, but cannot hear you or ask the editor." }, "text");
+        let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop" }, "text");
         self.page.append(&state);
         if let Some(service) = service() {
             let state = state.clone();
             glib::spawn_future_local(async move {
-                let answer = gtk::gio::spawn_blocking(move || service.ask("/docs", &serde_json::json!({}))).await;
-                state.set_label(&match answer {
-                    Ok(Ok(_)) => "Running".to_string(),
-                    Ok(Err(why)) if why == "Erle's service is not running" => "Not running".to_string(),
-                    Ok(Err(why)) => format!("Running. {why}"),
-                    Err(_) => "Not running".to_string(),
-                });
+                for attempt in 0..times {
+                    if attempt > 0 {
+                        glib::timeout_future_seconds(1).await;
+                    }
+                    let service = service.clone();
+                    let answer = gtk::gio::spawn_blocking(move || service.ask("/docs", &serde_json::json!({}))).await;
+                    let (running, say) = match answer {
+                        Ok(Ok(_)) => (true, "Running".to_string()),
+                        Ok(Err(why)) if why == "Erle's service is not running" => (false, if attempt + 1 < times { "Starting".to_string() } else { "Not running".to_string() }),
+                        Ok(Err(why)) => (true, format!("Running. {why}")),
+                        Err(_) => (false, "Not running".to_string()),
+                    };
+                    state.set_label(&say);
+                    if running {
+                        break;
+                    }
+                }
             });
         }
         let restart = gtk::Button::builder().label("Restart the service").halign(gtk::Align::Start).build();
         restart.add_css_class("offer");
         let on = self.clone();
-        restart.connect_clicked(move |_| {
-            let done = std::process::Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
-            if done { on.setup() } else { on.say("The service could not be restarted from here") }
-        });
+        restart.connect_clicked(move |_| on.restart());
 
         if let Some(env) = env {
             part("The editor");
             let row = gtk::Box::new(gtk::Orientation::Horizontal, system::INSIDE);
             let switch = gtk::Switch::builder().active(client::setting(&env, "ERLE_EDITOR").as_deref() == Some("1")).valign(gtk::Align::Center).build();
             row.append(&switch);
-            let what = label("A copy editor reads a document when you ask, and suggests. It never writes.", "text");
+            let what = label("Sends the document to Anthropic when you press Edit", "text");
             what.set_hexpand(true);
             row.append(&what);
             self.page.append(&row);
-            self.page.append(&label("It is off unless you turn it on, because it sends the document to Anthropic. Nothing else Erle does leaves this laptop.", "meta"));
             let on = self.clone();
-            switch.connect_state_set(move |_, wanted| {
-                let now = std::fs::read_to_string(&env_file).unwrap_or_default();
-                if std::fs::write(&env_file, client::set(&now, "ERLE_EDITOR", wanted.then_some("1"))).is_err() {
+            let back = Rc::new(Cell::new(false));
+            switch.connect_state_set(move |switch, wanted| {
+                if back.replace(false) {
+                    return glib::Propagation::Proceed;
+                }
+                let written = std::fs::read_to_string(&env_file).and_then(|now| std::fs::write(&env_file, client::set(&now, "ERLE_EDITOR", wanted.then_some("1"))));
+                if written.is_err() {
                     on.say("The service's settings could not be written");
+                    // Put the switch back where the file still is.
+                    back.set(true);
+                    let switch = switch.clone();
+                    glib::idle_add_local_once(move || switch.set_active(!wanted));
                     return glib::Propagation::Stop;
                 }
-                on.say("Restart the service for this to take effect");
+                // It takes effect when the service starts again, so start it again.
+                let on = on.clone();
+                glib::idle_add_local_once(move || on.restart());
                 glib::Propagation::Proceed
             });
         }
-        restart.set_margin_top(system::GROUP);
-        self.page.append(&restart);
+        if config().join("erle").join("env").exists() {
+            restart.set_margin_top(system::GROUP);
+            self.page.append(&restart);
+        }
+    }
+
+    /// Start the service again and show Setup while it comes up.
+    fn restart(self: &Rc<Self>) {
+        let done = std::process::Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
+        if done { self.setup_asking(10) } else { self.say("The service could not be restarted from here") }
     }
 
     /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
