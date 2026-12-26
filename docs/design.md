@@ -150,7 +150,8 @@ names are invented, and the key, addresses and the folder's path are settings, n
 ## The website
 
 In this repository, in `site/`, as in Elg and Ravn. It shares `design/tokens.css` and the fonts with
-the app, so the two cannot drift apart. Not started.
+the app, so the two cannot drift apart. It is published to erle.michelli.no by
+`.github/workflows/site.yml`.
 
 ## What the sister projects already have
 
