@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break Erle.tla, Document.tla and Phone.tla in one deliberate way at a time, and see that TLC notices.
+"""Break Erle.tla, Document.tla, Together.tla and Phone.tla in one deliberate way at a time, and see that TLC notices.
 
 A promise is only worth trusting when breaking it is caught.
 
@@ -45,6 +45,21 @@ DOCUMENT = [
  ("a change taken back stays to be taken back again", "    /\\ journal' = SubSeq(journal, 1, Len(journal) - 1)\n", "    /\\ journal' = journal\n", {"UndoIsExact"}),
 ]
 
+TOGETHER = [
+ ("a part that changed meanwhile is written over", "Meant(d, id, was) == {i \\in DOMAIN d : d[i].id = id /\\ d[i].text = was}",
+  "Meant(d, id, was) == {i \\in DOMAIN d : d[i].id = id}", {"NothingWrittenOver"}),
+ ("a part that changed meanwhile is cut", "    LET i == Where(doc, c.id, c.was) IN",
+  "    LET i == IF c.what = \"cut\" /\\ Named(doc, c.id) # 0 /\\ doc[Named(doc, c.id)].id = c.id THEN Named(doc, c.id) ELSE Where(doc, c.id, c.was) IN", {"NothingWrittenOver"}),
+ ("a change sent twice is written twice", "IF arrives /\\ Head(kept[w]).once \\notin done", "IF arrives", {"WrittenOnce"}),
+ ("a change is dropped when no answer comes", "kept' = IF arrives /\\ answers THEN [kept EXCEPT ![w] = Tail(@)] ELSE kept",
+  "kept' = [kept EXCEPT ![w] = Tail(@)]", {"NothingLost", "TypedOverIsGone"}),  # a dropped typing is lost; a dropped cut still stands
+ ("what is typed out of reach is not kept", "    /\\ kept' = [kept EXCEPT ![w] = Append(@, [what |-> \"rework\",",
+  "    /\\ kept' = IF ~reach[w] THEN kept ELSE [kept EXCEPT ![w] = Append(@, [what |-> \"rework\",", {"NothingLost"}),
+ ("a second typing does not find the first, which was put beside", "ELSE IF Reads(d, was) # {} THEN CHOOSE i \\in Reads(d, was) : TRUE ELSE 0", "ELSE 0", {"TypedOverIsGone"}),
+ ("new words for a part that changed are thrown away", "         THEN /\\ doc' = After(doc, Named(doc, c.id), [id |-> next, text |-> c.text])",
+  "         THEN /\\ doc' = doc", {"NothingLost"}),
+]
+
 PHONE = [
  ("a key makes the sheet read as the page does", "now' = Merge(page, new, now)", "now' = new", {"DeskIsNotLost"}),
  ("the laptop writes what it was sent over what is there", "ELSE Merge(r.was, r.now, note)", "ELSE r.now", {"DeskIsNotLost"}),
@@ -71,7 +86,7 @@ def run(jar, d, name="Erle"):
 
 def main():
     jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
-    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Phone", PHONE)):
+    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE)):
         spec = open(os.path.join(HERE, name + ".tla")).read()
         for what, old, new, expect in mutants:
             if only and not any(o in what for o in only): continue
