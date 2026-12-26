@@ -5,11 +5,11 @@ use erle_service::{real, App, Log};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// A setting, under its name from before the rename as well.
 /// What it leaves with when it is not set up (no key, no sign-in for the editor): the code for a
 /// configuration error, so that whatever started it knows that starting it again will not help.
 const NOT_SET_UP: i32 = 78;
 
+/// A setting, under its name from before the rename as well.
 fn setting(name: &str) -> Option<String> {
     ["ERLE_", "SAYDESK_"].iter().find_map(|p| std::env::var(format!("{p}{name}")).ok()).filter(|v| !v.is_empty())
 }
@@ -79,6 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
         log,
     });
+    // The first check loads the dictionary and the rules, which takes far longer than any check
+    // after it. Do that now, so that it is not the first person to type who waits.
+    tokio::task::spawn_blocking(|| erle_core::check::check("Warm.", &erle_core::names::Table::parse("")));
     let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await.map_err(|e| format!("{bind}:{port} can't be listened on: {e}"))?;
     println!("erle on http://{bind}:{port}");
     println!("  asr      {asr}");
