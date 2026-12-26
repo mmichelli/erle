@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- What makes it float over other apps. Granted in Android's settings,
+         one app at a time, never by a dialog the app can raise itself. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- The phone may be in a pocket with the screen off. Without this the
+         processor sleeps and the recording has holes in it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_dot"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/stays_here"
+        android:theme="@style/Erle"
+        android:networkSecurityConfig="@xml/network_security"
+        android:usesCleartextTraffic="true">
+
+        <!-- Android's own switch for cleartext knows names and not ranges, so it is all or
+             nothing here. The rule itself is in Laptop.kt: no key and no voice go out over plain
+             http except to an address on a private network. -->
+
+        <activity android:name=".Home" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".Setup" android:exported="true"
+                  android:windowSoftInputMode="adjustResize"
+                  android:parentActivityName=".Home"/>
+
+        <!-- The recording lives in a foreground service so it keeps going with
+             the screen off and the phone in a pocket, which is the whole point
+             of not having to look at it. -->
+        <service
+            android:name=".Recorder"
+            android:foregroundServiceType="microphone"
+            android:exported="false"/>
+
+        <!-- The floating button, and the thing that lets it put words into
+             another app's field. Gboard stays the keyboard; this sits on top
+             of whatever is on screen. -->
+        <service
+            android:name=".Bubble"
+            android:foregroundServiceType="microphone"
+            android:exported="false"/>
+
+        <service
+            android:name=".Inserter"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/inserter"/>
+        </service>
+
+        <!-- The keyboard. This is the part a floating window cannot do:
+             Android does not let one app write into another app's views, and
+             putting text into the field you are looking at is the one thing a
+             keyboard is allowed to do. -->
+        <service
+            android:name=".Keyboard"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <!-- android.view.InputMethod, which is InputMethod.SERVICE_INTERFACE.
+                     NOT android.view.inputmethod.InputMethod, which is the
+                     class's fully qualified name and looks far more correct
+                     than the real one. With the wrong string the service is
+                     declared, exported, permissioned and carrying valid
+                     metadata, and the system simply never finds it: the
+                     keyboard does not appear in the list and nothing anywhere
+                     says why. -->
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method"/>
+        </service>
+
+        <!-- The home screen widget: one button, tap to talk, tap to stop. -->
+        <receiver android:name=".Widget" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info"/>
+        </receiver>
+
+        <!-- And the same toggle in the pull-down shade, reachable from inside
+             any app without going home first. -->
+        <service
+            android:name=".Tile"
+            android:icon="@drawable/ic_dot"
+            android:label="@string/app_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

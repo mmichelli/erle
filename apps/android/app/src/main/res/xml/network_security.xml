@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Cleartext to the one host this app is configured with, which is meant
+         to be a VPN address where the transport is already encrypted.
+
+         This cannot be narrowed to a range. Android matches domains, not CIDR,
+         and a Tailscale address is one of four million in 100.64.0.0/10. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

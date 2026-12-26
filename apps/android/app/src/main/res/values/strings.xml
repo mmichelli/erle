@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Erle</string>
+    <string name="tap">Tap to talk</string>
+    <string name="listening">Listening</string>
+    <string name="typing">Typing…</string>
+    <string name="inserter_note">Lets the floating button put dictated words into the field you are typing in. It reads nothing and sends nothing.</string>
+    <string name="sending">Sending</string>
+</resources>
