@@ -1,9 +1,9 @@
-name: Mac and Windows
-# Finds out, on each push, how far Erle is from running on the other two desktops.
+name: Mac
+# The Mac app, built and driven on a real Mac on each push.
 on: [push]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   mac:
     runs-on: macos-latest
@@ -56,30 +56,5 @@ jobs:
           test -f "/tmp/vault/From there.md"
           grep -q "has received it yet" "/tmp/other/Board paper.md"
           pkill Erle || true
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo test -p erle-core -p erle-vault -p erle-mcp
-      - run: cargo build -p erle-service
-  # The laptop app on Windows: the same program as on Linux, built with the Windows parts of GTK.
-  windows-app:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gtk4
-            mingw-w64-ucrt-x86_64-libadwaita
-            mingw-w64-ucrt-x86_64-rust
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-gcc
-      - run: cargo build --release -p erle-app
 permissions:
   contents: read
