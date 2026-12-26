@@ -23,7 +23,7 @@ jobs:
           }
           "$APP/Erle" & sleep 10; pgrep -x Erle; shot welcome; pkill Erle || true; sleep 2
           mkdir -p /tmp/vault
-          printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board knows yet.\n' > "/tmp/vault/Board paper.md"
+          printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board has recieved it yet.\n' > "/tmp/vault/Board paper.md"
           defaults write no.michelli.Erle folder /tmp/vault
           "$APP/Erle" & sleep 14; pgrep -x Erle; pgrep -x erle-service; shot document
           # The service is truth: ask it for a change, and the window shows it by itself.
@@ -40,6 +40,21 @@ jobs:
           grep -q "before April. Typed on the Mac." "/tmp/vault/Board paper.md"
           grep -q "^A new paragraph.$" "/tmp/vault/Board paper.md"
           test ! -e "/tmp/vault/A new paragraph..md"
+          # A word the checker found: the caret in its part, and the first fix is taken.
+          osascript -l JavaScript scripts/ci-type.js "Istanbul goes live on the ninth. Nobody on the board has recieved it yet."
+          sleep 3; shot offered
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 4; shot fixed
+          grep -q "has received it yet" "/tmp/vault/Board paper.md"
+          # Another computer with Erle: this folder and that one become the same, both ways.
+          mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
+          ERLE_KEY=other-key-for-the-test ERLE_PORT=8451 ERLE_FOLDER=/tmp/other "$APP/erle-service" > /tmp/other.log 2>&1 &
+          sleep 3
+          osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "same as another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
+          sleep 12; shot paired
+          ls /tmp/vault /tmp/other; cat /tmp/other.log | tail -5
+          test -f "/tmp/vault/From there.md"
+          grep -q "has received it yet" "/tmp/other/Board paper.md"
           pkill Erle || true
   windows:
     runs-on: windows-latest
@@ -47,5 +62,24 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test -p erle-core -p erle-vault -p erle-mcp
       - run: cargo build -p erle-service
+  # The laptop app on Windows: the same program as on Linux, built with the Windows parts of GTK.
+  windows-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+      - run: cargo build --release -p erle-app
 permissions:
   contents: read

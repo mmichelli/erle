@@ -10,9 +10,12 @@ enum Act: String, CaseIterable, Identifiable {
     case moveDown = "Part: Move down"
     case heading = "Part: Heading, a level deeper, or text again"
     case cut = "Part: Cut"
+    case accept = "Finding: Take the first offer"
+    case keepMine = "Finding: Keep mine"
     case undo = "Undo Erle's last change"
     case new = "New document"
     case folder = "Choose the folder your notes are in"
+    case follow = "Keep this folder the same as another computer's"
     var id: String { rawValue }
     var keys: String {
         switch self {
@@ -22,27 +25,52 @@ enum Act: String, CaseIterable, Identifiable {
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
         case .cut: return "⇧⌘K"
+        case .accept: return "⌘."
+        case .keepMine: return "⇧⌘."
         case .undo: return "⌘Z"
         case .new: return "⌘N"
-        case .folder: return ""
+        case .folder, .follow: return ""
         }
     }
+}
+
+/// What is offered now: the part, what was found in it, and the words it is about.
+struct Offer: Equatable {
+    let block: Block
+    let found: Found
+    let was: String
 }
 
 @MainActor
 final class Desk: ObservableObject {
     @Published var documents: [String] = []
-    @Published var open: Doc?
+    @Published var open: Doc? {
+        didSet {
+            if oldValue?.name != open?.name { found = [:]; checked = [:] }
+            Task { await check() }
+        }
+    }
     @Published var selected: Int?
     @Published var ordering = false
-    /// The part being typed in, if any.
-    var writing: Int?
+    /// The part the caret is in, if any.
+    @Published var writing: Int?
+    /// What the checker found in each part, and the words of the part it was found in.
+    @Published var found: [Int: [Found]] = [:]
+    private var checked: [Int: String] = [:]
+    private var checking = false, again = false
+    /// Words the writer said to keep as they are, for as long as the window is open.
+    private var mine: Set<String> = []
     @Published var adding = ""
     /// Where a new paragraph is being typed: after this part, or -1 for the top of an empty page.
     @Published var fresh: Int?
     private var landing = false
     @Published var naming = ""
     @Published var palette = false
+    /// Asking which other computer to keep this folder the same as, and the one it is.
+    @Published var pairing = false
+    @Published var server: String?
+    /// More notes than this in a folder, and Erle asks before they go to another computer.
+    static let loads = 500
     @Published var said: String?
     @Published var listening = false
     @Published var folder: URL?
@@ -57,6 +85,7 @@ final class Desk: ObservableObject {
         if let kept = UserDefaults.standard.string(forKey: "folder"), FileManager.default.fileExists(atPath: kept) {
             folder = URL(fileURLWithPath: kept)
         }
+        server = Settings.read()["ERLE_SERVER"]
         guard folder != nil else { return }
         Task { await serve() }
     }
@@ -68,12 +97,46 @@ final class Desk: ObservableObject {
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        // A folder with loads of notes, and another computer they would all go to: ask first.
+        if let server, let notes = Desk.notes(in: chosen), notes > Desk.loads {
+            let ask = NSAlert()
+            ask.messageText = "\(notes.formatted()) notes in \(chosen.lastPathComponent)"
+            ask.informativeText = "They all go to \(server) as well."
+            ask.addButton(withTitle: "Use it")
+            ask.addButton(withTitle: "Cancel")
+            guard ask.runModal() == .alertFirstButtonReturn else { return }
+        }
         UserDefaults.standard.set(chosen.path, forKey: "folder")
         folder = chosen
         child?.terminate()
         child = nil
         open = nil
         Task { await serve() }
+    }
+
+    /// How many notes are in a folder and the folders in it. Hidden ones are not counted.
+    static func notes(in folder: URL) -> Int? {
+        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
+        var count = 0
+        for case let file as URL in all where file.pathExtension == "md" { count += 1 }
+        return count
+    }
+
+    /// How many notes are here and on the other computer, before the two folders become one.
+    func counts(_ address: String, _ key: String) async throws -> (here: Int, there: Int) {
+        guard let service else { throw Trouble(why: "Erle's service is not running") }
+        let said = try JSONSerialization.jsonObject(with: try await service.ask("/follow/ask", ["server": address, "key": key])) as? [String: Any]
+        return ((said?["here"] as? Int) ?? 0, (said?["there"] as? Int) ?? 0)
+    }
+
+    /// Keep this folder the same as that computer's from now on, or with nothing, as no other.
+    func follow(_ address: String?, _ key: String?) async {
+        Settings.set("ERLE_SERVER", address)
+        Settings.set("ERLE_SERVER_KEY", address == nil ? nil : key)
+        var body: [String: Any] = [:]
+        if let address, let key { body = ["server": address, "key": key] }
+        _ = try? await service?.ask("/follow/set", body)
+        server = address
     }
 
     /// Start the service beside the app, with its own key and this folder, and wait for it.
@@ -90,6 +153,8 @@ final class Desk: ObservableObject {
             around["ERLE_KEY"] = key
             around["ERLE_PORT"] = String(port)
             around["ERLE_FOLDER"] = folder.path
+            around["ERLE_SERVER"] = Settings.read()["ERLE_SERVER"]
+            around["ERLE_SERVER_KEY"] = Settings.read()["ERLE_SERVER_KEY"]
             run.environment = around
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
@@ -178,6 +243,56 @@ final class Desk: ObservableObject {
 
     var part: Block? { open?.blocks.first { $0.id == selected } }
 
+    static func words(_ text: String, _ from: Int, _ to: Int) -> String {
+        let all = Array(text.unicodeScalars)
+        guard from >= 0, from <= to, to <= all.count else { return "" }
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: all[from..<to])
+        return String(out)
+    }
+
+    /// Check every part that reads otherwise than when it was last checked.
+    private func check() async {
+        guard !checking else { again = true; return }
+        checking = true
+        defer { checking = false }
+        repeat {
+            again = false
+            guard let service, let doc = open else { return }
+            for block in doc.blocks where checked[block.id] != block.text {
+                let all = await service.check(block.text)
+                guard open?.name == doc.name else { break }
+                checked[block.id] = block.text
+                let shown = all.filter { !mine.contains(Desk.words(block.text, $0.start, $0.end)) && !Desk.words(block.text, $0.start, $0.end).isEmpty }
+                if found[block.id] != shown { found[block.id] = shown.isEmpty ? nil : shown }
+            }
+            let here = Set(open?.blocks.map(\.id) ?? [])
+            for id in found.keys where !here.contains(id) { found[id] = nil }
+        } while again
+    }
+
+    /// The first thing found in the part the caret is in. One at a time.
+    var offer: Offer? {
+        guard let id = writing, let block = open?.blocks.first(where: { $0.id == id }), checked[id] == block.text, let first = found[id]?.first else { return nil }
+        return Offer(block: block, found: first, was: Desk.words(block.text, first.start, first.end))
+    }
+
+    func take(_ fix: String) {
+        guard let offer else { return }
+        let text = Desk.words(offer.block.text, 0, offer.found.start) + fix + Desk.words(offer.block.text, offer.found.end, offer.block.text.unicodeScalars.count)
+        Task { await change(["rework": ["id": offer.block.id, "text": text, "kind": "by hand"]], was: offer.block.text) }
+    }
+
+    func keep() {
+        guard let offer else { return }
+        mine.insert(offer.was)
+        for (id, all) in found {
+            guard let text = checked[id] else { continue }
+            let left = all.filter { Desk.words(text, $0.start, $0.end) != offer.was }
+            found[id] = left.isEmpty ? nil : left
+        }
+    }
+
     func go(_ by: Int) {
         guard let blocks = open?.blocks, !blocks.isEmpty else { return }
         let at = blocks.firstIndex { $0.id == selected }.map { min(max($0 + by, 0), blocks.count - 1) } ?? (by > 0 ? 0 : blocks.count - 1)
@@ -194,6 +309,16 @@ final class Desk: ObservableObject {
         case .order: ordering.toggle()
         case .new: break
         case .folder: choose()
+        case .follow:
+            // After the actions have gone away: two sheets cannot stand at once.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            pairing = true
+        case .accept:
+            guard let first = offer?.found.offers.first else { return tell("Nothing is offered") }
+            take(first)
+        case .keepMine:
+            guard offer != nil else { return tell("Nothing is offered") }
+            keep()
         case .undo: await change(["undo": [String: Any]()])
         case .moveUp, .moveDown:
             guard let blocks = open?.blocks, let part, let at = blocks.firstIndex(of: part) else { return tell("Select a part first") }

@@ -221,11 +221,6 @@ impl Vault {
         Some(u64::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).unwrap_or(u64::MAX))
     }
 
-    /// The note, character for character.
-    pub fn text(&self, name: &str) -> Result<String, Trouble> {
-        read(&self.root, &self.note(placed(name)?)).ok_or(Trouble::NotThere)
-    }
-
     /// One change to a part by someone who saw it reading `was`: a phone, a window. The
     /// document may have changed since. Nothing that changed is written over. The part is
     /// found by what it read. If it reads so no longer, a rewrite is added beside it (and the
@@ -250,6 +245,17 @@ impl Vault {
             _ => return Err(Trouble::Changed),
         };
         self.change(name, &op, when).map(|doc| (doc, beside))
+    }
+
+    /// A note as it stands in the folder, letter for letter. None if there is none.
+    pub fn text(&self, name: &str) -> Result<Option<String>, Trouble> {
+        Ok(read(&self.root, &self.note(placed(name)?)))
+    }
+
+    /// Put a note in the folder as it reads on another computer. Erle takes it in when the
+    /// document is next opened, as it does a change made in any other program.
+    pub fn put(&self, name: &str, text: &str) -> Result<(), Trouble> {
+        write_whole(&self.root, &self.note(placed(name)?), text)
     }
 
     /// One change to a document, written down if it was allowed.

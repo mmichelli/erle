@@ -70,7 +70,7 @@ nothing of Erle's to take back", "there is nothing to put there".
 
 | ask | body | answer |
 |---|---|---|
-| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop |
+| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
 | `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
 | `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |
@@ -81,6 +81,25 @@ nothing of Erle's to take back", "there is nothing to put there".
 The editor is off unless `ERLE_EDITOR=1`: 503 `no editor`. It is the one request that sends
 words off the laptop. `/doc/accept` is refused with 409 if the words at that place are no longer
 `was`, so a suggestion made about an older text cannot land on a newer one.
+
+## Two computers, one folder
+
+A computer that is not the server keeps its folder the same as the server's, both ways, and
+can be written in while the server is out of reach. Its own service does it: start it with
+`ERLE_SERVER=<address>` and `ERLE_SERVER_KEY=<the server's key>`, or tell it while it runs.
+
+| ask | body | answer |
+|---|---|---|
+| `/follow` | `{}` | `{"server", "state"}`: `in step`, or `waiting: <why>` |
+| `/follow/ask` | `{"server", "key"}` | `{"here": <notes>, "there": <notes>}`, to ask before loads of notes become one folder. 502 with `out of reach` or `the key is not the server's` |
+| `/follow/set` | `{"server", "key"}`, or `{}` for none | `{"server"}` |
+| `/doc/text` | `{"name"}` | `{"name", "text"}`: the note letter for letter |
+
+Every few seconds each note that changed on either side is brought together with the other:
+what each changed since they last agreed is kept, and where both changed the same words both
+stand. A note on one side only goes to the other. Nothing is deleted: a note taken away on one
+side comes back. Documents only, for now: not the style sheet, the editor's brief or templates,
+and not whose words a part is. The address is asked over plain HTTP, as inside a VPN.
 
 ## Other
 
