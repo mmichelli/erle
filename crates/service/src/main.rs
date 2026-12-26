@@ -37,7 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Localhost unless told otherwise: reaching it from a phone is a deliberate act.
     let bind = setting("BIND").unwrap_or_else(|| "127.0.0.1".to_string());
     let port: u16 = setting("PORT").and_then(|p| p.parse().ok()).unwrap_or(8439);
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
+    let home = PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".to_string()));
     let log: Log = Arc::new(|line| println!("{line}"));
     let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
     let model = setting("CLEAN_MODEL").unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());

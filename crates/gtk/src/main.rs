@@ -121,8 +121,11 @@ enum Pick {
     Note(String),
 }
 
+/// Where settings are kept: `~/.config`, or on Windows the folder Windows gives programs for theirs.
 fn config() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let given = set("XDG_CONFIG_HOME").or_else(|| set("APPDATA").filter(|_| cfg!(windows)));
+    given.unwrap_or_else(|| set("HOME").unwrap_or_default().join(".config"))
 }
 
 /// The service on this laptop, from its own settings file, read each time so a change is seen.
