@@ -6,6 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// A setting, under its name from before the rename as well.
+/// What it leaves with when it is not set up (no key, no sign-in for the editor): the code for a
+/// configuration error, so that whatever started it knows that starting it again will not help.
+const NOT_SET_UP: i32 = 78;
+
 fn setting(name: &str) -> Option<String> {
     ["ERLE_", "SAYDESK_"].iter().find_map(|p| std::env::var(format!("{p}{name}")).ok()).filter(|v| !v.is_empty())
 }
@@ -28,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let Some(secret) = setting("KEY") else {
         eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");
-        std::process::exit(1);
+        std::process::exit(NOT_SET_UP);
     };
     // Localhost unless told otherwise: reaching it from a phone is a deliberate act.
     let bind = setting("BIND").unwrap_or_else(|| "127.0.0.1".to_string());
@@ -45,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(client) => Some(Arc::new(real::ClaudeEditor { client, model: editor_model.clone(), runtime: tokio::runtime::Handle::current() }) as Arc<dyn erle_service::Editor>),
             Err(why) => {
                 eprintln!("ERLE_EDITOR is on, but there is no way to sign in to the Claude API: {why}\n  ant auth login   # or set ANTHROPIC_API_KEY");
-                std::process::exit(1);
+                std::process::exit(NOT_SET_UP);
             }
         }
     } else {

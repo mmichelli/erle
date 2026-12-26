@@ -99,6 +99,26 @@ what you type. nlprule is LanguageTool's rules in Rust, and is no longer kept up
 proselint check style in prose files, not grammar in a field. Hunspell is spelling only. If
 Harper proves too thin, LanguageTool on the laptop is the fallback, for when the laptop answers.
 
+## The document, as built
+
+`crates/core/src/spine.rs`. A document is blocks, each a heading or a paragraph, each knowing who
+put its words there: said, repaired, edited (a suggestion you accepted) or by hand. The Markdown
+note is rendered from it and stays plain.
+
+- **One way in.** Add, rework, move, promote, cut, absorb, undo. Each returns a new document or a
+  reason for refusing.
+- **A repair may not bring a word**, and a machine may not write over what was done by hand.
+  Accepting an editor's suggestion is the writer writing, and is marked as edited.
+- **Editing the note in Obsidian is absorbed.** What still stands keeps its number and whose it
+  is; what differs is by hand.
+- **Undo takes back Erle's last change, exactly.** It does not reach past a hand edit, and a
+  taking back is not itself taken back.
+- **The journal has one line for each change and no words**: "rework 4 edited, 6 words to 5".
+- **Whose words** is a count of the words standing, by kind.
+
+Not yet done: the journal is not written to the folder, nothing on the phone or the service
+uses the document yet, and `Document.tla` is not written.
+
 ## The editor, as built
 
 `crates/core/src/editor.rs` holds the rules and calls nothing. `POST /edit` on the service sends
