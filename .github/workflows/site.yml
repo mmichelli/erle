@@ -21,6 +21,9 @@ jobs:
       # One set of tokens and fonts, kept in design/, so the site and the app cannot drift apart.
       - run: cp design/tokens.css site/ && cp -r design/fonts site/
       - uses: actions/configure-pages@v5
+        with:
+          # Switches Pages on the first time, if the token is allowed to.
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
