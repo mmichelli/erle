@@ -20,6 +20,24 @@ pub fn service(env: &str) -> Option<Service> {
     Some(Service { port: value("ERLE_PORT").and_then(|p| p.parse().ok()).unwrap_or(8439), key })
 }
 
+/// One setting in the service's file, as it stands: `ERLE_EDITOR`, `ERLE_FOLDER`.
+pub fn setting(env: &str, name: &str) -> Option<String> {
+    env.lines()
+        .filter_map(|l| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('='))
+        .find(|(k, _)| k.trim() == name)
+        .map(|(_, v)| v.trim().trim_matches(['"', '\'']).to_string())
+}
+
+/// The service's file with one setting changed, or taken out. Every other line is left as it is.
+pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
+    let is = |l: &str| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('=').is_some_and(|(k, _)| k.trim() == name);
+    let mut lines: Vec<String> = env.lines().filter(|l| !is(l)).map(String::from).collect();
+    if let Some(value) = value {
+        lines.push(format!("{name}={value}"));
+    }
+    lines.join("\n") + "\n"
+}
+
 /// What went wrong, in words for the writer.
 fn trouble(status: u16, body: &Value) -> String {
     match (status, body["error"].as_str().unwrap_or("")) {
@@ -146,6 +164,17 @@ mod tests {
         assert_eq!(service("SAYDESK_KEY=old\n").map(|s| s.key), Some("old".into()));
         assert_eq!(service("ERLE_PORT=9000\nERLE_KEY=\n"), None);
         assert_eq!(service(""), None);
+    }
+
+    #[test]
+    fn one_setting_is_changed_and_every_other_line_is_left() {
+        let env = "# Erle\nERLE_KEY=abc\nexport ERLE_EDITOR=1\nERLE_PORT=9000\n";
+        assert_eq!(setting(env, "ERLE_EDITOR").as_deref(), Some("1"));
+        assert_eq!(set(env, "ERLE_EDITOR", None), "# Erle\nERLE_KEY=abc\nERLE_PORT=9000\n");
+        assert_eq!(set(env, "ERLE_FOLDER", Some("/home/me/Notes")), format!("{env}ERLE_FOLDER=/home/me/Notes\n"));
+        assert_eq!(set(&set(env, "ERLE_EDITOR", None), "ERLE_EDITOR", Some("1")), "# Erle\nERLE_KEY=abc\nERLE_PORT=9000\nERLE_EDITOR=1\n");
+        assert_eq!(setting(&set("", "ERLE_EDITOR", Some("1")), "ERLE_EDITOR").as_deref(), Some("1"));
+        assert_eq!(service(&set(env, "ERLE_EDITOR", None)).map(|s| s.key), Some("abc".into()), "the key is never touched");
     }
 
     #[test]

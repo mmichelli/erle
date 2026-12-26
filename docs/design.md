@@ -574,7 +574,7 @@ style sheet, and setup of the service itself.
 | the editor, one suggestion at a time | yes | yes | yes, tried against a stand-in service |
 | undo | yes | yes | yes |
 | templates, style sheet, editor's brief | no | yes | yes: written as plain text, kept with Ctrl+Enter, put back if wanted |
-| set up the key, the folder, the editor | the folder | all of it | the folder |
+| set up the key, the folder, the editor | the folder | all of it | the folder, the editor on or off, restarting the service. Not the key |
 
 The laptop app is the client of the service on the same machine: the folder's documents, whose
 words they are, the editor's suggestions one at a time, setup (the key, the folder, the editor
@@ -587,7 +587,7 @@ checks find is underlined and offered one at a time under the document. Tried by
 real window with clicks in a virtual display. Speak and Editor go through the service on the
 same laptop, found from its own settings file (`~/.config/erle/env`); everything else the app
 does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Not yet:
-setup of the key and editor, typing into another app. It needs `libgtk-4-dev` and
+setting the key, typing into another app. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
 The laptop app's grid, type, hierarchy, actions bar and keys are in

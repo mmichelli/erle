@@ -131,7 +131,8 @@ impl Ui {
         for name in vault.documents() {
             self.list.append(&row(&name));
         }
-        let notes = vault.adjustments();
+        let mut notes = vec!["Setup".to_string()];
+        notes.extend(vault.adjustments());
         for note in &notes {
             self.settings.append(&row(&view::setting(note).0));
         }
@@ -471,6 +472,93 @@ impl Ui {
         keep_button.add_css_class("offer");
         keep_button.connect_clicked(move |_| keep());
         self.foot.append(&keep_button);
+    }
+
+    /// Setup: where the notes are, whether the service is running, and the editor, which is
+    /// off unless the writer turns it on.
+    fn setup(self: &Rc<Self>) {
+        self.clear();
+        self.empty();
+        self.page.append(&label("Setup", "title"));
+        let part = |name: &str| {
+            let heading = label(name, "h3");
+            self.page.append(&heading);
+        };
+        let env_file = config().join("erle").join("env");
+        let env = std::fs::read_to_string(&env_file).ok();
+
+        part("Your notes");
+        let root = self.vault.borrow().as_ref().map(|v| v.root.clone());
+        self.page.append(&label(&root.as_ref().map_or("Not chosen".to_string(), |r| r.display().to_string()), "text"));
+        let theirs = env.as_deref().and_then(|e| client::setting(e, "ERLE_FOLDER"));
+        if let (Some(root), Some(env)) = (&root, &env) {
+            if theirs.as_deref() != Some(&root.display().to_string()) {
+                let say = label(&match &theirs { Some(other) => format!("The service uses another folder: {other}"), None => "The service has not been told about this folder.".to_string() }, "meta");
+                self.page.append(&say);
+                let tell = gtk::Button::builder().label("Use this folder in the service").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
+                tell.add_css_class("offer");
+                let (on, file, env, root) = (self.clone(), env_file.clone(), env.clone(), root.display().to_string());
+                tell.connect_clicked(move |_| {
+                    match std::fs::write(&file, client::set(&env, "ERLE_FOLDER", Some(&root))) {
+                        Ok(()) => on.setup(),
+                        Err(_) => on.say("The service's settings could not be written"),
+                    }
+                });
+                self.page.append(&tell);
+            }
+        }
+        let change = gtk::Button::builder().label("Choose another folder").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
+        change.add_css_class("offer");
+        let on = self.clone();
+        change.connect_clicked(move |_| on.choose());
+        self.page.append(&change);
+
+        part("The service");
+        let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop. The app works without it, but cannot hear you or ask the editor." }, "text");
+        self.page.append(&state);
+        if let Some(service) = service() {
+            let state = state.clone();
+            glib::spawn_future_local(async move {
+                let answer = gtk::gio::spawn_blocking(move || service.ask("/docs", &serde_json::json!({}))).await;
+                state.set_label(&match answer {
+                    Ok(Ok(_)) => "Running".to_string(),
+                    Ok(Err(why)) if why == "Erle's service is not running" => "Not running".to_string(),
+                    Ok(Err(why)) => format!("Running. {why}"),
+                    Err(_) => "Not running".to_string(),
+                });
+            });
+        }
+        let restart = gtk::Button::builder().label("Restart the service").halign(gtk::Align::Start).build();
+        restart.add_css_class("offer");
+        let on = self.clone();
+        restart.connect_clicked(move |_| {
+            let done = std::process::Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
+            if done { on.setup() } else { on.say("The service could not be restarted from here") }
+        });
+
+        if let Some(env) = env {
+            part("The editor");
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, system::INSIDE);
+            let switch = gtk::Switch::builder().active(client::setting(&env, "ERLE_EDITOR").as_deref() == Some("1")).valign(gtk::Align::Center).build();
+            row.append(&switch);
+            let what = label("A copy editor reads a document when you ask, and suggests. It never writes.", "text");
+            what.set_hexpand(true);
+            row.append(&what);
+            self.page.append(&row);
+            self.page.append(&label("It is off unless you turn it on, because it sends the document to Anthropic. Nothing else Erle does leaves this laptop.", "meta"));
+            let on = self.clone();
+            switch.connect_state_set(move |_, wanted| {
+                let now = std::fs::read_to_string(&env_file).unwrap_or_default();
+                if std::fs::write(&env_file, client::set(&now, "ERLE_EDITOR", wanted.then_some("1"))).is_err() {
+                    on.say("The service's settings could not be written");
+                    return glib::Propagation::Stop;
+                }
+                on.say("Restart the service for this to take effect");
+                glib::Propagation::Proceed
+            });
+        }
+        restart.set_margin_top(system::GROUP);
+        self.page.append(&restart);
     }
 
     /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
@@ -860,6 +948,9 @@ fn build(app: &adw::Application) {
         let note = row.and_then(|r| usize::try_from(r.index()).ok()).and_then(|at| on.notes.borrow().get(at).cloned());
         if let Some(note) = note {
             on.list.unselect_all();
+            if note == "Setup" {
+                return on.setup();
+            }
             on.note(&note);
         }
     });

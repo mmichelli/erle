@@ -88,6 +88,7 @@ pub fn found_line(count: usize) -> (String, bool) {
 /// called, and the line under its title when it is open.
 pub fn setting(note: &str) -> (String, &'static str) {
     match note {
+        "Setup" => ("Setup".into(), ""),
         "Style sheet" => ("Style sheet".into(), "One on each line: what is heard = how you spell it."),
         "Erle/Editor" => ("Editor's brief".into(), "What you want from your copy editor, in plain sentences."),
         kind => (kind.trim_start_matches("Templates/Writing/").to_string(), "The headings a new document of this kind starts with."),
