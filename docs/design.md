@@ -564,14 +564,14 @@ style sheet, and setup of the service itself.
 
 | | phone | laptop | built on the laptop |
 |---|---|---|---|
-| speak into a document | yes | yes, with the laptop's microphone | no |
+| speak into a document | yes | yes, with the laptop's microphone | yes, not yet tried with a microphone |
 | speak into another app | the overlay | types into the focused window | no (the service does it from the phone) |
 | read documents, whose words | yes | yes | yes |
 | new document, from a template | yes | yes | new: yes. From a template: no |
 | change the order, headings | yes | yes | yes |
 | write and correct by hand | a little | yes | yes |
 | spelling and grammar | yes | yes | yes, one finding at a time, with Keep mine |
-| the editor, one suggestion at a time | yes | yes | no |
+| the editor, one suggestion at a time | yes | yes | yes, tried against a stand-in service |
 | undo | yes | yes | yes |
 | templates, style sheet, editor's brief | no | yes | no |
 | set up the key, the folder, the editor | the folder | all of it | the folder |
@@ -584,8 +584,10 @@ documents, so they work with the service stopped.
 As built (`design/linux-app.png`): select a part and move it, make it a heading or cut it;
 Enter or a double click writes it again by hand in place; "Write here" adds a part; what the
 checks find is underlined and offered one at a time under the document. Tried by driving the
-real window with clicks in a virtual display. Not yet: speaking, the editor, templates and the
-style sheet, setup of the key and editor, whether the service is running. It needs `libgtk-4-dev` and
+real window with clicks in a virtual display. Speak and Editor go through the service on the
+same laptop, found from its own settings file (`~/.config/erle/env`); everything else the app
+does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Not yet:
+templates and the style sheet, setup of the key and editor, typing into another app. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
 The service used to serve one page, for installing the phone app. It is gone; `/erle.apk` hands

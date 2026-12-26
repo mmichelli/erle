@@ -1,0 +1,200 @@
+//! The laptop app speaking to Erle's service on the same machine, for the two things that need
+//! it: the editor, and turning a recording into words. Everything else the app does itself.
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+
+/// Where the service is and the key it wants, as its own settings file says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Service {
+    pub port: u16,
+    pub key: String,
+}
+
+/// Read the service's settings file: lines of `ERLE_KEY=…` and `ERLE_PORT=…`. No key, no service.
+pub fn service(env: &str) -> Option<Service> {
+    let value = |name: &str| {
+        env.lines().filter_map(|l| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('=')).find(|(k, _)| k.trim() == name).map(|(_, v)| v.trim().trim_matches(['"', '\'']).to_string())
+    };
+    let key = value("ERLE_KEY").or_else(|| value("SAYDESK_KEY")).filter(|k| !k.is_empty())?;
+    Some(Service { port: value("ERLE_PORT").and_then(|p| p.parse().ok()).unwrap_or(8439), key })
+}
+
+/// What went wrong, in words for the writer.
+fn trouble(status: u16, body: &Value) -> String {
+    match (status, body["error"].as_str().unwrap_or("")) {
+        (503, "no editor") => "The editor is off. It sends your words to Anthropic, so it is you who turns it on.".into(),
+        (503, "no folder") => "The service has not been told where your notes are".into(),
+        (502, _) => "The editor did not answer".into(),
+        (403, _) => "The service did not take the key".into(),
+        (400, "nothing said") => "Nothing was heard".into(),
+        (409, why) if !why.is_empty() => why[..1].to_uppercase() + &why[1..],
+        (404, _) => "It is not there any more".into(),
+        _ => format!("The service answered {status}"),
+    }
+}
+
+impl Service {
+    fn send(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<Value, String> {
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(seconds))).http_status_as_error(false).build().into();
+        let mut answer = agent
+            .post(&format!("http://127.0.0.1:{}{path}", self.port))
+            .header("X-Erle-Key", &self.key)
+            .header("Content-Type", kind)
+            .send(body)
+            .map_err(|_| "Erle's service is not running".to_string())?;
+        let status = answer.status().as_u16();
+        let body: Value = answer.body_mut().read_json().unwrap_or(Value::Null);
+        if status == 200 { Ok(body) } else { Err(trouble(status, &body)) }
+    }
+
+    /// Ask with a JSON body. The editor can take a while.
+    pub fn ask(&self, path: &str, body: &Value) -> Result<Value, String> {
+        self.send(path, "application/json", body.to_string().as_bytes(), 120)
+    }
+
+    /// Send a recording to be added to a document, after a block or at the end.
+    pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
+        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        let after = after.map_or(String::new(), |id| format!("&after={id}"));
+        self.send(&format!("/doc/say?name={}{after}", percent(name)), "audio/wav", &bytes, 120)
+    }
+}
+
+/// A name made safe to put after the `?`.
+pub fn percent(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// One suggestion of the editor's, as the service sends it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    pub block: u32,
+    pub start: usize,
+    pub end: usize,
+    pub sort: String,
+    pub why: String,
+    pub offers: Vec<String>,
+}
+
+pub fn suggestions(answer: &Value) -> Vec<Suggestion> {
+    let one = |v: &Value| {
+        Some(Suggestion {
+            block: u32::try_from(v["block"].as_u64()?).ok()?,
+            start: usize::try_from(v["start"].as_u64()?).ok()?,
+            end: usize::try_from(v["end"].as_u64()?).ok()?,
+            sort: v["sort"].as_str()?.to_string(),
+            why: v["why"].as_str().unwrap_or("").to_string(),
+            offers: v["offers"].as_array().map(|o| o.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
+        })
+    };
+    answer["suggestions"].as_array().map(|all| all.iter().filter_map(one).collect()).unwrap_or_default()
+}
+
+/// The program that records from the microphone, and how it is asked to write a file.
+pub fn recorder(have: impl Fn(&str) -> bool, to: &Path) -> Option<(String, Vec<String>)> {
+    let to = to.display().to_string();
+    let text = |args: &[&str]| args.iter().map(|a| (*a).to_string()).collect::<Vec<_>>();
+    [
+        ("pw-record", text(&["--rate", "16000", "--channels", "1", &to])),
+        ("arecord", text(&["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", &to])),
+        ("ffmpeg", text(&["-loglevel", "quiet", "-y", "-f", "pulse", "-i", "default", "-ar", "16000", "-ac", "1", &to])),
+    ]
+    .into_iter()
+    .find(|(program, _)| have(program))
+    .map(|(program, args)| (program.to_string(), args))
+}
+
+/// Whether a program of that name can be run.
+pub fn have(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A service that answers once with `status` and `body`, and hands back what it was asked.
+    fn fake(status: u16, body: &'static str) -> (Service, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut asked = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buffer).unwrap();
+                asked.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&asked).to_string();
+                let Some((head, rest)) = text.split_once("\r\n\r\n") else { continue };
+                let length: usize = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|n| n.trim().parse().unwrap())).unwrap_or(0);
+                if rest.len() >= length || n == 0 {
+                    break;
+                }
+            }
+            write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            String::from_utf8_lossy(&asked).to_string()
+        });
+        (Service { port, key: "right".into() }, seen)
+    }
+
+    #[test]
+    fn the_service_is_found_from_its_own_settings() {
+        assert_eq!(service("# Erle\nERLE_KEY=abc\nERLE_PORT=9000\n"), Some(Service { port: 9000, key: "abc".into() }));
+        assert_eq!(service("export ERLE_KEY=\"abc\"\n"), Some(Service { port: 8439, key: "abc".into() }));
+        assert_eq!(service("SAYDESK_KEY=old\n").map(|s| s.key), Some("old".into()));
+        assert_eq!(service("ERLE_PORT=9000\nERLE_KEY=\n"), None);
+        assert_eq!(service(""), None);
+    }
+
+    #[test]
+    fn it_asks_with_the_key_and_reads_what_the_editor_suggests() {
+        let (service, seen) = fake(200, r#"{"name":"Pricing","suggestions":[{"block":3,"sort":"query","start":18,"end":26,"why":"Which day?","offers":["Friday"]},{"sort":"broken"}]}"#);
+        let answer = service.ask("/doc/edit", &serde_json::json!({"name": "Pricing"})).unwrap();
+        assert_eq!(suggestions(&answer), [Suggestion { block: 3, start: 18, end: 26, sort: "query".into(), why: "Which day?".into(), offers: vec!["Friday".into()] }]);
+        let asked = seen.join().unwrap();
+        assert!(asked.starts_with("POST /doc/edit HTTP/1.1"), "{asked}");
+        assert!(asked.to_lowercase().contains("x-erle-key: right") && asked.ends_with(r#"{"name":"Pricing"}"#), "{asked}");
+    }
+
+    #[test]
+    fn a_recording_is_sent_whole_with_the_document_named() {
+        let disk = tempfile::tempdir().unwrap();
+        let wav = disk.path().join("said.wav");
+        std::fs::write(&wav, b"RIFF-some-sound").unwrap();
+        let (service, seen) = fake(200, r#"{"name":"Board paper","blocks":[]}"#);
+        assert!(service.say("Board paper & more", Some(4), &wav).is_ok());
+        let asked = seen.join().unwrap();
+        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4 HTTP/1.1"), "{asked}");
+        assert!(asked.ends_with("RIFF-some-sound"));
+        assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("Nothing was recorded".into()));
+    }
+
+    #[test]
+    fn what_goes_wrong_is_said_in_words() {
+        for (status, body, says) in [
+            (503, r#"{"error":"no editor"}"#, "The editor is off. It sends your words to Anthropic, so it is you who turns it on."),
+            (409, r#"{"error":"you changed that by hand"}"#, "You changed that by hand"),
+            (403, "{}", "The service did not take the key"),
+            (400, r#"{"error":"nothing said"}"#, "Nothing was heard"),
+            (500, "not json", "The service answered 500"),
+        ] {
+            let (service, seen) = fake(status, body);
+            assert_eq!(service.ask("/doc/edit", &serde_json::json!({})), Err(says.to_string()));
+            seen.join().unwrap();
+        }
+        let nobody = Service { port: 1, key: "k".into() };
+        assert_eq!(nobody.ask("/doc/edit", &serde_json::json!({})), Err("Erle's service is not running".into()));
+    }
+
+    #[test]
+    fn the_first_recorder_there_is_used() {
+        let to = Path::new("/tmp/said.wav");
+        assert_eq!(recorder(|_| false, to), None);
+        assert_eq!(recorder(|p| p != "pw-record", to).unwrap().0, "arecord");
+        let (program, args) = recorder(|_| true, to).unwrap();
+        assert_eq!((program.as_str(), args.last().map(String::as_str)), ("pw-record", Some("/tmp/said.wav")));
+        assert!(have("sh") && !have("no-such-program-erle"));
+    }
+}

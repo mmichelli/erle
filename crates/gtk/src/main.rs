@@ -4,9 +4,11 @@
 //!
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
+mod client;
 mod view;
 
 use adw::prelude::*;
+use client::{Service, Suggestion};
 use erle_core::check::{self, Found};
 use erle_core::names::Table;
 use erle_core::spine::{BlockId, Kind, Op, Spine};
@@ -32,10 +34,20 @@ struct Ui {
     open: RefCell<Option<String>>,
     /// Words the writer said to keep as they are, for as long as the window is open.
     kept: RefCell<HashSet<String>>,
+    /// What the editor suggested and the writer has not yet answered, first one first.
+    editing: RefCell<Vec<Suggestion>>,
+    /// The recorder, while the microphone is open, and the file it writes.
+    recording: RefCell<Option<(std::process::Child, tempfile::TempPath)>>,
+    speak: gtk::Button,
 }
 
 fn config() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+}
+
+/// The service on this laptop, from its own settings file, read each time so a change is seen.
+fn service() -> Option<Service> {
+    client::service(&std::fs::read_to_string(config().join("erle").join("env")).ok()?)
 }
 
 fn label(text: &str, class: &str) -> gtk::Label {
@@ -127,7 +139,11 @@ impl Ui {
             let found = if block.prose() { self.found(&names, &block.text) } else { Vec::new() };
             let text = label("", view::style(block));
             text.set_selectable(false);
-            text.set_markup(&view::marked(&block.text, &found));
+            let spans: Vec<(usize, usize)> = match self.editing.borrow().first() {
+                Some(first) => if first.block == block.id { vec![(first.start, first.end)] } else { Vec::new() },
+                None => found.iter().map(|f| (f.start, f.end)).collect(),
+            };
+            text.set_markup(&view::marked(&block.text, &spans));
             rows.append(&text);
             self.ids.borrow_mut().push(block.id);
             all.extend(found.into_iter().map(|f| (block.id, f)));
@@ -166,6 +182,11 @@ impl Ui {
             label
         };
         self.foot.append(&label(&view::whose(doc), "meta"));
+        // While the editor's suggestions are being answered, the checks wait.
+        let suggested = self.editing.borrow().first().cloned();
+        if let Some(first) = suggested {
+            return self.suggestion(doc, first);
+        }
         let (line, good) = view::found_line(found.len());
         let checks = label(&format!("·  {line}"), "meta");
         if good {
@@ -197,6 +218,130 @@ impl Ui {
             }
         });
         self.foot.append(&keep);
+    }
+
+    /// One suggestion of the editor's under the document: why, what could stand there, and
+    /// "Keep mine". Nothing changes unless the writer picks.
+    fn suggestion(self: &Rc<Self>, doc: &Spine, first: Suggestion) {
+        let Some(text) = doc.blocks().iter().find(|b| b.id == first.block).map(|b| b.text.clone()) else {
+            // The part it was about has gone: on to the next.
+            self.editing.borrow_mut().remove(0);
+            return;
+        };
+        let was = view::cut(&text, first.start, first.end);
+        self.foot.append(&gtk::Box::builder().hexpand(true).build());
+        let why = label(if first.why.is_empty() { &was } else { &first.why }, "meta");
+        why.set_wrap(false);
+        why.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        why.set_tooltip_text(Some(&first.why));
+        self.foot.append(&why);
+        let next = |on: &Rc<Self>| {
+            on.editing.borrow_mut().remove(0);
+            let open = on.open.borrow().clone();
+            if let Some(name) = open {
+                on.show(&name, None);
+            }
+        };
+        for offer in first.offers.iter().take(3) {
+            let button = gtk::Button::builder().label(offer).build();
+            button.add_css_class("offer");
+            let (on, first, was, offer) = (self.clone(), first.clone(), was.clone(), offer.clone());
+            button.connect_clicked(move |_| {
+                let Some(name) = on.open.borrow().clone() else { return };
+                let Some(service) = service() else { return on.say("Erle's service is not set up on this laptop") };
+                let body = serde_json::json!({"name": name, "block": first.block, "start": first.start, "end": first.end, "was": was, "offer": offer});
+                let on = on.clone();
+                glib::spawn_future_local(async move {
+                    let done = gtk::gio::spawn_blocking(move || service.ask("/doc/accept", &body)).await;
+                    if let Ok(Err(why)) = done {
+                        on.say(&why);
+                    }
+                    next(&on);
+                });
+            });
+            self.foot.append(&button);
+        }
+        let keep = gtk::Button::builder().label("Keep mine").build();
+        keep.add_css_class("offer");
+        let on = self.clone();
+        keep.connect_clicked(move |_| next(&on));
+        self.foot.append(&keep);
+    }
+
+    /// Ask the editor to read the open document.
+    fn read(self: &Rc<Self>) {
+        let Some(name) = self.open.borrow().clone() else { return };
+        let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
+        self.say("The editor is reading");
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let asked = name.clone();
+            let answer = gtk::gio::spawn_blocking(move || service.ask("/doc/edit", &serde_json::json!({"name": asked}))).await;
+            match answer {
+                Ok(Ok(answer)) => {
+                    let all = client::suggestions(&answer);
+                    if all.is_empty() {
+                        on.say("The editor has nothing to suggest");
+                    }
+                    on.editing.replace(all);
+                    if on.open.borrow().as_deref() == Some(name.as_str()) {
+                        on.show(&name, None);
+                    }
+                }
+                Ok(Err(why)) => on.say(&why),
+                Err(_) => on.say("The editor did not answer"),
+            }
+        });
+    }
+
+    /// Open the microphone, or close it and have what was said added to the document.
+    fn speak(self: &Rc<Self>) {
+        let Some(name) = self.open.borrow().clone() else { return };
+        let running = self.recording.borrow_mut().take();
+        let Some((mut child, wav)) = running else {
+            let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
+            drop(service);
+            let Ok(file) = tempfile::Builder::new().prefix("erle-said-").suffix(".wav").tempfile() else { return self.say("Nothing could be recorded") };
+            let wav = file.into_temp_path();
+            let Some((program, args)) = client::recorder(client::have, &wav) else { return self.say("No recorder was found: install pipewire, alsa-utils or ffmpeg") };
+            match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn() {
+                Ok(child) => {
+                    self.recording.replace(Some((child, wav)));
+                    self.speak.set_label("Stop");
+                    self.speak.add_css_class("live");
+                }
+                Err(_) => self.say("The microphone could not be opened"),
+            }
+            return;
+        };
+        self.speak.set_label("Speak");
+        self.speak.remove_css_class("live");
+        // Asked to stop, so it finishes the file. Killed only if it will not.
+        let asked = std::process::Command::new("kill").args(["-INT", &child.id().to_string()]).status().is_ok_and(|s| s.success());
+        if !asked {
+            let _ = child.kill();
+        }
+        let Some(service) = service() else { return };
+        let after = self.selected();
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let said = name.clone();
+            let done = gtk::gio::spawn_blocking(move || {
+                let _ = child.wait();
+                let done = service.say(&said, after, &wav);
+                drop(wav); // the recording is deleted here, heard or not
+                done
+            })
+            .await;
+            match done {
+                Ok(Ok(_)) => {}
+                Ok(Err(why)) => on.say(&why),
+                Err(_) => on.say("Nothing was heard"),
+            }
+            if on.open.borrow().as_deref() == Some(name.as_str()) {
+                on.show(&name, None);
+            }
+        });
     }
 
     /// Put a block's words in a field where it stands. Ctrl+Enter keeps what is written, as
@@ -306,6 +451,8 @@ fn build(app: &adw::Application) {
         tools.append(&button);
         button
     };
+    let speak = tool("Speak", "Say something into this document. Press again to stop");
+    let editor = tool("Editor", "Have your copy editor read this document");
     let (up, down) = (tool("Up", "Move the selected part up"), tool("Down", "Move the selected part down"));
     let heading = tool("Heading", "Make the selected part a heading, a smaller one, or text again");
     let cut = tool("Cut", "Take the selected part out");
@@ -329,11 +476,12 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(1100).default_height(760).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak });
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
         if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
+            on.editing.borrow_mut().clear();
             on.show(&name, None);
         }
     });
@@ -356,6 +504,10 @@ fn build(app: &adw::Application) {
         }
     });
 
+    let on = ui.clone();
+    ui.speak.connect_clicked(move |_| on.speak());
+    let on = ui.clone();
+    editor.connect_clicked(move |_| on.read());
     let on = ui.clone();
     undo.connect_clicked(move |_| on.change(&Op::Undo, on.selected()));
     let on = ui.clone();

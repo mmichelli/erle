@@ -30,24 +30,29 @@ pub fn style(block: &Block) -> &'static str {
 }
 
 /// A block's text for the screen, with what was found in it underlined. Places count characters.
-pub fn marked(text: &str, found: &[Found]) -> String {
+pub fn marked(text: &str, spans: &[(usize, usize)]) -> String {
     let escape = |part: String| part.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut at) = (String::new(), 0);
-    for f in found.iter().filter(|f| f.start < f.end && f.end <= chars.len()) {
-        if f.start < at {
+    for (start, end) in spans.iter().copied().filter(|(start, end)| start < end && *end <= chars.len()) {
+        if start < at {
             continue; // one inside another: the first is shown
         }
-        out += &escape(chars[at..f.start].iter().collect());
-        out += &format!("<span underline=\"error\">{}</span>", escape(chars[f.start..f.end].iter().collect()));
-        at = f.end;
+        out += &escape(chars[at..start].iter().collect());
+        out += &format!("<span underline=\"error\">{}</span>", escape(chars[start..end].iter().collect()));
+        at = end;
     }
     out + &escape(chars[at..].iter().collect())
 }
 
+/// The characters from `start` to `end`.
+pub fn cut(text: &str, start: usize, end: usize) -> String {
+    text.chars().skip(start).take(end.saturating_sub(start)).collect()
+}
+
 /// The words a finding is about, which is what "Keep mine" remembers.
 pub fn about(text: &str, found: &Found) -> String {
-    text.chars().skip(found.start).take(found.end.saturating_sub(found.start)).collect()
+    cut(text, found.start, found.end)
 }
 
 /// Moving a block one place up or down, as the change to ask for. Nothing at either end.
@@ -95,6 +100,7 @@ pub fn folder(asked: Option<String>, config: &Path) -> Option<PathBuf> {
 /// The look, in Erle's colours. GTK has no way to ask for dark inside a style sheet, so the
 /// colours are put in here.
 pub fn css(dark: bool) -> String {
+    let live = if dark { "#7AA7E8" } else { "#2F63B0" };
     let (ground, sheet, ink, soft, line, mark, good) = if dark {
         ("#12161E", "#1A2030", "#EEF1F6", "#A3ADBE", "#2B3446", "#4A3F2A", "#6FD0A0")
     } else {
@@ -118,6 +124,7 @@ window, .ground {{ background: {ground}; color: {ink}; }}
 .meta {{ font: 400 15px "Inter", sans-serif; color: {soft}; }}
 .foot {{ padding: 8px 48px; border-top: 1px solid {line}; min-height: 40px; }}
 .good {{ color: {good}; }}
+.live {{ background: {live}; color: #FFFFFF; }}
 .blocks, .blocks row {{ background: transparent; }}
 .blocks {{ margin-left: -12px; margin-right: -12px; }}
 .blocks row {{ padding: 0 12px; border-radius: 8px; }}
@@ -164,11 +171,11 @@ mod tests {
 
     #[test]
     fn what_was_found_is_underlined_where_it_is_and_nothing_else_is_markup() {
-        let f = |start, end| Found { start, end, kind: erle_core::check::Kind::Spelling, why: String::new(), offers: vec![] };
+        let f = |start: usize, end: usize| (start, end);
         assert_eq!(marked("a <b> & c", &[]), "a &lt;b&gt; &amp; c");
         assert_eq!(marked("I recieve é <x>", &[f(2, 9)]), "I <span underline=\"error\">recieve</span> é &lt;x&gt;");
         assert_eq!(marked("née recieve", &[f(4, 11), f(5, 8), f(0, 99)]), "née <span underline=\"error\">recieve</span>");
-        assert_eq!(about("née recieve", &f(4, 11)), "recieve");
+        assert_eq!(cut("née recieve", 4, 11), "recieve");
     }
 
     #[test]
