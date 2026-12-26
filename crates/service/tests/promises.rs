@@ -575,7 +575,7 @@ async fn a_document_is_a_note_and_changes_are_lines() {
     assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would bring a word you did not say")));
 
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
-    assert_eq!(listed, serde_json::json!({"documents": ["Pricing"], "templates": ["Board paper"]}), "the style sheet is not a document");
+    assert_eq!(listed, serde_json::json!({"documents": ["Pricing"], "templates": ["Board paper"], "notes": ["Style sheet", "Erle/Editor", "Templates/Writing/Board paper"]}), "the style sheet is not a document");
 
     let journal = std::fs::read_to_string(desk.notes().join(".erle/journal.txt")).unwrap();
     assert_eq!(journal.lines().last().unwrap(), "2026-12-26 10:55  Pricing: add 2 said, 5 words");
@@ -738,4 +738,25 @@ async fn what_the_phone_kept_while_out_of_reach_lands_once_however_often_it_is_s
     desk.ask("/doc/new", serde_json::json!({"name": "Nothing"})).await;
     let (code, body) = desk.post("/doc/say?name=Nothing&once=walk-0003-c", Some("right"), clip()).await;
     assert_eq!((code, parsed(&body)["already"].as_bool()), (StatusCode::OK, None));
+}
+
+#[tokio::test]
+async fn the_notes_that_say_how_erle_behaves_are_kept_by_the_service_too() {
+    let desk = desk(Setup::default());
+    let (code, kept) = desk.ask("/note/change", serde_json::json!({"name": "Style sheet", "text": "ingred = Ingrid\n", "who": "by hand"})).await;
+    assert_eq!((code, kept["text"].as_str()), (StatusCode::OK, Some("ingred = Ingrid\n")));
+    desk.ask("/note/change", serde_json::json!({"name": "Style sheet", "text": "ingred = Ingrid\nlira = lira\n"})).await;
+    let (_, read) = desk.ask("/note", serde_json::json!({"name": "Style sheet"})).await;
+    assert_eq!(read["text"], "ingred = Ingrid\nlira = lira\n");
+    let (code, back) = desk.ask("/note/back", serde_json::json!({"name": "Style sheet"})).await;
+    assert_eq!((code, back["text"].as_str()), (StatusCode::OK, Some("ingred = Ingrid\n")), "what stood before is put back");
+
+    let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
+    assert!(listed["notes"].as_array().unwrap().iter().any(|n| n == "Style sheet"));
+    // Only those notes. A document is not written whole, by anyone.
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    let (code, _) = desk.ask("/note/change", serde_json::json!({"name": "Pricing", "text": "words nobody said\n"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, _) = desk.ask("/note/change", serde_json::json!({"name": "../x", "text": "x\n"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
 }

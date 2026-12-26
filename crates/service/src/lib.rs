@@ -97,7 +97,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say" | "/doc/edit" | "/doc/accept") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -198,7 +198,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             json(StatusCode::OK, answer)
         }
         // The documents in the folder, and one of them, and changes to it.
-        "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/edit" | "/doc/accept" => documents(app, path, &raw),
+        "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -411,7 +411,7 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
     if path == "/docs" {
-        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates()}));
+        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments()}));
     }
     let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
     let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
@@ -419,6 +419,24 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     };
     if path == "/doc/edit" {
         return read_document(app, &folder, name);
+    }
+    // The notes that say how Erle behaves: the style sheet, the editor's brief, the templates.
+    if path.starts_with("/note") {
+        let done = match path {
+            "/note" => Ok(()),
+            "/note/back" => folder.take_back(name, &(app.now)()),
+            _ => match asked.get("text").and_then(|t| t.as_str()) {
+                Some(text) => folder.adjust_by(name, text, &(app.now)(), asked.get("who").and_then(|w| w.as_str()).filter(|w| *w == "by hand").unwrap_or("by an assistant")),
+                None => return refuse(StatusCode::BAD_REQUEST, "text"),
+            },
+        };
+        return match done.and_then(|()| folder.adjustment(name)) {
+            Ok(text) => json(StatusCode::OK, serde_json::json!({"name": name, "text": text})),
+            Err(vault::Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
+            Err(vault::Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
+            Err(vault::Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
+            Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder"),
+        };
     }
     let done = match path {
         "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),

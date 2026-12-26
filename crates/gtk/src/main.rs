@@ -437,7 +437,11 @@ impl Ui {
         let about = label(about, "meta");
         about.set_margin_bottom(system::APART);
         self.page.append(&about);
-        let text = self.vault.borrow().as_ref().and_then(|v| v.adjustment(note).ok()).unwrap_or_default();
+        let text = match self.server() {
+            Some(service) => service.ask("/note", &serde_json::json!({"name": note})).ok().and_then(|n| n["text"].as_str().map(String::from)),
+            None => self.vault.borrow().as_ref().and_then(|v| v.adjustment(note).ok()),
+        }
+        .unwrap_or_default();
         let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).vexpand(true).build();
         field.add_css_class("note");
         field.buffer().set_text(&text);
@@ -446,6 +450,10 @@ impl Ui {
             move || {
                 let buffer = field.buffer();
                 let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim_end().to_string() + "\n";
+                if let Some(service) = on.server() {
+                    let done = service.ask("/note/change", &serde_json::json!({"name": note, "text": text, "who": "by hand"}));
+                    return on.say(&done.map_or_else(|why| why, |_| "Kept".to_string()));
+                }
                 let done = on.vault.borrow().as_ref().map(|v| v.adjust_by(&note, &text, &erle_vault::clock(), "by hand"));
                 on.say(match done {
                     Some(Ok(())) => "Kept",
@@ -473,7 +481,10 @@ impl Ui {
         back.add_css_class("offer");
         let (on, note) = (self.clone(), note.to_string());
         back.connect_clicked(move |_| {
-            let done = on.vault.borrow().as_ref().map(|v| v.take_back(&note, &erle_vault::clock()));
+            let done = match on.server() {
+                Some(service) => Some(service.ask("/note/back", &serde_json::json!({"name": note})).map(|_| ()).map_err(|_| Trouble::NotThere)),
+                None => on.vault.borrow().as_ref().map(|v| v.take_back(&note, &erle_vault::clock())),
+            };
             match done {
                 Some(Ok(())) => {
                     on.list();
@@ -637,6 +648,14 @@ impl Ui {
         self.new.set_placeholder_text(Some("New document"));
         let when = erle_vault::clock();
         let made = match &naming {
+            Naming::Kind if self.server().is_some() => {
+                let made = self.server().expect("it was there").ask("/note/change", &serde_json::json!({"name": format!("Templates/Writing/{name}"), "text": "# \n", "who": "by hand"}));
+                if let Err(trouble) = &made {
+                    self.say(trouble);
+                    return;
+                }
+                Some(Ok(()))
+            }
             Naming::Kind => self.vault.borrow().as_ref().map(|v| v.adjust_by(&format!("Templates/Writing/{name}"), "# \n", &when, "by hand")),
             Naming::From(_) | Naming::Document if self.server().is_some() => {
                 let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };

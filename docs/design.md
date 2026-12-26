@@ -596,7 +596,8 @@ asks the editor, and its suggestions are answered one at a time. Unlike the phon
 three screens: the document stays where it is.
 
 **The server is truth.** Where the service keeps a folder, the service alone writes its
-documents. The laptop app asks it for every change and every new document, as the phone does,
+documents and the notes that say how Erle behaves. The laptop app asks it for every change
+and every new document, as the phone does,
 and shows what the folder then holds. If the service is down the app says so and changes
 nothing. Only where no service keeps the folder does the app write it itself.
 

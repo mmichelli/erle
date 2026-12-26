@@ -87,3 +87,14 @@ may not learn whether a send arrived, so it sends again. Add `once=<id>` to the 
 request (8 to 64 letters, digits or `-`, made up by the phone, one for each thing). The first
 request with an id that succeeds is done; any later one with the same id does nothing and
 answers `{"already": true}`. A request that failed is not remembered, so it can be sent again.
+
+## The notes that say how Erle behaves
+
+`Style sheet`, `Erle/Editor` and `Templates/Writing/<name>`: plain text, written whole. No
+other note can be written this way. `/docs` lists them under `notes`.
+
+| Path | Body | Answer |
+|---|---|---|
+| `/note` | `{"name"}` | `{"name", "text"}` |
+| `/note/change` | `{"name", "text", "who"?}` (`who` is `"by hand"` from an app the writer types in) | the note as kept |
+| `/note/back` | `{"name"}` | the note as it stood before it was last kept |
