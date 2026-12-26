@@ -129,6 +129,25 @@ So, in Erle:
 - **Leaving says what happened**: how many accepted, how many kept, and one press to undo all.
 - **A refusal is said in words**, with the fixed text offered to paste.
 
+### Where the control sits
+
+It places itself, from what the accessibility service can see: the focused field, the keyboard's
+window, and the buttons on the screen.
+
+1. **Next to the field.** Just above the field you are typing in, at the screen edge.
+2. **Away from Send.** On the side with fewer buttons; in most chat apps that is the left.
+3. **Never on top of** a button, the cursor, or the line being typed. If the only free place is
+   over something that can be pressed, it goes up the edge until it is clear.
+4. **It follows, but does not twitch.** When the keyboard opens or the field grows it moves once,
+   after things have settled.
+5. **Small while you type.** While keys are being pressed it is only the count; it opens to the
+   count and the microphone when you pause.
+6. **Your place wins.** Drag it and that place is remembered for that app. Placing itself is
+   only for apps where you have not said.
+
+Where an app tells the service little about its screen (games, some web views), there is nothing
+to be smart with, and it falls back to the place you last left it. Not tried on a phone.
+
 Risks to check on a real phone before building:
 
 - Android limits what an accessibility service may be used for. Play's policy does not count a
