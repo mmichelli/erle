@@ -129,6 +129,8 @@ The service keeps documents in the folder (`crates/service/src/vault.rs`), turne
 | `POST /doc/new` `{name, template}` | a new note, starting with the template's headings only |
 | `POST /doc/change` `{name, change}` | one change, or 409 and the reason it was refused |
 | `POST /doc/say?name=…` a recording | what was said, added to the document and typed nowhere |
+| `POST /doc/edit` `{name}` | the editor's suggestions, each belonging to one block. Headings are left alone |
+| `POST /doc/accept` | one suggestion accepted: the block is marked edited, and it can be taken back |
 
 Each document is `Name.md`. Beside it, `.erle/Name.json` holds whose words each block is and
 what undo needs, and `.erle/journal.txt` has a dated line for each change, with no words in it.
@@ -138,7 +140,10 @@ whole or not at all. A name cannot point outside the folder. With a folder, the 
 
 Changes are taken one at a time, so two at the same moment both land.
 
-Not yet done: nothing on the phone uses this, and walks are not kept. `spec/Document.tla` holds its promises, checked and broken on purpose
+What is said into a document is also kept as it was heard, in the day's note under `Walks/`.
+`docs/api.md` is everything the phone asks, in one place.
+
+Not yet done: nothing on the phone uses this. `spec/Document.tla` holds its promises, checked and broken on purpose
 like the first.
 
 ## The editor, as built

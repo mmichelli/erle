@@ -166,6 +166,23 @@ pub fn admit(text: &str, raws: &[Raw]) -> Vec<Suggestion> {
     taken
 }
 
+/// The same for a document: each suggestion is found in exactly one block, or dropped. The
+/// answer says which block, and the places are counted inside that block.
+pub fn admit_in(blocks: &[(u32, &str)], raws: &[Raw]) -> Vec<(u32, Suggestion)> {
+    let mut taken: Vec<(u32, Suggestion)> = Vec::new();
+    for raw in raws {
+        let mut homes = blocks.iter().filter_map(|(id, text)| admit(text, std::slice::from_ref(raw)).pop().map(|s| (*id, s)));
+        let Some((id, found)) = homes.next() else { continue };
+        let over = taken.iter().any(|(at, t)| *at == id && found.start < t.end && t.start < found.end);
+        if homes.next().is_none() && !over && taken.len() < MOST {
+            taken.push((id, found));
+        }
+    }
+    let order = |id: u32| blocks.iter().position(|(b, _)| *b == id);
+    taken.sort_by_key(|(id, s)| (order(*id), s.start));
+    taken
+}
+
 /// `text` with one suggestion accepted: its offer number `pick` in place of what stood there.
 /// A pick that is not there changes nothing.
 pub fn apply(text: &str, suggestion: &Suggestion, pick: usize) -> String {
@@ -274,6 +291,19 @@ mod tests {
         assert_eq!(apply(TEXT, &got[0], 0), TEXT);
         let off = Suggestion { sort: Sort::Word, start: 5, end: 9000, why: String::new(), offers: vec!["x".into()] };
         assert_eq!(apply(TEXT, &off, 0), TEXT);
+    }
+
+    #[test]
+    fn in_a_document_a_suggestion_belongs_to_one_block() {
+        let blocks = [(4, "the list goes out thursday"), (7, "its a big list"), (9, "check the big numbers")];
+        let got = admit_in(&blocks, &[
+            raw("word", "numbers", &["figures"], ""),
+            raw("word", "big", &["long"], "it stands in two blocks"),
+            raw("query", "thursday", &["Friday"], "Which day?"),
+            raw("order", "list goes out thursday its a", &["x"], "not across two blocks"),
+        ]);
+        assert_eq!(got.iter().map(|(id, s)| (*id, s.sort, s.start)).collect::<Vec<_>>(), [(4, Sort::Query, 18), (9, Sort::Word, 14)]);
+        assert_eq!(apply(blocks[2].1, &got[1].1, 0), "check the big figures");
     }
 
     #[test]

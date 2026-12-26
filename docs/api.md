@@ -1,0 +1,77 @@
+# What the phone asks the laptop
+
+Everything the app needs from the service, so the app can stay thin. Every request is a `POST`
+with the header `X-Erle-Key`. Without the right key the answer is 403 and nothing happens. An
+answer that is not 200 is `{"error": "…"}`, in words short enough to show.
+
+## Speaking
+
+| ask | body | answer |
+|---|---|---|
+| `/say` | a recording | `{"text"}`: typed into the focused window on the laptop |
+| `/transcribe` | a recording | `{"text"}`: handed back, typed nowhere |
+| `/type` | words | `{"text"}`: typed on the laptop as they are |
+| `/doc/say?name=…&after=…` | a recording | the document, with what was said added after block `after`, or at the end |
+
+A recording is whatever the phone records (ffmpeg reads it). What was said is tidied only if
+every word of the tidying was said. Said into a document, it is also kept as it was heard in
+`Walks/` in the folder.
+
+## Documents
+
+Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
+
+| ask | body | answer |
+|---|---|---|
+| `/docs` | `{}` | `{"documents": [names], "templates": [names]}` |
+| `/doc` | `{"name"}` | the document |
+| `/doc/new` | `{"name", "template"?}` | the new document; 409 `taken` if the name is |
+| `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |
+
+The document:
+
+```json
+{"name": "Board paper",
+ "blocks": [{"id": 0, "kind": "by hand", "level": 1, "text": "Ask"},
+            {"id": 3, "kind": "said", "level": 0, "text": "the list goes out friday"}],
+ "whose": {"said": 5, "repaired": 0, "edited": 0, "by hand": 1},
+ "journal": ["add 3 said, 5 words"]}
+```
+
+`level` 0 is a paragraph, 1 to 3 a heading. `kind` is who put the words there. `whose` counts the
+words standing, by kind. A block keeps its `id` for as long as it stands.
+
+A change is one of:
+
+```json
+{"add":     {"after": 3, "level": 0, "text": "…", "kind": "by hand"}}
+{"rework":  {"id": 3, "text": "…", "kind": "by hand"}}
+{"move":    {"id": 3, "after": null}}
+{"promote": {"id": 3, "level": 2}}
+{"cut":     {"id": 3}}
+{"undo":    {}}
+```
+
+`after: null`, or no `after`, is first. Refusals, as the screen can show them: "you changed that
+by hand", "that would bring a word you did not say", "that is not there any more", "there is
+nothing of Erle's to take back", "there is nothing to put there".
+
+## Checking and the editor
+
+| ask | body | answer |
+|---|---|---|
+| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop |
+| `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
+| `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
+| `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |
+
+`start` and `end` count characters, inside the text or inside the block. `sort` is `correction`,
+`query`, `word` or `order`. A query's `offers` are possible answers and may be none.
+
+The editor is off unless `ERLE_EDITOR=1`: 503 `no editor`. It is the one request that sends
+words off the laptop. `/doc/accept` is refused with 409 if the words at that place are no longer
+`was`, so a suggestion made about an older text cannot land on a newer one.
+
+## Other
+
+`GET /app` is the page a phone installs the app from, and `GET /erle.apk` is the app.

@@ -129,6 +129,16 @@ impl Vault {
         Ok(spine)
     }
 
+    /// What was heard, kept as it was heard, in the day's note under `Walks`. What a document
+    /// leaves out is still here.
+    pub fn heard(&self, when: &str, heard: &str) -> Result<(), Trouble> {
+        let (day, time) = when.split_once(' ').unwrap_or((when, ""));
+        let dir = self.root.join("Walks");
+        std::fs::create_dir_all(&dir).map_err(folder)?;
+        let mut note = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{day}.md"))).map_err(folder)?;
+        writeln!(note, "{time} {heard}\n").map_err(folder)
+    }
+
     /// One change to a document, written down if it was allowed.
     pub fn change(&self, name: &str, op: &Op, when: &str) -> Result<Spine, Trouble> {
         let name = sound(name)?;
