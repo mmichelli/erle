@@ -112,6 +112,16 @@ MIT.
 `cargo run -p erle-app -- --folder ~/Notes` opens your documents in a native window (GTK 4). It
 needs `libgtk-4-dev` and `libadwaita-1-dev`.
 
+### Speaking into any program
+
+Bind a keyboard shortcut of your desktop to:
+
+```bash
+erle-app say
+```
+
+Press it and talk. Press it again and what you said is typed where the cursor is.
+
 ## Letting an assistant adjust it
 
 `erle-mcp --folder ~/Notes` is a Model Context Protocol server. An assistant connected to it can

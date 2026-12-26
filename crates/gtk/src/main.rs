@@ -1145,7 +1145,38 @@ fn build(app: &adw::Application) {
     ui.window.present();
 }
 
+/// `erle-app say`, for a keyboard shortcut of the desktop's: the first press starts listening,
+/// the second stops and has what was said typed where the cursor is. No window.
+fn say() -> Result<(), String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let (wav, pid) = (runtime.join("erle-say.wav"), runtime.join("erle-say.pid"));
+    if let Ok(running) = std::fs::read_to_string(&pid) {
+        let _ = std::fs::remove_file(&pid);
+        let stopped = std::process::Command::new("kill").args(["-INT", running.trim()]).status().is_ok_and(|s| s.success());
+        if stopped {
+            // The recorder writes the end of the file as it stops.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let service = service().ok_or("Erle's service is not set up on this laptop")?;
+            let typed = service.type_it(&wav).map(|_| ());
+            let _ = std::fs::remove_file(&wav);
+            return typed;
+        }
+        // It was not running any more: this press starts anew.
+    }
+    let (program, args) = client::recorder(client::have, &wav).ok_or("No recorder was found: install pipewire, alsa-utils or ffmpeg")?;
+    let child = std::process::Command::new(program).args(args).spawn().map_err(|_| "The microphone could not be opened".to_string())?;
+    std::fs::write(&pid, child.id().to_string()).map_err(|_| "Nothing could be recorded".to_string())
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("say") {
+        if let Err(why) = say() {
+            eprintln!("{why}");
+            let _ = std::process::Command::new("notify-send").args(["Erle", &why]).status();
+            std::process::exit(1);
+        }
+        return;
+    }
     let app = adw::Application::builder().application_id("no.michelli.Erle").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
     app.connect_activate(build);
     // The folder is read from the arguments by hand, so GTK is given none.

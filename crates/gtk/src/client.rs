@@ -97,6 +97,12 @@ impl Service {
         self.send(path, "application/json", body.to_string().as_bytes(), 120)
     }
 
+    /// Send a recording to be typed where the cursor is, in whatever program has it.
+    pub fn type_it(&self, recording: &Path) -> Result<Value, String> {
+        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        self.send("/say", "audio/wav", &bytes, 120)
+    }
+
     /// Send a recording to be added to a document, after a block or at the end.
     pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;

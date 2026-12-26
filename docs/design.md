@@ -586,8 +586,7 @@ Enter or a double click writes it again by hand in place; "Write here" adds a pa
 checks find is underlined and offered one at a time under the document. Tried by driving the
 real window with clicks in a virtual display. Speak and Editor go through the service on the
 same laptop, found from its own settings file (`~/.config/erle/env`); everything else the app
-does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Not yet:
-setting the key, typing into another app. It needs `libgtk-4-dev` and
+does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Typing into another app is `erle-app say` on a shortcut of the desktop's. Not yet: setting the key. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
 **The same flow as the phone, in one window.** Speak, Order, Edit are the three buttons in the
