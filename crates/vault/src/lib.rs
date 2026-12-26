@@ -21,6 +21,8 @@ pub enum Trouble {
     /// No note of that name, or one already there when a new one was asked for.
     NotThere,
     Taken,
+    /// The part is not as the one asking saw it, and cannot be found by what it read.
+    Changed,
     /// The change was refused, and why.
     Refused(Refused),
     /// The folder could not be read or written.
@@ -161,6 +163,42 @@ impl Vault {
         let dir = self.root.join("Walks");
         let mut note = adding(&self.root, &dir.join(format!("{day}.md")))?;
         writeln!(note, "{time} {heard}\n").map_err(folder)
+    }
+
+    /// When each document last changed, in milliseconds since 1970: one small answer tells a
+    /// phone or a window which documents to read again.
+    pub fn stamps(&self) -> std::collections::BTreeMap<String, u64> {
+        let stamp = |name: &String| {
+            let changed = std::fs::metadata(self.root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()?;
+            Some(u64::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).unwrap_or(u64::MAX))
+        };
+        self.documents().into_iter().filter_map(|name| stamp(&name).map(|at| (name, at))).collect()
+    }
+
+    /// One change to a part by someone who saw it reading `was`: a phone, a window. The
+    /// document may have changed since. Nothing that changed is written over. The part is
+    /// found by what it read. If it reads so no longer, a rewrite is added beside it (and the
+    /// answer says so), and any other change is refused as `Changed`.
+    pub fn change_as_seen(&self, name: &str, op: &Op, was: &str, when: &str) -> Result<(Spine, bool), Trouble> {
+        let doc = self.open(name)?;
+        let aimed = match op {
+            Op::Rework { id, .. } | Op::Cut { id } | Op::Move { id, .. } | Op::Promote { id, .. } => *id,
+            Op::Add { .. } | Op::Undo | Op::Absorb { .. } => return self.change(name, op, when).map(|doc| (doc, false)),
+        };
+        let same = |b: &&Block| b.text == was;
+        let found = doc.blocks().iter().filter(|b| b.id == aimed).find(same).or_else(|| doc.blocks().iter().find(same)).map(|b| b.id);
+        let (op, beside) = match (found, op) {
+            (Some(id), Op::Rework { text, kind, .. }) => (Op::Rework { id, text: text.clone(), kind: *kind }, false),
+            (Some(id), Op::Cut { .. }) => (Op::Cut { id }, false),
+            (Some(id), Op::Move { after, .. }) => (Op::Move { id, after: *after }, false),
+            (Some(id), Op::Promote { level, .. }) => (Op::Promote { id, level: *level }, false),
+            (None, Op::Rework { text, kind, .. }) => {
+                let after = doc.blocks().iter().find(|b| b.id == aimed).or(doc.blocks().last()).map(|b| b.id);
+                (Op::Add { after, level: 0, text: text.clone(), kind: *kind }, true)
+            }
+            _ => return Err(Trouble::Changed),
+        };
+        self.change(name, &op, when).map(|doc| (doc, beside))
     }
 
     /// One change to a document, written down if it was allowed.
@@ -319,6 +357,34 @@ mod tests {
 
     /// What a real note has in it.
     const REAL: &str = "---\ntags: [x]\n---\n\n# Pricing\nUnder the heading.\n\n- a\n- b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\necho one\n\necho two\n```\n\nLast line, no break";
+
+    #[test]
+    fn a_change_to_a_part_that_changed_meanwhile_writes_over_nothing() {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        std::fs::write(disk.path().join("Doc.md"), "First part here.\n\nSecond part here.\n").unwrap();
+        let seen = vault.open("Doc").unwrap();
+        let second = seen.blocks()[1].id;
+        let hand = |text: &str| Op::Rework { id: second, text: text.into(), kind: Kind::Hand };
+
+        // A paragraph lands above it elsewhere: the part is found by what it read.
+        std::fs::write(disk.path().join("Doc.md"), "New from the phone.\n\nFirst part here.\n\nSecond part here.\n").unwrap();
+        let (doc, beside) = vault.change_as_seen("Doc", &hand("Second part, rewritten."), "Second part here.", "then").unwrap();
+        assert!(!beside);
+        assert_eq!(doc.markdown(), "New from the phone.\n\nFirst part here.\n\nSecond part, rewritten.\n");
+
+        // The part itself was changed elsewhere: the rewrite goes beside it, and both stand.
+        std::fs::write(disk.path().join("Doc.md"), "New from the phone.\n\nFirst part here.\n\nSecond part, changed in Obsidian.\n").unwrap();
+        let (doc, beside) = vault.change_as_seen("Doc", &hand("Mine."), "Second part, rewritten.", "then").unwrap();
+        assert!(beside);
+        let texts: Vec<&str> = doc.blocks().iter().map(|b| b.text.as_str()).collect();
+        assert!(texts.contains(&"Second part, changed in Obsidian.") && texts.contains(&"Mine."), "{texts:?}");
+
+        // Cutting what is no longer what was seen is refused, and nothing changes.
+        let before = std::fs::read_to_string(disk.path().join("Doc.md")).unwrap();
+        assert!(matches!(vault.change_as_seen("Doc", &Op::Cut { id: second }, "Second part, rewritten.", "then"), Err(Trouble::Changed)));
+        assert_eq!(std::fs::read_to_string(disk.path().join("Doc.md")).unwrap(), before);
+    }
 
     #[test]
     fn a_change_asked_of_the_service_is_read_back_as_the_same_change() {

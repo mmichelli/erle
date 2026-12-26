@@ -396,6 +396,7 @@ fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spin
         Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
         Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
         Err(Trouble::Taken) => refuse(StatusCode::CONFLICT, "taken"),
+        Err(Trouble::Changed) => refuse(StatusCode::CONFLICT, "changed"),
         Err(Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
         Err(Trouble::Folder(why)) => {
             (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
@@ -411,7 +412,7 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
     if path == "/docs" {
-        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments()}));
+        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments(), "changed": folder.stamps()}));
     }
     let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
     let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
@@ -442,9 +443,21 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
         "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),
         "/doc" => folder.open(name),
         "/doc/new" => folder.create(name, asked.get("template").and_then(|t| t.as_str()), &(app.now)()),
-        _ => match asked.get("change").and_then(vault::op) {
-            Some(op) => folder.change(name, &op, &(app.now)()),
-            None => return refuse(StatusCode::BAD_REQUEST, "change"),
+        _ => match (asked.get("change").and_then(vault::op), asked.get("was").and_then(|w| w.as_str())) {
+            // Whoever asks says what the part read when they saw it. Then nothing that
+            // changed since is written over.
+            (Some(op), Some(was)) => {
+                return match folder.change_as_seen(name, &op, was, &(app.now)()) {
+                    Ok((doc, beside)) => {
+                        let mut told = vault::told(name.trim(), &doc);
+                        told["beside"] = beside.into();
+                        json(StatusCode::OK, told)
+                    }
+                    Err(trouble) => answer(app, "change", name, Err(trouble)),
+                };
+            }
+            (Some(op), None) => folder.change(name, &op, &(app.now)()),
+            (None, _) => return refuse(StatusCode::BAD_REQUEST, "change"),
         },
     };
     answer(app, path.trim_start_matches("/doc").trim_start_matches('/'), name, done)

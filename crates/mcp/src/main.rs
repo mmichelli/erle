@@ -46,6 +46,7 @@ fn why(trouble: Trouble) -> String {
         Trouble::Name => "That is not a name Erle can use here.".into(),
         Trouble::NotThere => "There is nothing of that name.".into(),
         Trouble::Taken => "There is one of that name already.".into(),
+        Trouble::Changed => "That part has changed since it was read.".into(),
         Trouble::Refused(refused) => format!("Refused: {}.", refused.why()),
         Trouble::Folder(why) => format!("The folder could not be read or written: {why}"),
     }

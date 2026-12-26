@@ -98,3 +98,18 @@ other note can be written this way. `/docs` lists them under `notes`.
 | `/note` | `{"name"}` | `{"name", "text"}` |
 | `/note/change` | `{"name", "text", "who"?}` (`who` is `"by hand"` from an app the writer types in) | the note as kept |
 | `/note/back` | `{"name"}` | the note as it stood before it was last kept |
+
+## Editing from a phone or another window
+
+A document is on the laptop once. A phone that edits sends the change, and every app that shows
+the document sees it: the laptop app within two seconds, another phone the next time it asks.
+
+- **Ask cheaply what changed.** `/docs` answers `"changed": {"<name>": <milliseconds since 1970>}`.
+  Read a document again with `/doc` when its number moved.
+- **Say what you saw.** Send `"was": "<the part's text as you last read it>"` beside `"change"`
+  for `rework`, `cut`, `move` and `promote`. The part is then found by what it read, not only by
+  its number. If it reads so no longer: a `rework` is added as a new part beside it and the answer
+  has `"beside": true`; anything else is refused with 409 `changed`. Nothing that changed
+  elsewhere is written over.
+- **Send late, land once.** With `once=<id>`, as above, for changes made while the laptop was out
+  of reach.

@@ -575,6 +575,9 @@ async fn a_document_is_a_note_and_changes_are_lines() {
     assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would bring a word you did not say")));
 
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
+    assert!(listed["changed"]["Pricing"].as_u64().is_some_and(|at| at > 1_600_000_000_000), "{listed}");
+    let mut listed = listed;
+    listed.as_object_mut().unwrap().remove("changed");
     assert_eq!(listed, serde_json::json!({"documents": ["Pricing"], "templates": ["Board paper"], "notes": ["Style sheet", "Erle/Editor", "Templates/Writing/Board paper"]}), "the style sheet is not a document");
 
     let journal = std::fs::read_to_string(desk.notes().join(".erle/journal.txt")).unwrap();
@@ -759,4 +762,31 @@ async fn the_notes_that_say_how_erle_behaves_are_kept_by_the_service_too() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
     let (code, _) = desk.ask("/note/change", serde_json::json!({"name": "../x", "text": "x\n"})).await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn an_edit_from_the_phone_lands_in_the_note_and_writes_over_nothing_that_changed() {
+    let desk = desk(Setup::default());
+    std::fs::create_dir_all(desk.notes()).unwrap();
+    std::fs::write(desk.notes().join("Doc.md"), "First part here.\n\nSecond part here.\n").unwrap();
+    let (_, seen) = desk.ask("/doc", serde_json::json!({"name": "Doc"})).await;
+    let second = seen["blocks"][1]["id"].as_u64().unwrap_or_else(|| panic!("{seen}"));
+    let rework = |text: &str, was: &str| serde_json::json!({"name": "Doc", "was": was, "change": {"rework": {"id": second, "text": text, "kind": "by hand"}}});
+
+    // The phone edits what it saw. The note on the laptop has it at once: that is the sync.
+    let (code, done) = desk.ask("/doc/change", rework("Second part, from the phone.", "Second part here.")).await;
+    assert_eq!((code, done["beside"].as_bool()), (StatusCode::OK, Some(false)));
+    assert_eq!(std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap(), "First part here.\n\nSecond part, from the phone.\n");
+
+    // Meanwhile the same part is changed on the laptop. The phone, still holding the old
+    // words, edits again: its words go beside, and the laptop's stand.
+    std::fs::write(desk.notes().join("Doc.md"), "First part here.\n\nSecond part, from the desk.\n").unwrap();
+    let (code, done) = desk.ask("/doc/change", rework("Phone again.", "Second part, from the phone.")).await;
+    assert_eq!((code, done["beside"].as_bool()), (StatusCode::OK, Some(true)));
+    let note = std::fs::read_to_string(desk.notes().join("Doc.md")).unwrap();
+    assert!(note.contains("Second part, from the desk.") && note.contains("Phone again."), "{note}");
+
+    // Cutting a part that no longer reads as the phone saw it is refused.
+    let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Doc", "was": "Second part here.", "change": {"cut": {"id": second}}})).await;
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("changed")));
 }

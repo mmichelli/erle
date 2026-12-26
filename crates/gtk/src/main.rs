@@ -109,6 +109,7 @@ fn why(trouble: Trouble) -> String {
         Trouble::Name => "That name cannot be used".into(),
         Trouble::NotThere => "It is not there any more".into(),
         Trouble::Taken => "There is one of that name already".into(),
+        Trouble::Changed => "That part has changed".into(),
         Trouble::Refused(refused) => {
             let why = refused.why();
             why[..1].to_uppercase() + &why[1..]
@@ -980,20 +981,24 @@ impl Ui {
     /// what it read, and if it reads so no longer the rewrite is added beside it.
     fn reworked(self: &Rc<Self>, id: BlockId, was: &str, text: String) {
         let Some(name) = self.open.borrow().clone() else { return };
-        let now = self.vault.borrow().as_ref().map(|v| v.open(&name));
-        let Some(Ok(doc)) = now else {
-            return self.say("The note is gone");
+        let op = Op::Rework { id, text, kind: Kind::Hand };
+        // The same rule whoever writes: the service while it answers, the folder otherwise.
+        let beside = match self.server() {
+            Some(service) => service
+                .ask("/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(&op), "was": was}))
+                .map(|done| done["beside"].as_bool().unwrap_or(false)),
+            None => match self.vault.borrow().as_ref().map(|v| v.change_as_seen(&name, &op, was, &erle_vault::clock())) {
+                Some(Ok((_, beside))) => Ok(beside),
+                Some(Err(trouble)) => Err(why(trouble)),
+                None => return,
+            },
         };
-        let same = |b: &&erle_core::spine::Block| b.text == was;
-        let found = doc.blocks().iter().filter(|b| b.id == id).find(same).or_else(|| doc.blocks().iter().find(same)).map(|b| b.id);
-        match found {
-            Some(id) => self.change(&Op::Rework { id, text, kind: Kind::Hand }, Some(id)),
-            None => {
-                let after = doc.blocks().iter().find(|b| b.id == id).or(doc.blocks().last()).map(|b| b.id);
-                self.change(&Op::Add { after, level: 0, text, kind: Kind::Hand }, None);
-                self.say("That part had changed. Yours is beside it");
-            }
+        match beside {
+            Ok(true) => self.say("That part had changed. Yours is beside it"),
+            Ok(false) => {}
+            Err(trouble) => self.say(&trouble),
         }
+        self.show(&name, Some(id));
     }
 
     fn welcome(self: &Rc<Self>) {
