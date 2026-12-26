@@ -77,4 +77,5 @@ words off the laptop. `/doc/accept` is refused with 409 if the words at that pla
 
 ## Other
 
-`GET /app` is the page a phone installs the app from, and `GET /erle.apk` is the app.
+`GET /erle.apk` is the app, for a phone to install. There are no pages: the service is spoken
+to by apps.

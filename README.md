@@ -79,7 +79,7 @@ the door as `X-Erle-Key` does.
 | `ERLE_TYPERS` | `wtype,xdotool` | tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
-| `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/app` |
+| `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/erle.apk` |
 | `ERLE_LOG_TEXT` | `0` | log the words, while you debug your own setup |
 | `ERLE_MAX_UPLOAD` | `8388608` | bytes |
 

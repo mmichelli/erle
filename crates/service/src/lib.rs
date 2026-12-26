@@ -96,7 +96,6 @@ fn text(words: &str) -> Response {
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
-        (&Method::GET, "/app") => install(&app, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())),
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
         (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say" | "/doc/edit" | "/doc/accept") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
@@ -437,15 +436,3 @@ fn download(app: &App) -> Response {
     res
 }
 
-const INSTALL: &str = include_str!("install.html");
-
-fn install(app: &App, host: Option<&str>) -> Response {
-    // What the request calls this machine goes into the page, so only what an address is made of.
-    let host = host.filter(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || ".:-[]".contains(c))).unwrap_or(&app.here);
-    let (size, stamp) = match build(app) {
-        Some((bytes, stamp)) => (format!("{:.1}", bytes.len() as f64 / 1e6), stamp),
-        None => ("?".to_string(), "none".to_string()),
-    };
-    let page = INSTALL.replace("__HOST__", host).replace("__SIZE__", &size).replace("__STAMP__", &stamp);
-    send(StatusCode::OK, "text/html; charset=utf-8", page)
-}

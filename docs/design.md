@@ -545,3 +545,22 @@ replay them, and count the decisions a person would have made differently.
 - Which small model the writer is. It has to choose from a list reliably; it does not have to write.
 - Whether `erle-ears` is parakeet in the process (as Ravn and Elg run it) or stays a service
   over HTTP for the GPU model. The protocol is the same either way.
+
+## Native only
+
+Decided: no web interface in this project. Every screen is a native app, and the service is
+something apps speak to, not something a browser opens.
+
+| where | built with | state |
+|---|---|---|
+| Android | Kotlin, a thin view over the service | to be brought over from the old app into `apps/android` |
+| Linux laptop | GTK 4 in Rust (`crates/gtk`), as Elg's is | not started |
+| iOS, Mac, Windows | native, later | not started |
+
+The laptop app is the client of the service on the same machine: the folder's documents, whose
+words they are, the editor's suggestions one at a time, setup (the key, the folder, the editor
+on or off) and whether the service is running. It uses `erle-core` and `erle-vault` directly for
+documents, so they work with the service stopped.
+
+The service used to serve one page, for installing the phone app. It is gone; `/erle.apk` hands
+out the app itself. The project's website and the design page are about Erle, not part of it.

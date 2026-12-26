@@ -428,7 +428,7 @@ async fn every_word_that_lands_was_said() {
 #[tokio::test]
 async fn every_answer_says_keep_nothing_and_load_nothing() {
     let d = desk(Setup::default());
-    let res = router(d.app.clone()).oneshot(Request::get("/app").body(Body::empty()).unwrap()).await.unwrap();
+    let res = router(d.app.clone()).oneshot(Request::get("/erle.apk").body(Body::empty()).unwrap()).await.unwrap();
     let h = res.headers();
     assert_eq!(h["cache-control"], "no-store");
     assert_eq!(h["referrer-policy"], "no-referrer");
@@ -454,16 +454,6 @@ async fn the_app_is_handed_out_without_the_key_under_a_name_of_its_own() {
     std::fs::write(&d.app.apk, b"PK-another-build").unwrap();
     let res = router(d.app.clone()).oneshot(Request::get("/erle.apk").body(Body::empty()).unwrap()).await.unwrap();
     assert_ne!(res.headers()["content-disposition"].to_str().unwrap(), name, "a new build has a new name");
-}
-
-#[tokio::test]
-async fn the_install_page_does_not_repeat_what_is_not_an_address() {
-    let d = desk(Setup::default());
-    let good = d.send(Request::get("/app").header("Host", "100.64.0.12:8439").body(Body::empty()).unwrap()).await.1;
-    assert!(good.contains("http://100.64.0.12:8439"));
-    let bad = d.send(Request::get("/app").header("Host", "x<script>alert(1)</script>").body(Body::empty()).unwrap()).await.1;
-    assert!(!bad.contains("<script>"));
-    assert!(bad.contains("http://127.0.0.1:8439"));
 }
 
 // ---- checking and editing: found and suggested, never changed ----
