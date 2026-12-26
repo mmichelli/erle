@@ -1000,11 +1000,11 @@ fn say() -> Result<(), String> {
     std::fs::write(&pid, child.id().to_string()).map_err(|_| "Nothing could be recorded".to_string())
 }
 
-/// On Windows the faces travel beside the program. Text is then laid out as on Linux, from a
-/// list of fonts that names that folder, so the page looks the same on both.
+/// On Windows the faces travel with the program, in `fonts` beside its `bin`. Text is then laid
+/// out as on Linux, from a list of fonts that names that folder, so the page looks the same.
 #[cfg(windows)]
 fn faces() {
-    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join("etc").join("fonts").join("fonts.conf")));
+    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.parent()?.join("etc").join("fonts").join("fonts.conf")));
     if let Some(list) = beside.filter(|list| list.is_file()) {
         std::env::set_var("PANGOCAIRO_BACKEND", "fc");
         std::env::set_var("FONTCONFIG_FILE", list);
