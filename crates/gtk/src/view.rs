@@ -104,7 +104,7 @@ pub fn remembered(config: &Path) -> PathBuf {
 pub fn folder(asked: Option<String>, config: &Path) -> Option<PathBuf> {
     asked
         .or_else(|| std::fs::read_to_string(remembered(config)).ok())
-        .map(|f| PathBuf::from(f.trim()))
+        .map(|f| PathBuf::from(f.trim_end_matches(['\n', '\r'])))
         .filter(|f| f.is_dir())
 }
 

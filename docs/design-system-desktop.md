@@ -91,7 +91,11 @@ ink.
 
 Everything Erle can do has a name, and the bar in the middle of the title bar finds it by any
 words of that name, as VS Code's does. Each action shows its keys beside it. The three
-steps of the phone, Speak, Order and Edit, are also buttons, in that order.
+steps of the phone, Speak, Order and Edit, are also buttons, in that order, in a bar that floats
+at the bottom of the page with Actions beside them, each showing its keys. What Erle has to
+say about the document is one line above that bar. The title bar holds nothing. Setup, the
+style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
+Actions (Setup is also Ctrl+, · `g ,` · C-c ,).
 
 ![The actions bar](../design/linux-app-actions.png)
 

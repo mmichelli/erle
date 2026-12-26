@@ -50,7 +50,6 @@ pub const SIDE: i32 = 48;
 /// Down the window: a bar that says where you are and holds what is pressed, the page, and a
 /// foot that says how the document stands. Bar and foot are the same height.
 pub const BAR: i32 = 48;
-pub const FOOT: i32 = 48;
 /// The window as it opens: the list, and the column with room around it.
 pub const WIDE: i32 = LIST + SIDE + MARGIN + COLUMN + MARGIN + SIDE + 96;
 pub const TALL: i32 = 760;
@@ -96,7 +95,8 @@ pub fn css(dark: bool) -> String {
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
     let (row, button) = (pad(ROW, &PRESS), pad(BUTTON, &PRESS));
-    let foot = (FOOT - BUTTON) / 2;
+    // What the floating bar and the line above it cover at the bottom of the page.
+    let clear = 2 * BUTTON + GROUP + PART + 4 * JOINED + CLOSE;
     let edge = SIDE + MARGIN;
     format!(
         r#"
@@ -126,7 +126,15 @@ entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: 
 .meta {{ {aside} color: {soft}; }}
 .good {{ color: {good}; }}
 .live {{ background: {live}; color: #FFFFFF; }}
-.foot {{ min-height: {BUTTON}px; padding: {foot}px {edge}px; }}
+.foot {{ min-height: {BUTTON}px; }}
+.floatbar {{ background: {sheet}; border-radius: {PILL}px; padding: {JOINED}px; box-shadow: 0 6px 24px rgba(0,0,0,0.16), 0 0 0 1px {line}; }}
+.floatbar.foot {{ padding: {JOINED}px {JOINED}px {JOINED}px {APART}px; }}
+.floatbar button {{ {press} min-height: {BUTTON}px; padding: 0 {APART}px; border-radius: {PILL}px; background: none; }}
+.floatbar button:hover {{ background: {line}; }}
+.floatbar button.on {{ background: {ink}; color: {sheet}; }}
+.floatbar .keys {{ {aside} color: {soft}; }}
+.floatbar button.on .keys {{ color: {sheet}; }}
+.page {{ padding-bottom: {clear}px; }}
 .blocks, .blocks row {{ background: transparent; }}
 .blocks {{ margin-left: -{INSIDE}px; margin-right: -{INSIDE}px; }}
 .blocks row {{ padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
@@ -170,11 +178,11 @@ mod tests {
             assert_eq!(t.line % UNIT, 0, "{}", t.name);
             assert!(t.line > t.size, "{}", t.name);
         }
-        for space in [LIST, COLUMN, MARGIN, SIDE, BAR, FOOT, WIDE, TALL, JOINED, CLOSE, INSIDE, APART, GROUP, PART, ROW, BUTTON, ROUND] {
+        for space in [LIST, COLUMN, MARGIN, SIDE, BAR, WIDE, TALL, JOINED, CLOSE, INSIDE, APART, GROUP, PART, ROW, BUTTON, ROUND] {
             assert_eq!(space % UNIT, 0, "{space}");
         }
         // A row and a button sit centred on their line, in whole pixels.
-        assert_eq!(((ROW - PRESS.line) % 2, (BUTTON - PRESS.line) % 2, (FOOT - BUTTON) % 2), (0, 0, 0));
+        assert_eq!(((ROW - PRESS.line) % 2, (BUTTON - PRESS.line) % 2), (0, 0));
     }
 
     #[test]

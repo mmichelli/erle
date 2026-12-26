@@ -56,7 +56,10 @@ struct Ui {
     /// What "Take the first offer" and "Keep mine" would press now.
     offers: RefCell<Vec<gtk::Button>>,
     /// The notes that say how Erle behaves, under the documents, and which is which row.
-    settings: gtk::ListBox,
+    /// The bar at the bottom: each thing it does, with the keys that do the same.
+    shown_keys: Vec<(gtk::Label, Act)>,
+    /// The running service still has settings from before a change: a restart did not work.
+    stale: Cell<bool>,
     notes: RefCell<Vec<String>>,
     /// What the name being typed on the left is for.
     naming: RefCell<Naming>,
@@ -82,6 +85,8 @@ enum Naming {
 enum Pick {
     Act(Act),
     From(String),
+    /// One of the notes that say how Erle behaves.
+    Note(String),
 }
 
 fn config() -> PathBuf {
@@ -128,20 +133,12 @@ impl Ui {
         while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
         }
-        while let Some(row) = self.settings.row_at_index(0) {
-            self.settings.remove(&row);
-        }
         let Some(vault) = &*self.vault.borrow() else { return };
         let row = |name: &str| gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
         for name in vault.documents() {
             self.list.append(&row(&name));
         }
-        let mut notes = vec!["Setup".to_string()];
-        notes.extend(vault.adjustments());
-        for note in &notes {
-            self.settings.append(&row(&view::setting(note).0));
-        }
-        self.notes.replace(notes);
+        self.notes.replace(vault.adjustments());
     }
 
     fn empty(&self) {
@@ -158,6 +155,7 @@ impl Ui {
         while let Some(child) = self.foot.first_child() {
             self.foot.remove(&child);
         }
+        self.foot.set_visible(false);
     }
 
     /// What the checks find in a block, less what the writer said to keep.
@@ -251,6 +249,7 @@ impl Ui {
     /// The line under the document: whose it is, how the checks stand, and the first thing
     /// found with what could stand there instead. One at a time.
     fn footer(self: &Rc<Self>, doc: &Spine, found: Vec<(BlockId, Found)>) {
+        self.foot.set_visible(true);
         let label = |text: &str, class: &str| {
             let label = label(text, class);
             label.set_wrap(false);
@@ -299,6 +298,7 @@ impl Ui {
     /// One suggestion of the editor's under the document: why, what could stand there, and
     /// "Keep mine". Nothing changes unless the writer picks.
     fn suggestion(self: &Rc<Self>, doc: &Spine, first: Suggestion) {
+        self.foot.set_visible(true);
         let Some(text) = doc.blocks().iter().find(|b| b.id == first.block).map(|b| b.text.clone()) else {
             // The part it was about has gone: on to the next.
             self.editing.borrow_mut().remove(0);
@@ -466,6 +466,7 @@ impl Ui {
 
         let how = label("Ctrl+Enter keeps it", "meta");
         how.set_wrap(false);
+        self.foot.set_visible(true);
         self.foot.append(&how);
         self.foot.append(&gtk::Box::builder().hexpand(true).build());
         let back = gtk::Button::builder().label("Put back").tooltip_text("As it was before it was last kept").build();
@@ -541,6 +542,9 @@ impl Ui {
         part("The service");
         let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop" }, "text");
         self.page.append(&state);
+        if self.stale.get() {
+            self.page.append(&label("It is still running with the settings from before. Restart it.", "meta"));
+        }
         if let Some(service) = service() {
             let state = state.clone();
             glib::spawn_future_local(async move {
@@ -607,7 +611,13 @@ impl Ui {
     /// Start the service again and show Setup while it comes up.
     fn restart(self: &Rc<Self>) {
         let done = std::process::Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
-        if done { self.setup_asking(10) } else { self.say("The service could not be restarted from here") }
+        self.stale.set(!done);
+        if done {
+            self.setup_asking(10);
+        } else {
+            self.say("The service could not be restarted from here");
+            self.setup();
+        }
     }
 
     /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
@@ -636,8 +646,8 @@ impl Ui {
                 self.new.set_text("");
                 self.list();
                 if naming == Naming::Kind {
-                    let at = self.notes.borrow().iter().position(|n| *n == format!("Templates/Writing/{name}"));
-                    self.settings.select_row(at.and_then(|at| self.settings.row_at_index(at as i32)).as_ref());
+                    self.list.unselect_all();
+                    self.note(&format!("Templates/Writing/{name}"));
                 } else {
                     let at = self.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d == name));
                     self.list.select_row(at.and_then(|at| self.list.row_at_index(at as i32)).as_ref());
@@ -700,8 +710,9 @@ impl Ui {
         self.so_far.borrow_mut().clear();
         let kept = config().join("erle").join("keys");
         let _ = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(kept, habit.name()));
-        let actions = keys::ACTIONS.iter().find(|a| a.act == Act::Actions).expect("it is an action");
-        self.bar.set_label(&format!("Actions    {}", actions.shown(habit)));
+        for (keys, act) in &self.shown_keys {
+            keys.set_label(&keys::ACTIONS.iter().find(|a| a.act == *act).expect("it is an action").shown(habit));
+        }
     }
 
     /// Do one thing, whether it was asked for by a key, in the actions bar or with a button.
@@ -762,6 +773,10 @@ impl Ui {
             }
             Act::NewDocument => self.name(Naming::Document),
             Act::NewKind => self.name(Naming::Kind),
+            Act::Setup => {
+                self.list.unselect_all();
+                self.setup();
+            }
             Act::Folder => self.choose(),
             Act::KeysVsCode => self.keys(Habit::VsCode),
             Act::KeysVim => self.keys(Habit::Vim),
@@ -785,6 +800,7 @@ impl Ui {
         let shown: Rc<RefCell<Vec<Pick>>> = Rc::default();
         let habit = self.habit.get();
         let kinds = self.vault.borrow().as_ref().map(Vault::templates).unwrap_or_default();
+        let notes = self.notes.borrow().clone();
         let fill = {
             let (found, shown) = (found.clone(), shown.clone());
             move |typed: &str| {
@@ -816,6 +832,9 @@ impl Ui {
                         add(&format!("New document: {kind}"), "", Pick::From(kind.clone()));
                     }
                 }
+                for note in notes.iter().filter(|n| keys::asks_for(typed, &format!("Erle: {}", view::setting(n).0))) {
+                    add(&format!("Erle: {}", view::setting(note).0), "", Pick::Note(note.clone()));
+                }
                 found.select_row(found.row_at_index(0).as_ref());
             }
         };
@@ -830,6 +849,10 @@ impl Ui {
                 match pick {
                     Some(Pick::Act(act)) => on.run(act),
                     Some(Pick::From(kind)) => on.name(Naming::From(kind)),
+                    Some(Pick::Note(note)) => {
+                        on.list.unselect_all();
+                        on.note(&note);
+                    }
                     None => {}
                 }
             }
@@ -955,10 +978,6 @@ fn build(app: &adw::Application) {
     lists.append(&list);
     lists.append(&over("In this document"));
     lists.append(&outline);
-    let settings = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
-    settings.add_css_class("settings");
-    lists.append(&over("How Erle behaves"));
-    lists.append(&settings);
     side.append(&gtk::ScrolledWindow::builder().child(&lists).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
     side.append(&new);
     let side_bar = adw::ToolbarView::new();
@@ -970,29 +989,46 @@ fn build(app: &adw::Application) {
     let column = adw::Clamp::builder().maximum_size(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).tightening_threshold(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).child(&page).build();
     let scroll = gtk::ScrolledWindow::builder().child(&column).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     scroll.add_css_class("sheet");
-    // The foot is set in the same column as the document, so they share one left edge.
+    // What Erle has to say about the document stands above the bar, as one quiet line.
     let foot = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
     foot.add_css_class("foot");
-    let foot_column = adw::Clamp::builder().maximum_size(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).tightening_threshold(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).child(&foot).build();
-    foot_column.add_css_class("footband");
-    let tools = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
+    foot.add_css_class("floatbar");
+    foot.set_halign(gtk::Align::Center);
+    foot.set_visible(false);
+    // The bar: the three steps and everything else, each with its keys. It floats over the page.
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
     tools.set_sensitive(false);
-    let tool = |name: &str, tip: &str| {
-        let button = gtk::Button::builder().label(name).tooltip_text(tip).build();
-        tools.append(&button);
+    let mut shown_keys = Vec::new();
+    let mut tool = |into: &gtk::Box, name: &str, act: Act| {
+        let inside = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
+        inside.append(&gtk::Label::new(Some(name)));
+        let keys = gtk::Label::new(None);
+        keys.add_css_class("keys");
+        inside.append(&keys);
+        let button = gtk::Button::builder().child(&inside).build();
+        into.append(&button);
+        shown_keys.push((keys, act));
         button
     };
-    let speak = tool("Speak", "Say something into this document. Press again to stop");
-    let order = tool("Order", "Each part on one line, to put them in order");
-    let editor = tool("Edit", "Have your copy editor read this document");
-    let bar = gtk::Button::builder().label("Actions").tooltip_text("Everything Erle can do, by name").build();
-    bar.add_css_class("bar");
-    let head = adw::HeaderBar::builder().title_widget(&bar).build();
-    head.pack_end(&tools);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let speak = tool(&tools, "Speak", Act::Speak);
+    let order = tool(&tools, "Order", Act::Order);
+    let editor = tool(&tools, "Edit", Act::Editor);
+    let float = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
+    float.add_css_class("floatbar");
+    float.set_halign(gtk::Align::Center);
+    float.append(&tools);
+    let bar = tool(&float, "Actions", Act::Actions);
+    let low = gtk::Box::new(gtk::Orientation::Vertical, system::CLOSE);
+    low.set_valign(gtk::Align::End);
+    low.set_halign(gtk::Align::Center);
+    low.set_margin_bottom(system::GROUP);
+    low.append(&foot);
+    low.append(&float);
+    let body = gtk::Overlay::new();
     body.add_css_class("sheet");
-    body.append(&scroll);
-    body.append(&foot_column);
+    body.set_child(Some(&scroll));
+    body.add_overlay(&low);
+    let head = adw::HeaderBar::builder().title_widget(&gtk::Label::new(None)).build();
     let main = adw::ToolbarView::new();
     main.add_top_bar(&head);
     main.set_content(Some(&body));
@@ -1006,29 +1042,16 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), settings, notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
         if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
             on.editing.borrow_mut().clear();
-            on.settings.unselect_all();
             on.show(&name, None);
         }
     });
-    let on = ui.clone();
-    ui.settings.connect_row_selected(move |_, row| {
-        let note = row.and_then(|r| usize::try_from(r.index()).ok()).and_then(|at| on.notes.borrow().get(at).cloned());
-        if let Some(note) = note {
-            on.list.unselect_all();
-            if note == "Setup" {
-                return on.setup();
-            }
-            on.note(&note);
-        }
-    });
-
     let on = ui.clone();
     new.connect_activate(move |entry| {
         let name = entry.text().trim().to_string();
