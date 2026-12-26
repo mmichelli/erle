@@ -126,6 +126,25 @@ fn mono() -> pango::FontDescription {
     font
 }
 
+/// How far up from the foot of its line a word's mark is drawn, as a part of the line's height.
+const LOW: f32 = 0.04;
+
+/// A thin wave from `from` to `to`, about the height `y`.
+fn wave(snapshot: &gtk::Snapshot, from: f32, to: f32, y: f32, colour: &gdk::RGBA, thick: f32) {
+    let (half, rise) = (3.0_f32, 2.5_f32);
+    let path = gtk::gsk::PathBuilder::new();
+    path.move_to(from, y);
+    let (mut x, mut up) = (from, true);
+    while x < to {
+        path.quad_to(x + half / 2.0, if up { y - rise } else { y + rise }, x + half, y);
+        x += half;
+        up = !up;
+    }
+    snapshot.push_clip(&graphene::Rect::new(from, y - rise, to - from, 2.0 * rise));
+    snapshot.append_stroke(&path.to_path(), &gtk::gsk::Stroke::new(thick), colour);
+    snapshot.pop();
+}
+
 fn rgba(colour: &str) -> gdk::RGBA {
     gdk::RGBA::parse(colour).expect("a colour of the system's")
 }
@@ -160,7 +179,6 @@ impl Page {
         // All but clear: wholly clear is taken as no colour at all, and the sign shows.
         tags.bullet.set_foreground_rgba(Some(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.004)));
         tags.link.set_underline(pango::Underline::Single);
-        tags.found.set_underline(pango::Underline::Error);
 
         // As wide as the column and its margins, in the middle.
         let clamp = adw::ClampScrollable::builder().maximum_size(system::COLUMN + 2 * EDGE).tightening_threshold(system::COLUMN + 2 * EDGE).child(&view).build();
@@ -231,7 +249,6 @@ impl Page {
         self.colours.set(c);
         self.tags.link.set_underline_rgba(Some(&rgba(c.soft)));
         self.tags.sign.set_foreground_rgba(Some(&rgba(c.soft)));
-        self.tags.offered.set_background_rgba(Some(&rgba(c.mark)));
         self.view.queue_draw();
     }
 
@@ -630,6 +647,40 @@ impl Page {
                 _ => {}
             }
         }
+        self.waves(snapshot, seen);
+    }
+
+    /// One mark under a word that was found: a thin wave in soft ink. In full ink under the
+    /// one that is on offer. No fill, and no colour of its own.
+    fn waves(&self, snapshot: &gtk::Snapshot, seen: gdk::Rectangle) {
+        let c = self.colours.get();
+        let (found, offered) = (&self.tags.found, &self.tags.offered);
+        let mut at = self.view.line_at_y(seen.y()).0;
+        let mut last = self.view.line_at_y(seen.y() + seen.height()).0;
+        last.forward_to_line_end();
+        while at <= last {
+            if !at.has_tag(found) && !at.forward_to_tag_toggle(Some(found)) {
+                break;
+            }
+            let mut end = at;
+            end.forward_to_tag_toggle(Some(found));
+            let (colour, thick) = if at.has_tag(offered) { (c.ink, 1.25) } else { (c.soft, 1.0) };
+            // A word broken over two lines has its mark on both.
+            let mut from = at;
+            while from < end {
+                let mut to = from;
+                if !self.view.forward_display_line_end(&mut to) || to > end || to <= from {
+                    to = end;
+                }
+                let (a, b) = (self.view.iter_location(&from), self.view.iter_location(&to));
+                wave(snapshot, a.x() as f32, b.x() as f32, (a.y() + a.height()) as f32 - a.height() as f32 * LOW, &rgba(colour), thick);
+                from = to;
+                if from < end {
+                    from.forward_char();
+                }
+            }
+            at = end;
+        }
     }
 
     /// The cursor came to rest in the space between two paragraphs: on, the way it was going.
@@ -758,5 +809,7 @@ impl Page {
         for (from, to) in all {
             self.buffer.apply_tag(tag, &self.iter(*from), &self.iter(*to));
         }
+        // A tag that changes no letter asks for nothing to be drawn again. The marks are ours.
+        self.view.queue_draw();
     }
 }

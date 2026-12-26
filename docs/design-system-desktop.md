@@ -129,3 +129,14 @@ to reading; it has the keys below and not the rest of Vim's.
 In a field that is not the document only a few keys run: speak, order, the editor and all
 actions. Ctrl+Shift+P opens the bar in every habit, so nobody is locked out. Tests hold that no
 two actions share keys in a habit and none hides behind the start of another.
+
+## Marks on a word
+
+One mark, and it is not a colour of its own. A word with a problem has a thin wave under it in
+soft ink, set a little below the baseline. The one the bar is offering fixes for has the same
+wave in full ink. No fill behind the word, no red, no bar beside the paragraph.
+
+## Order
+
+Order is the same page with every line cut where the column ends. The caret is where it was,
+and you type there. No row is selected and nothing is filled.

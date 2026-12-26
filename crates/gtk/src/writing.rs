@@ -116,9 +116,6 @@ impl Ui {
         if self.open.borrow().as_deref() != Some(name) && !self.leave() {
             return;
         }
-        if self.ordering.get() {
-            return self.show_order(name, select);
-        }
         let opened = self.vault.borrow().as_ref().map(|v| v.open(name));
         self.clear();
         self.empty();
@@ -307,9 +304,6 @@ impl Ui {
         self.save();
         self.edited();
         self.soon();
-        if self.ordering.get() {
-            self.show_order(&name, self.selected());
-        }
         ends
     }
 
@@ -366,9 +360,9 @@ impl Ui {
         places(&open.doc).into_iter().take_while(|(at, _)| *at <= cursor).last().map(|(_, b)| b.id)
     }
 
-    /// The part a key is about: the one selected while ordering, or the one the cursor is in.
+    /// The part a key is about: the one the cursor is in.
     pub fn part(self: &Rc<Self>) -> Option<(BlockId, usize)> {
-        if self.ordering.get() { self.selected().map(|id| (id, 0)) } else { self.here() }
+        self.here()
     }
 
     /// A change to the part a key is about, and the cursor where it was in it.
@@ -379,10 +373,7 @@ impl Ui {
         if !self.change(&asked) {
             return;
         }
-        if self.ordering.get() {
-            let name = self.open.borrow().clone();
-            self.show_order(&name.unwrap_or_default(), Some(id));
-        } else if let Some(at) = self.place(id) {
+        if let Some(at) = self.place(id) {
             self.sheet.go(at + into);
         }
     }

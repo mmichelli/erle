@@ -1,20 +1,8 @@
 //! What the window says, worked out apart from the window so it can be tested.
 use erle_core::check::Found;
-use erle_core::spine::{Block, BlockId, Kind, Op, Spine};
+use erle_core::spine::{BlockId, Op, Spine};
 use std::path::{Path, PathBuf};
 
-
-/// How a block is shown: the style it takes.
-pub fn style(block: &Block) -> &'static str {
-    match block.level {
-        1 => "h1",
-        2 => "h2",
-        3 => "h3",
-        _ if !block.prose() => "plain",
-        _ if block.kind == Kind::Edited => "edited",
-        _ => "text",
-    }
-}
 
 /// The characters from `start` to `end`.
 pub fn cut(text: &str, start: usize, end: usize) -> String {
@@ -77,7 +65,7 @@ mod tests {
     use super::*;
     use erle_core::spine::apply;
 
-    fn doc(blocks: &[(u8, &str, Kind)]) -> Spine {
+    fn doc(blocks: &[(u8, &str, erle_core::spine::Kind)]) -> Spine {
         blocks.iter().fold(Spine::default(), |s, (level, text, kind)| {
             let after = s.blocks().last().map(|b| b.id);
             apply(&s, &Op::Add { after, level: *level, text: (*text).into(), kind: *kind }).unwrap()
@@ -85,16 +73,9 @@ mod tests {
     }
 
     #[test]
-    fn a_block_is_shown_as_what_it_is() {
-        let d = doc(&[(1, "Ask", Kind::Hand), (2, "Why", Kind::Hand), (0, "said", Kind::Said), (0, "| a | b |", Kind::Hand), (0, "```\ncode\n```", Kind::Hand)]);
-        let d = apply(&d, &Op::Rework { id: 2, text: "edited".into(), kind: Kind::Edited }).unwrap();
-        assert_eq!(d.blocks().iter().map(style).collect::<Vec<_>>(), ["h1", "h2", "edited", "plain", "plain"]);
-    }
-
-    #[test]
     fn a_block_moves_one_place_and_never_above_the_properties() {
         let texts = |d: &Spine| d.blocks().iter().map(|b| b.text.clone()).collect::<Vec<_>>();
-        let d = doc(&[(0, "a", Kind::Said), (0, "b", Kind::Said), (0, "c", Kind::Said)]);
+        let d = doc(&[(0, "a", erle_core::spine::Kind::Said), (0, "b", erle_core::spine::Kind::Said), (0, "c", erle_core::spine::Kind::Said)]);
         assert_eq!(step(&d, 0, true), None);
         assert_eq!(step(&d, 2, false), None);
         assert_eq!(step(&d, 9, true), None);

@@ -238,14 +238,9 @@ impl Ui {
             Some(Item::Folder(folder, _)) => self.fold(&folder, at),
             // A click on a document is a wish to write in it. Walking the list with the arrows is not.
             Some(Item::Document(_)) => {
-                if !self.ordering.get() {
-                    self.sheet.view.grab_focus();
-                }
+                self.sheet.view.grab_focus();
             }
             Some(Item::Heading(n)) => {
-                if self.ordering.get() {
-                    self.run(crate::Act::Order);
-                }
                 let place = self.outlined.borrow().get(n).map(|h| h.0);
                 if let Some(place) = place {
                     self.sheet.go(place);

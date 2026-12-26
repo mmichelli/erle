@@ -107,7 +107,7 @@ h2 { font: var(--heads) 1.75rem/1.15 var(--display); letter-spacing: var(--tight
 .day figcaption b { display: block; font: var(--heading); } .day figcaption span { font: var(--meta); color: var(--soft); }
 .day figcaption i { font: var(--heads) .8125rem/1 var(--display); color: var(--soft); font-style: normal; margin-right: var(--close); }
 .wait { color: var(--soft); }
-.found { text-decoration: underline dotted var(--ink) 2px; text-underline-offset: .25em; }
+.found { text-decoration: underline wavy var(--soft); text-decoration-thickness: .05em; text-underline-offset: .24em; }
 .offers { display: flex; gap: var(--close); justify-content: center; margin-bottom: var(--apart); }
 .offers .button { height: 2.25rem; padding: 0 var(--apart); }
 .field { box-shadow: 0 0 0 2px var(--live); border-radius: var(--round); padding: var(--close); margin-inline: calc(-1 * var(--close)); }

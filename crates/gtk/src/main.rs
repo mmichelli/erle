@@ -39,10 +39,6 @@ struct Ui {
     page: gtk::Box,
     /// The name of what is shown, in the title bar.
     head: gtk::Label,
-    /// While the document is ordered: its blocks, one row each.
-    blocks: RefCell<Option<gtk::ListBox>>,
-    /// The block each row shows, in order.
-    ids: RefCell<Vec<BlockId>>,
     foot: gtk::Box,
     tools: gtk::Box,
     vault: RefCell<Option<Vault>>,
@@ -100,8 +96,6 @@ struct Ui {
     notes: RefCell<Vec<String>>,
     /// What the name being typed on the left is for.
     naming: RefCell<Naming>,
-    /// Whether the document is shown for ordering: each part on one line.
-    ordering: Cell<bool>,
     order: gtk::Button,
     editor: gtk::Button,
     /// When the open note was last changed on disk, as last shown.
@@ -187,8 +181,6 @@ impl Ui {
         self.findings.borrow_mut().clear();
         self.offered.replace(None);
         self.head.set_label("");
-        self.blocks.replace(None);
-        self.ids.borrow_mut().clear();
         self.tools.set_sensitive(false);
         self.outlined.borrow_mut().clear();
         self.head_rows();
@@ -204,12 +196,6 @@ impl Ui {
         self.foot.set_visible(false);
     }
 
-    /// The block that is selected, if one is.
-    fn selected(&self) -> Option<BlockId> {
-        let row = self.blocks.borrow().as_ref()?.selected_row()?;
-        self.ids.borrow().get(usize::try_from(row.index()).ok()?).copied()
-    }
-
     /// The service, if it keeps the same folder as this window and is running. Then it is the
     /// one that writes.
     fn server(&self) -> Option<Service> {
@@ -220,50 +206,6 @@ impl Ui {
         // If it is not answering, work goes on in the folder, and it finds the changes there
         // when it is back.
         service.up().then_some(service)
-    }
-
-    /// The document for ordering: each part on one line, the one `select` names selected.
-    fn show_order(self: &Rc<Self>, name: &str, select: Option<BlockId>) {
-        if self.open.borrow().as_deref() != Some(name) {
-            // Opened as it is written first: its parts are read from there.
-            self.ordering.set(false);
-            self.show(name, None);
-            self.ordering.set(true);
-            if self.open.borrow().is_none() {
-                return;
-            }
-        }
-        self.save();
-        self.clear();
-        self.ids.borrow_mut().clear();
-        self.bare();
-        self.offered.replace(None);
-        self.sheet.offered(None);
-        self.stack.set_visible_child_name("page");
-        let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).activate_on_single_click(false).build();
-        rows.add_css_class("blocks");
-        {
-            let open = self.note.borrow();
-            for block in open.doc.blocks().iter().filter(|b| open.doc.properties() != Some(b.id)) {
-                let text = gtk::Label::builder().label(block.text.lines().next().unwrap_or("")).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-                text.add_css_class(view::style(block));
-                text.add_css_class("ordered");
-                rows.append(&text);
-                self.ids.borrow_mut().push(block.id);
-            }
-        }
-        self.page.append(&rows);
-        // Enter or a double click on a part: write in it.
-        let on = self.clone();
-        rows.connect_row_activated(move |_, _| on.run(Act::Order));
-        self.blocks.replace(Some(rows.clone()));
-        if let Some(at) = select.and_then(|id| self.ids.borrow().iter().position(|b| *b == id)) {
-            let row = rows.row_at_index(at as i32);
-            rows.select_row(row.as_ref());
-            if let Some(row) = row {
-                row.grab_focus();
-            }
-        }
     }
 
     /// Open the microphone, or close it and have what was said added to the document.
@@ -294,7 +236,7 @@ impl Ui {
             let _ = child.kill();
         }
         let Some(service) = service() else { return };
-        let after = if self.ordering.get() { self.selected() } else { self.before() };
+        let after = self.before();
         let on = self.clone();
         glib::spawn_future_local(async move {
             let said = name.clone();
@@ -592,16 +534,6 @@ impl Ui {
         std::fs::metadata(root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()
     }
 
-    /// Select the part `by` places on from the one selected, and bring it into view.
-    fn go(&self, by: i32) {
-        let Some(rows) = self.blocks.borrow().clone() else { return };
-        let at = rows.selected_row().map_or(if by > 0 { 0 } else { self.ids.borrow().len() as i32 - 1 }, |r| r.index() + by);
-        if let Some(row) = rows.row_at_index(at) {
-            rows.select_row(Some(&row));
-            row.grab_focus();
-        }
-    }
-
     fn keys(&self, habit: Habit) {
         self.habit.set(habit);
         self.sheet.view.set_editable(habit != Habit::Vim);
@@ -620,19 +552,17 @@ impl Ui {
             Act::Speak => self.speak(),
             Act::Editor => self.read(),
             Act::Order => {
-                let Some(name) = self.open.borrow().clone() else { return };
-                let ordering = !self.ordering.get();
-                let at = self.part().map(|(id, _)| id);
-                self.ordering.set(ordering);
-                if ordering { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
-                self.show(&name, at);
-                if !ordering {
-                    self.sheet.view.grab_focus();
-                }
+                // The same page, each line cut where the column ends. The caret stays where it
+                // was, and everything that can be typed or done on the page can be done here.
+                let lines = !self.order.has_css_class("on");
+                if lines { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
+                self.sheet.view.set_wrap_mode(if lines { gtk::WrapMode::None } else { gtk::WrapMode::WordChar });
+                if lines { self.sheet.view.add_css_class("lines") } else { self.sheet.view.remove_css_class("lines") }
+                self.sheet.view.grab_focus();
             }
             Act::Next | Act::Previous => {
                 let by = if act == Act::Next { 1 } else { -1 };
-                if self.ordering.get() { self.go(by) } else { self.sheet.line(by) }
+                self.sheet.line(by);
             }
             Act::NextDocument => self.document(1),
             Act::PreviousDocument => self.document(-1),
@@ -645,9 +575,6 @@ impl Ui {
                 if self.open.borrow().is_none() {
                     return;
                 }
-                if self.ordering.get() {
-                    self.run(Act::Order);
-                }
                 self.sheet.view.set_editable(true);
                 self.sheet.view.grab_focus();
                 if act == Act::Write {
@@ -657,10 +584,6 @@ impl Ui {
             Act::Cut => self.alter(|_, id| Some(Op::Cut { id })),
             Act::Undo | Act::Redo => {
                 if act == Act::Undo { self.sheet.undo() } else { self.sheet.redo() }
-                let name = self.open.borrow().clone();
-                if let Some(name) = name.filter(|_| self.ordering.get()) {
-                    self.show_order(&name, self.selected());
-                }
             }
             Act::Accept | Act::KeepMine => {
                 let offers = self.offers.borrow().clone();
@@ -909,7 +832,7 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), items: RefCell::default(), documents: RefCell::default(), unfolded: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), items: RefCell::default(), documents: RefCell::default(), unfolded: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();

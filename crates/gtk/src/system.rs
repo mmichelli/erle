@@ -82,13 +82,12 @@ pub struct Colours {
     pub ink: &'static str,
     pub soft: &'static str,
     pub line: &'static str,
-    pub mark: &'static str,
     pub good: &'static str,
     pub live: &'static str,
 }
 
-const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", mark: "#EEDDC0", good: "#1E7A4C", live: "#2F63B0" };
-const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", mark: "#4A3F2A", good: "#6FD0A0", live: "#7AA7E8" };
+const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", good: "#1E7A4C", live: "#2F63B0" };
+const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", good: "#6FD0A0", live: "#7AA7E8" };
 
 pub fn colours(dark: bool) -> &'static Colours {
     if dark { &DARK } else { &LIGHT }
@@ -101,8 +100,8 @@ fn face(t: &Type) -> String {
 /// The window's style sheet. GTK cannot ask for dark inside a style sheet, so the colours are
 /// put in here.
 pub fn css(dark: bool) -> String {
-    let Colours { ground, sheet, ink, soft, line, mark: _, good, live } = colours(dark);
-    let (aside, press, text, h3, h2, h1, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&THIRD), face(&SECOND), face(&FIRST), face(&TITLE));
+    let Colours { ground, sheet, ink, soft, line, good, live } = colours(dark);
+    let (aside, press, text, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&TITLE));
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
     let (row, button) = (pad(ROW, &PRESS), pad(BUTTON, &PRESS));
@@ -125,11 +124,6 @@ textview.note {{ padding: {INSIDE}px; border-radius: {ROUND}px; min-height: 280p
 entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: {ROUND}px; }}
 .page {{ padding: {PART}px {edge}px {SIDE}px {edge}px; }}
 .title {{ {title} margin-bottom: {GROUP}px; }}
-.h1 {{ {h1} margin-top: {PART}px; margin-bottom: {JOINED}px; }}
-.h2 {{ {h2} margin-top: {GROUP}px; margin-bottom: {JOINED}px; }}
-.h3 {{ {h3} margin-top: {APART}px; margin-bottom: {JOINED}px; }}
-.text, .edited {{ {text} margin-bottom: {INSIDE}px; }}
-.plain {{ font-family: monospace; font-size: {small}px; line-height: {line20}px; color: {soft}; margin-bottom: {INSIDE}px; }}
 .meta {{ {aside} color: {soft}; }}
 .good {{ color: {good}; }}
 .foot {{ min-height: {BUTTON}px; }}
@@ -145,19 +139,9 @@ toast {{ margin-bottom: {COVERED}px; }}
 .floatbar button.on .keys {{ color: {sheet}; }}
 .page {{ padding-bottom: {COVERED}px; }}
 .blocks, .blocks row {{ background: transparent; }}
-.blocks {{ margin-left: -{INSIDE}px; margin-right: -{INSIDE}px; }}
-.blocks row {{ padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
-.blocks row:focus, .blocks row:focus-visible {{ outline: none; }}
-.blocks row:selected {{ background: transparent; color: {ink}; }}
-.blocks row:selected > label {{ background: {ground}; box-shadow: 0 0 0 {CLOSE}px {ground}; border-radius: {JOINED}px; }}
 textview.writing, textview.writing text {{ {text} line-height: normal; background: {sheet}; color: {ink}; caret-color: {ink}; }}
 .offer {{ {press} min-height: {line20}px; padding: {button}px {APART}px; border-radius: {PILL}px; }}
 .welcome {{ {title} margin-top: {PART}px; }}
-.ordered {{ margin-top: 0; margin-bottom: 0; }}
-.ordered.text, .ordered.plain, .ordered.edited {{ {aside} color: {soft}; min-height: {BUTTON}px; }}
-.ordered.h1, .ordered.h2, .ordered.h3 {{ {press} min-height: {ROW}px; }}
-.ordered.h2 {{ margin-left: {INSIDE}px; }}
-.ordered.h3 {{ margin-left: {GROUP}px; }}
 headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .bar {{ {aside} color: {soft}; background: {sheet}; border: 1px solid {line}; min-height: {BUTTON}px; min-width: {LIST}px; padding: 0 {APART}px; border-radius: {ROUND}px; }}
 .footband {{ border-top: 1px solid {line}; }}
@@ -169,7 +153,6 @@ headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .fill {{ {press} background: {ink}; color: {sheet}; min-height: {line20}px; padding: {row}px {GROUP}px; border-radius: {ROUND}px; }}
 "#,
         line20 = PRESS.line,
-        small = ASIDE.size,
     )
 }
 
@@ -219,7 +202,7 @@ mod tests {
     fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
         for dark in [false, true] {
             let css = css(dark);
-            for class in ["h1", "h2", "h3", "text", "edited", "plain", "title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "blocks", "good", "live", "folder", "heading", "bar", "footband", "palette", "actions", "keys"] {
+            for class in ["title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "folder", "heading", "bar", "footband", "palette", "actions", "keys"] {
                 assert!(css.contains(&format!(".{class}")), "{class}");
             }
             let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();
