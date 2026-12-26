@@ -1,0 +1,44 @@
+name: Windows
+# Erle on Windows: the service, and the laptop app built with the Windows parts of GTK.
+on: [push]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p erle-core -p erle-vault -p erle-mcp
+      - run: cargo build -p erle-service
+  # The laptop app on Windows: the same program as on Linux, built with the Windows parts of GTK.
+  windows-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+      - run: cargo build --release -p erle-app
+      - name: Open it on a folder and take a picture
+        run: |
+          mkdir -p /tmp/vault
+          printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board has recieved it yet.\n' > "/tmp/vault/Board paper.md"
+          ./target/release/erle-app.exe --folder "$(cygpath -m /tmp/vault)" > /tmp/app.log 2>&1 &
+          sleep 25
+          powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$bmp=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; \$g=[System.Drawing.Graphics]::FromImage(\$bmp); \$g.CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$bmp.Save('shot.jpg',[System.Drawing.Imaging.ImageFormat]::Jpeg)"
+          echo "SHOT-BEGIN win-document"; base64 -w 76 shot.jpg; echo "SHOT-END win-document"
+          cat /tmp/app.log | tail -20
+          tasklist | grep -i erle-app
+permissions:
+  contents: read
