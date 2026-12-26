@@ -1,0 +1,89 @@
+# The design system, on Android
+
+The values are in `design/tokens.css`. 1rem there is 16 dp here; type is in sp. The screens are
+`design/android.html` (the app) and `design/widget.html` (the control over other apps).
+
+## Rules
+
+- Structure and type carry it. No colour bars, dots, chips, badges, tinted cards or pager dots.
+- Behaviour over text. A label is a word or two. No hints, no explanations, no settings screen.
+- The page is the field: tap, type. Nothing to confirm.
+- One mark on a word: a thin wave in soft ink, 1 dp, about 4 dp under the baseline. Full ink on
+  the one being offered. No fill, no red.
+- Blue means the microphone is open, and nothing else.
+- Waiting to be sent is lighter ink. Out of reach is not a mode.
+
+## Type
+
+Space Grotesk for display (500, 700), Inter for the rest (400, 600). Both are in `design/fonts`.
+
+| Name | Face | Weight | Size / line (sp) | For |
+|---|---|---|---|---|
+| glance | Space Grotesk | 700 | 40 / 44 | one word, at arm's length |
+| said | Inter | 400 | 21 / 32 | what was just said |
+| title | Space Grotesk | 700 | 28 / 32 | the document's name |
+| heading | Space Grotesk | 700 | 21 / 28 | a section |
+| text | Inter | 400 | 17 / 28 | the document |
+| name | Inter | 600 | 17 / 24 | a row, a button |
+| label | Inter | 600 | 15 / 20 | a tab, a field's name |
+| meta | Inter | 400 | 15 / 20 | a line of help |
+| small | Inter | 400 | 13 / 16 | a time, a count; tabular figures |
+
+Letter spacing: glance −0.035 em, title −0.025 em, heading −0.01 em.
+
+## Grid and space
+
+Base 4 dp. Four columns, 24 dp at each side, 16 dp gutters. The first column is the margin of a
+list (a time); the other three are what it is about.
+
+| Name | dp | Between |
+|---|---|---|
+| joined | 4 | a name and its line |
+| close | 8 | a label and its field, two buttons |
+| inside | 12 | an edge and what is in it |
+| apart | 16 | one of a kind and the next |
+| group | 24 | rows; the side of the screen |
+| part | 32 | parts of a screen |
+| section | 48 | before a heading |
+
+Top band 56 dp. Bottom band 168 dp: everything pressed on a walk is there.
+
+## Shape
+
+| Thing | dp |
+|---|---|
+| least touch target | 48 |
+| the one control in the app | 72, ring 3 |
+| the control over other apps | 48, ring 2 |
+| a field, a row | corner 8 |
+| a sheet, a dock | corner 12 |
+| a button | fully round |
+| a hairline | 1 |
+
+## Colour
+
+| Name | Light | Dark | For |
+|---|---|---|---|
+| ground | `#F5F6F3` | `#12161E` | the screen |
+| sheet | `#FFFFFF` | `#1A2030` | what is written in |
+| float | `#FFFFFF` | `#232B3D` | what lies over another app |
+| ink | `#18233A` | `#EEF1F6` | what is read; the one filled button |
+| soft | `#5A6577` | `#A3ADBE` | what goes with it; waiting; the wave |
+| edge | `#858D9B` | `#6B7382` | the edge of a field |
+| line | `#DCE1E6` | `#2B3446` | a hairline |
+| live | `#2F63B0` | `#8FB1EA` | the microphone is open |
+| on live | `#FFFFFF` | `#12161E` | the stop square |
+| good | `#1E7A4C` | `#6FD0A0` | the ring, when the field is clean |
+
+Shadow under what floats: 0 6 24 at 16 % of ink, and a 1 dp edge at 12 % (dark: black at 50 %,
+edge white at 14 %). `mark` in the tokens is no longer used.
+
+## Parts
+
+- **Top band:** the documents sign at the left; Speak, Order, Edit as words, the one you are in
+  underlined 3 dp in ink. Nothing at the right.
+- **The control:** a ring with a microphone; filled blue with a square while listening. Undo at
+  its left, keyboard at its right, both 48 dp signs without a ring.
+- **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
+- **A row in Order:** the time in `small` in the first column, the line in `text`.
+- **Offers:** above the control, plain words: the fixes, then "Keep mine".
