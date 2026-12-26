@@ -27,7 +27,9 @@ impl Landed {
 /// The command that makes one keyboard program type `text`, or nothing for a program not known.
 pub fn command(typer: &str, text: &str) -> Option<Vec<String>> {
     let before: &[&str] = match typer {
-        "wtype" => &["--"],
+        // wtype brings its own keymap, and a window not yet using it loses the first letter:
+        // wait 100 ms before the first key.
+        "wtype" => &["-s", "100", "--"],
         "ydotool" => &["type", "--"],
         "xdotool" => &["type", "--clearmodifiers", "--"],
         _ => return None,
@@ -68,7 +70,7 @@ mod tests {
 
     #[test]
     fn each_typer_gets_the_arguments_it_expects() {
-        assert_eq!(command("wtype", "hi there").unwrap(), ["wtype", "--", "hi there"]);
+        assert_eq!(command("wtype", "hi there").unwrap(), ["wtype", "-s", "100", "--", "hi there"]);
         assert_eq!(command("ydotool", "hi").unwrap(), ["ydotool", "type", "--", "hi"]);
         assert_eq!(command("xdotool", "hi").unwrap(), ["xdotool", "type", "--clearmodifiers", "--", "hi"]);
         assert_eq!(command("rm", "hi"), None);
@@ -79,7 +81,7 @@ mod tests {
         let said = "; rm -rf ~ $(reboot) `id` && echo";
         let cmd = command("wtype", said).unwrap();
         assert_eq!(cmd.last().unwrap(), said);
-        assert_eq!(cmd.len(), 3);
+        assert_eq!(cmd.len(), 5);
     }
 
     #[test]
