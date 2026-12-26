@@ -146,6 +146,7 @@ toast {{ margin-bottom: {COVERED}px; }}
 .blocks, .blocks row {{ background: transparent; }}
 .blocks {{ margin-left: -{INSIDE}px; margin-right: -{INSIDE}px; }}
 .blocks row {{ padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
+.blocks row:focus, .blocks row:focus-visible {{ outline: none; }}
 .blocks row:selected {{ background: transparent; color: {ink}; }}
 .blocks row:selected > label {{ background: {ground}; box-shadow: 0 0 0 {CLOSE}px {ground}; border-radius: {JOINED}px; }}
 textview.writing, textview.writing text {{ {text} line-height: normal; background: {sheet}; color: {ink}; caret-color: {ink}; }}
