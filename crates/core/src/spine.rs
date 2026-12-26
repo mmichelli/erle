@@ -58,7 +58,21 @@ pub struct Block {
     pub kind: Kind,
     /// 0 is a paragraph; 1 to 3 are headings.
     pub level: u8,
+    /// A heading's title, or everything else exactly as it stands in the note, line breaks and
+    /// all: a paragraph, a list, a table, a block of code, the note's properties.
     pub text: String,
+    /// What follows it in the note before the next block: the end of its last line and any
+    /// blank lines. Kept so that what is not touched is written back byte for byte.
+    pub gap: String,
+}
+
+impl Block {
+    /// Whether this is running text, which an editor may read: not a heading, the note's
+    /// properties, code, a table or a quote.
+    pub fn prose(&self) -> bool {
+        let t = self.text.trim_start();
+        self.level == 0 && !["---", "```", "~~~", "|", ">", "<"].iter().any(|mark| t.starts_with(mark))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +115,8 @@ struct Entry {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spine {
+    /// Blank lines before the first block.
+    lead: String,
     blocks: Vec<Block>,
     next: BlockId,
     journal: Vec<Entry>,
@@ -129,21 +145,50 @@ impl Spine {
         after.map_or(Ok(0), |id| self.at(id).map(|at| at + 1))
     }
 
-    /// The note: headings and paragraphs, a blank line between, nothing else.
+    /// The note. Every block as it stands, with what stood between them.
     pub fn markdown(&self) -> String {
-        let mut out = String::new();
+        let mut out = self.lead.clone();
         for block in &self.blocks {
-            if !out.is_empty() {
-                out.push('\n');
-            }
-            out.push_str(&"#".repeat(block.level as usize));
             if block.level > 0 {
+                out.push_str(&"#".repeat(block.level as usize));
                 out.push(' ');
             }
             out.push_str(&block.text);
-            out.push('\n');
+            out.push_str(&block.gap);
         }
         out
+    }
+
+    /// Take the block at `at` out. What followed the last block still follows the last block.
+    fn lift(&mut self, at: usize) -> Block {
+        let block = self.blocks.remove(at);
+        if at == self.blocks.len() {
+            if let Some(last) = self.blocks.last_mut() {
+                last.gap = block.gap.clone();
+            }
+        } else if at > 0 {
+            // The two that are now neighbours must not run together into one.
+            let before = &mut self.blocks[at - 1];
+            if before.level == 0 && before.gap.matches('\n').count() < 2 {
+                before.gap = "\n\n".into();
+            }
+        }
+        block
+    }
+
+    /// Put a block in at `slot`, with a blank line on each side where one is needed to keep it
+    /// a block of its own. Nothing further away is touched.
+    fn set(&mut self, slot: usize, mut block: Block) {
+        let blank = |gap: &str| gap.matches('\n').count() >= 2;
+        if slot > 0 {
+            let before = &mut self.blocks[slot - 1];
+            // A heading may sit right on top of what it heads. Anything else needs the blank line.
+            if !blank(&before.gap) && !(before.level > 0 && before.gap.contains('\n') && block.level == 0) {
+                before.gap = "\n\n".into();
+            }
+        }
+        block.gap = if slot < self.blocks.len() { "\n\n".into() } else { "\n".into() };
+        self.blocks.insert(slot, block);
     }
 
     /// How many words stand in the document for each kind: whose words it is.
@@ -153,7 +198,7 @@ impl Spine {
 }
 
 fn block_out(b: &Block) -> serde_json::Value {
-    serde_json::json!({"id": b.id, "kind": b.kind.name(), "level": b.level, "text": b.text})
+    serde_json::json!({"id": b.id, "kind": b.kind.name(), "level": b.level, "text": b.text, "gap": b.gap})
 }
 
 fn block_in(v: &serde_json::Value) -> Option<Block> {
@@ -162,6 +207,7 @@ fn block_in(v: &serde_json::Value) -> Option<Block> {
         kind: Kind::named(v.get("kind")?.as_str()?)?,
         level: u8::try_from(v.get("level")?.as_u64()?).ok().filter(|l| *l <= 3)?,
         text: v.get("text")?.as_str()?.to_string(),
+        gap: v.get("gap")?.as_str()?.to_string(),
     })
 }
 
@@ -177,7 +223,7 @@ impl Spine {
             "line": e.line,
             "before": e.before.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
         })).collect();
-        serde_json::json!({"blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
+        serde_json::json!({"lead": self.lead, "blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
     }
 
     /// What `keep` wrote. Anything that does not read whole is not read at all.
@@ -195,33 +241,69 @@ impl Spine {
             };
             Some(Entry { line: e.get("line")?.as_str()?.to_string(), before })
         }).collect::<Option<Vec<_>>>()?;
-        Some(Spine { blocks, next, journal })
+        Some(Spine { lead: v.get("lead")?.as_str()?.to_string(), blocks, next, journal })
     }
 }
 
-/// A note read as blocks: `#` to `###` are headings, and lines with no blank line between them
-/// are one paragraph.
-fn read(markdown: &str) -> Vec<(u8, String)> {
-    let mut blocks: Vec<(u8, String)> = Vec::new();
+/// A note read as blocks, losing nothing: every byte of it is in the lead, a block or a gap.
+///
+/// Blank lines part blocks. A line of `#` to `###`, a space and a title is a heading. The note's
+/// properties (between `---` lines at the top) and a block of code (between ``` or ~~~ lines)
+/// are each one block, blank lines inside included. Everything else is kept as it is written.
+fn read(markdown: &str) -> (String, Vec<(u8, String, String)>) {
+    let mut lead = String::new();
+    let mut blocks: Vec<(u8, String, String)> = Vec::new();
+    // Inside the properties or a block of code: the line that ends it.
+    let mut until: Option<String> = None;
+    // Whether the last block is still open for more lines.
     let mut open = false;
-    for line in markdown.lines() {
-        let line = line.trim();
-        let hashes = line.chars().take_while(|c| *c == '#').count();
-        if line.is_empty() {
+    for (n, whole) in markdown.split_inclusive('\n').enumerate() {
+        let line = whole.trim_end_matches(['\n', '\r']);
+        let end = &whole[line.len()..];
+        let fence = ["```", "~~~"].into_iter().find(|f| line.trim_start().starts_with(f));
+        if let Some(closing) = &until {
+            let last = blocks.last_mut().expect("inside one");
+            last.1.push_str(&std::mem::take(&mut last.2));
+            last.1.push_str(line);
+            last.2 = end.to_string();
+            if line.trim() == closing || (closing != "---" && line.trim_start().starts_with(closing.as_str())) {
+                until = None;
+            }
+            continue;
+        }
+        if line.trim().is_empty() {
+            match blocks.last_mut() {
+                Some(last) => last.2.push_str(whole),
+                None => lead.push_str(whole),
+            }
             open = false;
-        } else if (1..=3).contains(&hashes) && line[hashes..].starts_with(' ') {
-            blocks.push((hashes as u8, line[hashes..].trim().to_string()));
+            continue;
+        }
+        let hashes = line.chars().take_while(|c| *c == '#').count();
+        let title = line.get(hashes..).and_then(|rest| rest.strip_prefix(' '));
+        // Only a heading that is written back exactly as it stands is taken as one.
+        let heading = title.filter(|t| (1..=3).contains(&hashes) && !t.is_empty() && t.trim() == *t);
+        if let Some(title) = heading {
+            blocks.push((hashes as u8, title.to_string(), end.to_string()));
+            open = false;
+        } else if n == 0 && line == "---" {
+            blocks.push((0, line.to_string(), end.to_string()));
+            until = Some("---".into());
+        } else if let Some(fence) = fence {
+            blocks.push((0, line.to_string(), end.to_string()));
+            until = Some(fence.to_string());
             open = false;
         } else if open {
             let last = blocks.last_mut().expect("open means there is one");
-            last.1.push(' ');
+            last.1.push_str(&std::mem::take(&mut last.2));
             last.1.push_str(line);
+            last.2 = end.to_string();
         } else {
-            blocks.push((0, line.to_string()));
+            blocks.push((0, line.to_string(), end.to_string()));
             open = true;
         }
     }
-    blocks
+    (lead, blocks)
 }
 
 /// The document after `op`, or why not. The document given is never changed.
@@ -237,7 +319,10 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             let slot = spine.slot(*after)?;
             let id = spine.next;
             next.next += 1;
-            next.blocks.insert(slot, Block { id, kind: *kind, level: *level, text: text.to_string() });
+            if *level > 0 && text.contains('\n') {
+                return Err(Refused::Empty); // a heading is one line
+            }
+            next.set(slot, Block { id, kind: *kind, level: *level, text: text.to_string(), gap: String::new() });
             format!("add {id} {}, {} words", kind.name(), count(text))
         }
         Op::Rework { id, text, kind } => {
@@ -248,6 +333,9 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             }
             let was = &spine.blocks[at];
             // Only the writer writes over the writer: by hand, or by accepting a suggestion.
+            if was.level > 0 && text.contains('\n') {
+                return Err(Refused::Empty); // a heading is one line
+            }
             if was.kind == Kind::Hand && matches!(kind, Kind::Said | Kind::Repaired) {
                 return Err(Refused::ByHand);
             }
@@ -264,40 +352,41 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
                 return Err(Refused::NoSuchBlock);
             }
             spine.slot(*after)?;
-            let block = next.blocks.remove(from);
+            let block = next.lift(from);
             let slot = next.slot(*after)?;
-            next.blocks.insert(slot, block);
+            next.set(slot, block);
             format!("move {id}")
         }
         Op::Promote { id, level } => {
             let at = spine.at(*id)?;
-            if *level > 3 {
-                return Err(Refused::Empty);
+            if *level > 3 || (*level > 0 && spine.blocks[at].text.contains('\n')) {
+                return Err(Refused::Empty); // a heading is one line
             }
             next.blocks[at].level = *level;
             format!("promote {id} to {level}")
         }
         Op::Cut { id } => {
             let at = spine.at(*id)?;
-            let cut = next.blocks.remove(at);
+            let cut = next.lift(at);
             format!("cut {id} {}, {} words", cut.kind.name(), count(&cut.text))
         }
         Op::Absorb { markdown } => {
-            let read = read(markdown);
-            if read.iter().map(|(l, t)| (*l, t.as_str())).eq(spine.blocks.iter().map(|b| (b.level, b.text.as_str()))) {
+            if spine.markdown() == *markdown {
                 return Ok(next); // nothing was changed out there
             }
+            let (lead, read) = read(markdown);
             // A block still standing as it was keeps its number and whose it is. The rest is by hand.
             let mut left: Vec<Block> = spine.blocks.clone();
             let mut changed = 0;
+            next.lead = lead;
             next.blocks = read
                 .into_iter()
-                .map(|(level, text)| match left.iter().position(|b| b.text == text) {
-                    Some(at) => Block { level, ..left.remove(at) },
+                .map(|(level, text, gap)| match left.iter().position(|b| b.text == text) {
+                    Some(at) => Block { level, gap, ..left.remove(at) },
                     None => {
                         changed += 1;
                         next.next += 1;
-                        Block { id: next.next - 1, kind: Kind::Hand, level, text }
+                        Block { id: next.next - 1, kind: Kind::Hand, level, text, gap }
                     }
                 })
                 .collect();
@@ -414,7 +503,7 @@ mod tests {
         let fresh = apply(&Spine::default(), &Op::Absorb { markdown: s.markdown() }).unwrap();
         assert_eq!(fresh.markdown(), s.markdown());
         let wrapped = apply(&Spine::default(), &Op::Absorb { markdown: "# Title\nfirst line\nsecond line\n\n#hashtag stays a paragraph\n".into() }).unwrap();
-        assert_eq!(texts(&wrapped), ["Title", "first line second line", "#hashtag stays a paragraph"]);
+        assert_eq!(texts(&wrapped), ["Title", "first line\nsecond line", "#hashtag stays a paragraph"]);
     }
 
     #[test]
@@ -427,6 +516,84 @@ mod tests {
         assert_eq!(apply(&back, &Op::Undo).unwrap().blocks().len(), 2);
         assert_eq!(Spine::kept("{\"blocks\":[{\"id\":5,\"kind\":\"said\",\"level\":0,\"text\":\"x\"}],\"next\":1,\"journal\":[]}"), None, "a number that could be given out twice");
         assert_eq!(Spine::kept("not it"), None);
+    }
+
+    /// What a real note has in it: properties, a list, a table, code with a blank line inside,
+    /// a heading sitting on its text, odd spacing, and no line break at the very end.
+    const REAL: &str = "---\ntags: [x]\naliases:\n  - Pricing\n---\n\n\n# Pricing\nSits right under its heading.\n\n- a\n- b\n  - c\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\necho one\n\necho two\n```\n\n> a quote\n> over two lines\n\n#tag not a heading\n####  four hashes\n\r\nLast line, no break after it";
+
+    fn absorbed(markdown: &str) -> Spine {
+        apply(&Spine::default(), &Op::Absorb { markdown: markdown.into() }).unwrap()
+    }
+
+    #[test]
+    fn a_note_is_written_back_byte_for_byte() {
+        for note in [REAL, "", "\n\n", "one line", "\n\n  \nstarts with blank lines\n\n\n\n", "# Only a heading", "```\nnever closed\n\nstill code", "---\nnot closed\n\ntext", "a\r\n\r\nb\r\n"] {
+            assert_eq!(absorbed(note).markdown(), note, "{note:?}");
+        }
+        let s = absorbed(REAL);
+        let kinds: Vec<&str> = s.blocks().iter().map(|b| b.text.lines().next().unwrap()).collect();
+        assert_eq!(kinds, ["---", "Pricing", "Sits right under its heading.", "- a", "| a | b |", "```sh", "> a quote", "#tag not a heading", "Last line, no break after it"]);
+        assert!(s.blocks()[5].text.contains("echo one\n\necho two"), "the blank line inside the code is inside the block");
+    }
+
+    #[test]
+    fn adding_to_a_real_note_touches_nothing_else_and_undo_puts_back_every_byte() {
+        let s = absorbed(REAL);
+        let first = apply(&s, &Op::Add { after: None, level: 0, text: "New first line".into(), kind: Kind::Hand }).unwrap();
+        assert_eq!(first.markdown(), format!("New first line\n\n{REAL}"));
+        assert_eq!(apply(&first, &Op::Undo).unwrap().markdown(), REAL);
+
+        let last = s.blocks().last().unwrap().id;
+        let end = apply(&s, &Op::Add { after: Some(last), level: 0, text: "said at the end".into(), kind: Kind::Said }).unwrap();
+        assert_eq!(end.markdown(), format!("{REAL}\n\nsaid at the end\n"));
+        assert_eq!(apply(&end, &Op::Undo).unwrap().markdown(), REAL);
+
+        let heading = s.blocks()[1].id;
+        let under = apply(&s, &Op::Add { after: Some(heading), level: 0, text: "said under the heading".into(), kind: Kind::Said }).unwrap();
+        assert_eq!(under.markdown(), REAL.replace("# Pricing\n", "# Pricing\nsaid under the heading\n\n"));
+        assert_eq!(absorbed(&under.markdown()).blocks().len(), s.blocks().len() + 1, "and it reads back as a block of its own");
+    }
+
+    #[test]
+    fn every_change_to_a_real_note_reads_back_as_the_same_blocks_and_undoes_exactly() {
+        let s = absorbed(REAL);
+        let ids: Vec<BlockId> = s.blocks().iter().map(|b| b.id).collect();
+        let mut ops = vec![Op::Add { after: None, level: 2, text: "A heading".into(), kind: Kind::Hand }];
+        for id in &ids {
+            ops.push(Op::Cut { id: *id });
+            ops.push(Op::Add { after: Some(*id), level: 0, text: "two\nlines".into(), kind: Kind::Hand });
+            ops.push(Op::Rework { id: *id, text: "other words".into(), kind: Kind::Hand });
+            for after in std::iter::once(None).chain(ids.iter().map(|a| Some(*a))) {
+                ops.push(Op::Move { id: *id, after });
+            }
+        }
+        for op in ops {
+            let Ok(next) = apply(&s, &op) else { continue };
+            let texts = |sp: &Spine| sp.blocks().iter().map(|b| (b.level, b.text.clone())).collect::<Vec<_>>();
+            assert_eq!(texts(&absorbed(&next.markdown())), texts(&next), "what is written reads back as the same blocks: {op:?}");
+            assert_eq!(apply(&next, &Op::Undo).unwrap().markdown(), REAL, "{op:?}");
+            // Nothing but the block changed, and blank lines beside it, is different.
+            let touched = match &op { Op::Add { .. } => None, Op::Cut { id } | Op::Rework { id, .. } | Op::Move { id, .. } => Some(*id), _ => None };
+            for was in s.blocks().iter().filter(|b| Some(b.id) != touched) {
+                assert!(next.blocks().iter().any(|b| b.id == was.id && b.text == was.text && b.level == was.level), "{op:?} changed block {}", was.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_heading_is_one_line() {
+        let s = absorbed(REAL);
+        assert_eq!(apply(&s, &Op::Promote { id: s.blocks()[3].id, level: 1 }), Err(Refused::Empty), "a list is not made a heading");
+        assert_eq!(apply(&s, &Op::Add { after: None, level: 1, text: "two\nlines".into(), kind: Kind::Hand }), Err(Refused::Empty));
+        assert_eq!(apply(&s, &Op::Rework { id: s.blocks()[1].id, text: "two\nlines".into(), kind: Kind::Hand }), Err(Refused::Empty));
+    }
+
+    #[test]
+    fn an_editor_reads_running_text_only() {
+        let s = absorbed(REAL);
+        let prose: Vec<&str> = s.blocks().iter().filter(|b| b.prose()).map(|b| b.text.lines().next().unwrap()).collect();
+        assert_eq!(prose, ["Sits right under its heading.", "- a", "#tag not a heading", "Last line, no break after it"]);
     }
 
     #[test]

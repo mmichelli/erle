@@ -140,6 +140,14 @@ whole or not at all. A name cannot point outside the folder. With a folder, the 
 
 Changes are taken one at a time, so two at the same moment both land.
 
+**What is not touched is written back byte for byte.** A note is read as blocks without losing
+anything: its properties, lists, tables, code with blank lines inside, odd spacing and a missing
+last line break all come back exactly. A change touches its own block and, where one is needed, a
+blank line beside it. Undo puts back every byte. This was wrong at first (a change flattened every
+block onto one line) and was found by trying it on a real note; the tests now do that with every
+kind of change. Nothing is read or written through a link, since a link can point out of the
+folder. The editor is shown running text only: not headings, properties, code, tables or quotes.
+
 What is said into a document is also kept as it was heard, in the day's note under `Walks/`.
 `docs/api.md` is everything the phone asks, in one place.
 

@@ -41,13 +41,38 @@ fn sound(name: &str) -> Result<&str, Trouble> {
     if bad { Err(Trouble::Name) } else { Ok(name) }
 }
 
-fn write_whole(path: &Path, text: &str) -> Result<(), Trouble> {
+/// Whether `path`, or a folder on the way to it from `root`, is a link. A link can point out of
+/// the folder, so nothing is read or written through one.
+fn linked(root: &Path, path: &Path) -> bool {
+    path.ancestors().take_while(|a| *a != root).any(|a| a.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+fn read(root: &Path, path: &Path) -> Option<String> {
+    if linked(root, path) || !path.is_file() {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+fn write_whole(root: &Path, path: &Path, text: &str) -> Result<(), Trouble> {
+    if linked(root, path) {
+        return Err(Trouble::Name);
+    }
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(folder)?;
     let mut new = tempfile::NamedTempFile::new_in(dir).map_err(folder)?;
     new.write_all(text.as_bytes()).map_err(folder)?;
     new.persist(path).map_err(|e| folder(e.error))?;
     Ok(())
+}
+
+/// Open a file to add lines to its end.
+fn adding(root: &Path, path: &Path) -> Result<std::fs::File, Trouble> {
+    if linked(root, path) {
+        return Err(Trouble::Name);
+    }
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(folder)?;
+    std::fs::OpenOptions::new().create(true).append(true).open(path).map_err(folder)
 }
 
 /// The names of the notes directly in `dir`, in order.
@@ -85,24 +110,24 @@ impl Vault {
 
     /// What Erle kept for a note, and how many journal lines of it are already written down.
     fn kept(&self, name: &str) -> Spine {
-        std::fs::read_to_string(self.beside(name)).ok().and_then(|k| Spine::kept(&k)).unwrap_or_default()
+        read(&self.root, &self.beside(name)).and_then(|k| Spine::kept(&k)).unwrap_or_default()
     }
 
     /// A document as it stands now: what Erle kept, with whatever was changed in the note since.
     pub fn open(&self, name: &str) -> Result<Spine, Trouble> {
         let name = sound(name)?;
-        let markdown = std::fs::read_to_string(self.note(name)).map_err(|_| Trouble::NotThere)?;
+        let markdown = read(&self.root, &self.note(name)).ok_or(Trouble::NotThere)?;
         apply(&self.kept(name), &Op::Absorb { markdown }).map_err(Trouble::Refused)
     }
 
     /// Write the note, what is kept beside it, and the journal lines not yet written down.
     fn save(&self, name: &str, written: usize, now: &Spine, when: &str) -> Result<(), Trouble> {
-        write_whole(&self.note(name), &now.markdown())?;
-        write_whole(&self.beside(name), &now.keep())?;
+        write_whole(&self.root, &self.note(name), &now.markdown())?;
+        write_whole(&self.root, &self.beside(name), &now.keep())?;
         let lines = now.journal();
         // An undo takes a line away and puts one in its place, so there is always the last one.
         let from = written.min(lines.len().saturating_sub(1));
-        let mut journal = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join(".erle").join("journal.txt")).map_err(folder)?;
+        let mut journal = adding(&self.root, &self.root.join(".erle").join("journal.txt"))?;
         for line in &lines[from..] {
             writeln!(journal, "{when}  {name}: {line}").map_err(folder)?;
         }
@@ -112,13 +137,13 @@ impl Vault {
     /// A new document. With a template, it starts with the template's headings and nothing else.
     pub fn create(&self, name: &str, template: Option<&str>, when: &str) -> Result<Spine, Trouble> {
         let name = sound(name)?;
-        if self.note(name).exists() {
+        if self.note(name).symlink_metadata().is_ok() {
             return Err(Trouble::Taken);
         }
         let mut spine = Spine::default();
         if let Some(template) = template {
             let template = sound(template)?;
-            let from = std::fs::read_to_string(self.root.join("Templates").join("Writing").join(format!("{template}.md"))).map_err(|_| Trouble::NotThere)?;
+            let from = read(&self.root, &self.root.join("Templates").join("Writing").join(format!("{template}.md"))).ok_or(Trouble::NotThere)?;
             let read = apply(&Spine::default(), &Op::Absorb { markdown: from }).map_err(Trouble::Refused)?;
             for heading in read.blocks().iter().filter(|b| b.level > 0) {
                 let after = spine.blocks().last().map(|b| b.id);
@@ -134,8 +159,7 @@ impl Vault {
     pub fn heard(&self, when: &str, heard: &str) -> Result<(), Trouble> {
         let (day, time) = when.split_once(' ').unwrap_or((when, ""));
         let dir = self.root.join("Walks");
-        std::fs::create_dir_all(&dir).map_err(folder)?;
-        let mut note = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{day}.md"))).map_err(folder)?;
+        let mut note = adding(&self.root, &dir.join(format!("{day}.md")))?;
         writeln!(note, "{time} {heard}\n").map_err(folder)
     }
 
@@ -173,7 +197,7 @@ impl Vault {
 
     pub fn adjustment(&self, note: &str) -> Result<String, Trouble> {
         let note = adjustable(note)?;
-        std::fs::read_to_string(self.root.join(format!("{note}.md"))).map_err(|_| Trouble::NotThere)
+        read(&self.root, &self.root.join(format!("{note}.md"))).ok_or(Trouble::NotThere)
     }
 
     fn before(&self, note: &str) -> PathBuf {
@@ -181,8 +205,7 @@ impl Vault {
     }
 
     fn noted(&self, when: &str, line: &str) -> Result<(), Trouble> {
-        std::fs::create_dir_all(self.root.join(".erle")).map_err(folder)?;
-        let mut journal = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join(".erle").join("journal.txt")).map_err(folder)?;
+        let mut journal = adding(&self.root, &self.root.join(".erle").join("journal.txt"))?;
         writeln!(journal, "{when}  {line}").map_err(folder)
     }
 
@@ -194,11 +217,11 @@ impl Vault {
             return Err(Trouble::Refused(Refused::Empty));
         }
         let path = self.root.join(format!("{note}.md"));
-        match std::fs::read_to_string(&path) {
-            Ok(was) => write_whole(&self.before(&note), &was)?,
-            Err(_) => drop(std::fs::remove_file(self.before(&note))), // there was nothing: taking back removes it
+        match read(&self.root, &path) {
+            Some(was) => write_whole(&self.root, &self.before(&note), &was)?,
+            None => drop(std::fs::remove_file(self.before(&note))), // there was nothing: taking back removes it
         }
-        write_whole(&path, text)?;
+        write_whole(&self.root, &path, text)?;
         self.noted(when, &format!("{note}: written by an assistant, {} lines", text.lines().count()))
     }
 
@@ -206,15 +229,15 @@ impl Vault {
     pub fn take_back(&self, note: &str, when: &str) -> Result<(), Trouble> {
         let note = adjustable(note)?;
         let path = self.root.join(format!("{note}.md"));
-        if !path.exists() {
+        if linked(&self.root, &path) || !path.is_file() {
             return Err(Trouble::NotThere);
         }
-        match std::fs::read_to_string(self.before(&note)) {
-            Ok(was) => {
-                write_whole(&path, &was)?;
+        match read(&self.root, &self.before(&note)) {
+            Some(was) => {
+                write_whole(&self.root, &path, &was)?;
                 std::fs::remove_file(self.before(&note)).map_err(folder)?;
             }
-            Err(_) => std::fs::remove_file(&path).map_err(folder)?,
+            None => std::fs::remove_file(&path).map_err(folder)?,
         }
         self.noted(when, &format!("{note}: an assistant's change taken back"))
     }
@@ -269,4 +292,63 @@ pub fn told(name: &str, spine: &Spine) -> serde_json::Value {
         "whose": whose,
         "journal": journal[journal.len().saturating_sub(20)..],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a real note has in it.
+    const REAL: &str = "---\ntags: [x]\n---\n\n# Pricing\nUnder the heading.\n\n- a\n- b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\necho one\n\necho two\n```\n\nLast line, no break";
+
+    #[test]
+    fn a_note_written_by_hand_keeps_every_byte_through_a_change_and_its_undo() {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        let note = disk.path().join("Real.md");
+        std::fs::write(&note, REAL).unwrap();
+        assert_eq!(vault.open("Real").unwrap().markdown(), REAL);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), REAL, "opening writes nothing");
+
+        vault.change("Real", &Op::Add { after: None, level: 0, text: "New first line".into(), kind: Kind::Hand }, "then").unwrap();
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), format!("New first line\n\n{REAL}"));
+        vault.change("Real", &Op::Undo, "then").unwrap();
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), REAL, "and undo puts back every byte");
+
+        // Something said into it, then an edit in Obsidian elsewhere in the note, then undo:
+        // refused, and nothing is written.
+        let last = vault.open("Real").unwrap().blocks().last().unwrap().id;
+        vault.change("Real", &Op::Add { after: Some(last), level: 0, text: "said at the end".into(), kind: Kind::Said }, "then").unwrap();
+        let edited = std::fs::read_to_string(&note).unwrap().replace("- a\n- b", "- a\n- b\n- c");
+        std::fs::write(&note, &edited).unwrap();
+        assert!(vault.change("Real", &Op::Undo, "then").is_err());
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), edited);
+        let doc = vault.open("Real").unwrap();
+        assert_eq!(doc.blocks().last().unwrap().kind, Kind::Said, "what was not touched by hand is still whose it was");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_read_or_written_through_a_link() {
+        let outside = tempfile::tempdir().unwrap();
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        std::fs::write(outside.path().join("secret.md"), "a secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), disk.path().join("Link.md")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), disk.path().join("Style sheet.md")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), disk.path().join("Templates")).unwrap();
+
+        assert!(!vault.documents().contains(&"Link".to_string()));
+        assert!(matches!(vault.open("Link"), Err(Trouble::NotThere)));
+        assert!(vault.change("Link", &Op::Add { after: None, level: 0, text: "x".into(), kind: Kind::Hand }, "then").is_err());
+        assert!(matches!(vault.create("Link", None, "then"), Err(Trouble::Taken)));
+        assert!(vault.create("New", Some("secret"), "then").is_err(), "a template folder that is a link is not read");
+        assert!(vault.adjustment("Style sheet").is_err());
+        assert!(vault.adjust("Style sheet", "x = y", "then").is_err());
+        assert!(vault.adjust("Templates/Writing/New kind", "# A", "then").is_err());
+        assert!(vault.take_back("Style sheet", "then").is_err());
+        assert_eq!(std::fs::read_to_string(outside.path().join("secret.md")).unwrap(), "a secret");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1, "and nothing new is out there");
+        assert!(disk.path().join("Link.md").symlink_metadata().unwrap().file_type().is_symlink(), "the link is left as it was");
+    }
 }

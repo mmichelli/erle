@@ -38,7 +38,9 @@ The document:
  "journal": ["add 3 said, 5 words"]}
 ```
 
-`level` 0 is a paragraph, 1 to 3 a heading. `kind` is who put the words there. `whose` counts the
+`level` 0 is everything that is not a heading: a paragraph, a list, a table, a block of code, the
+note's properties. Its `text` is exactly what stands in the note, line breaks included. 1 to 3 is a
+heading, and its `text` is the title, one line. `kind` is who put the words there. `whose` counts the
 words standing, by kind. A block keeps its `id` for as long as it stands.
 
 A change is one of:

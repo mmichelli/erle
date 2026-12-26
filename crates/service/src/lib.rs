@@ -326,8 +326,9 @@ fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
         Ok(doc) => doc,
         Err(trouble) => return answer(app, "edit", name, Err(trouble)),
     };
-    // Headings are the writer's plan. The editor reads them and suggests nothing about them.
-    let blocks: Vec<(u32, &str)> = doc.blocks().iter().filter(|b| b.level == 0).map(|b| (b.id, b.text.as_str())).collect();
+    // Headings are the writer's plan, and properties, code, tables and quotes are not prose. The
+    // editor reads them and suggests nothing about them.
+    let blocks: Vec<(u32, &str)> = doc.blocks().iter().filter(|b| b.prose()).map(|b| (b.id, b.text.as_str())).collect();
     if blocks.is_empty() {
         return json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": []}));
     }
