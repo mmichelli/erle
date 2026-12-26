@@ -553,6 +553,25 @@ impl Ui {
         part("The service");
         let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop" }, "text");
         self.page.append(&state);
+        if env.is_none() && client::have("erle") {
+            // No key to copy, nothing to type: make the settings and start it.
+            let begin = gtk::Button::builder().label("Set it up").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
+            begin.add_css_class("fill");
+            let (on, file) = (self.clone(), env_file.clone());
+            let root = root.as_ref().map(|r| r.display().to_string());
+            begin.connect_clicked(move |_| match first_settings(&file, root.as_deref()) {
+                Ok(()) => {
+                    let started = std::process::Command::new("systemctl").args(["--user", "enable", "--now", "erle"]).status().is_ok_and(|s| s.success());
+                    on.stale.set(false);
+                    if !started {
+                        on.say("The service could not be started from here");
+                    }
+                    on.setup_asking(10);
+                }
+                Err(why) => on.say(&why),
+            });
+            self.page.append(&begin);
+        }
         if self.stale.get() {
             self.page.append(&label("Still running with the old settings", "meta"));
         }
@@ -1186,6 +1205,27 @@ fn build(app: &adw::Application) {
         None => ui.welcome(),
     }
     ui.window.present();
+}
+
+/// The service's first settings: a key of its own making, and the folder. Readable by the
+/// writer alone, and never written over.
+fn first_settings(file: &std::path::Path, folder: Option<&str>) -> Result<(), String> {
+    use std::io::Write;
+    let made = std::process::Command::new("erle").arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
+    let key = String::from_utf8_lossy(&made.stdout).trim().to_string();
+    if !made.status.success() || key.len() < 20 {
+        return Err("A key could not be made".into());
+    }
+    let mut env = client::set("", "ERLE_KEY", Some(&key));
+    if let Some(folder) = folder {
+        env = client::set(&env, "ERLE_FOLDER", Some(folder));
+    }
+    std::fs::create_dir_all(file.parent().expect("it is in a folder")).map_err(|_| "The settings could not be written".to_string())?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file).and_then(|mut f| f.write_all(env.as_bytes())).map_err(|_| "The settings could not be written".to_string())
 }
 
 /// `erle-app say`, for a keyboard shortcut of the desktop's: the first press starts listening,
