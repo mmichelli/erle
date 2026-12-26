@@ -8,9 +8,11 @@
 //! a word you have said is heard wrong is offered your spelling before any other.
 
 use crate::names::Table;
-use harper_core::linting::{LintGroup, LintKind, Linter};
+use harper_core::linting::{Lint, LintGroup, LintKind, Linter, Suggestion};
 use harper_core::spell::FstDictionary;
 use harper_core::{Dialect, Document};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// What kind of thing was found, in the words the screen uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,42 +36,74 @@ pub struct Found {
     pub offers: Vec<String>,
 }
 
-/// Everything found in `text`, in the order it stands.
+/// Everything found in `text`, in the order it stands. Nothing of it is kept in memory.
 pub fn check(text: &str, names: &Table) -> Vec<Found> {
-    let chars: Vec<char> = text.chars().collect();
-    let word = |f: &Found| chars[f.start..f.end].iter().collect::<String>();
+    Checker::default().check(text, names)
+}
 
-    let mut found = names.heard_in(text);
-    let dict = FstDictionary::curated();
-    let doc = Document::new_plain_english(text, &dict);
-    let mut rules = LintGroup::new_curated(dict, Dialect::British);
-    for lint in rules.lint(&doc) {
-        let kind = match lint.lint_kind {
-            LintKind::Spelling => Kind::Spelling,
-            LintKind::Capitalization | LintKind::Punctuation | LintKind::Formatting => Kind::Marks,
-            _ => Kind::Grammar,
-        };
-        let one = Found {
+/// For a window with a document open: the rules are loaded once, and a part that has not changed
+/// is not checked again. It keeps what it has read, so the service must not hold one.
+pub struct Checker {
+    dict: Arc<FstDictionary>,
+    rules: LintGroup,
+    seen: HashMap<String, Vec<Found>>,
+}
+
+impl Default for Checker {
+    fn default() -> Self {
+        let dict = FstDictionary::curated();
+        Self { rules: LintGroup::new_curated(dict.clone(), Dialect::British), dict, seen: HashMap::new() }
+    }
+}
+
+impl Checker {
+    /// Parts remembered before starting again: more than any document has.
+    const MOST: usize = 5000;
+
+    pub fn check(&mut self, text: &str, names: &Table) -> Vec<Found> {
+        if !self.seen.contains_key(text) {
+            if self.seen.len() >= Self::MOST {
+                self.seen.clear();
+            }
+            let found = self.lint(text);
+            self.seen.insert(text.to_string(), found);
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let word = |f: &Found| chars[f.start..f.end].iter().collect::<String>();
+        let mut found = names.heard_in(text);
+        for one in &self.seen[text] {
+            // The style sheet has the last word: what it covers, and what it spells, is not found again.
+            let covered = found.iter().any(|y| y.kind == Kind::Yours && one.start < y.end && y.start < one.end);
+            let yours = one.kind == Kind::Spelling && names.spells(&word(one));
+            // One place, one thing: a capital and a spelling on the same word are the same fix.
+            let twice = found.iter().any(|y| y.start == one.start && y.end == one.end);
+            if !(covered || yours || twice || one.offers.is_empty()) {
+                found.push(one.clone());
+            }
+        }
+        found.sort_by_key(|f| f.start);
+        found
+    }
+
+    /// What the rules and the dictionary find, before the style sheet is asked.
+    fn lint(&mut self, text: &str) -> Vec<Found> {
+        let doc = Document::new_plain_english(text, &self.dict);
+        let found = |lint: Lint| Found {
             start: lint.span.start,
             end: lint.span.end,
-            kind,
+            kind: match lint.lint_kind {
+                LintKind::Spelling => Kind::Spelling,
+                LintKind::Capitalization | LintKind::Punctuation | LintKind::Formatting => Kind::Marks,
+                _ => Kind::Grammar,
+            },
             why: lint.message,
             offers: lint.suggestions.iter().filter_map(|s| match s {
-                harper_core::linting::Suggestion::ReplaceWith(to) => Some(to.iter().collect()),
+                Suggestion::ReplaceWith(to) => Some(to.iter().collect()),
                 _ => None,
             }).take(3).collect(),
         };
-        // The style sheet has the last word: what it covers, and what it spells, is not found again.
-        let covered = found.iter().any(|y| y.kind == Kind::Yours && one.start < y.end && y.start < one.end);
-        let yours = kind == Kind::Spelling && names.spells(&word(&one));
-        // One place, one thing: a capital and a spelling on the same word are the same fix.
-        let twice = found.iter().any(|y| y.start == one.start && y.end == one.end);
-        if !(covered || yours || twice || one.offers.is_empty()) {
-            found.push(one);
-        }
+        self.rules.lint(&doc).into_iter().map(found).collect()
     }
-    found.sort_by_key(|f| f.start);
-    found
 }
 
 /// `text` with one thing found put right by its offer number `pick`.
@@ -133,5 +167,16 @@ mod tests {
         let found = check(text, &Table::default());
         let at = found.iter().find(|f| f.kind == Kind::Spelling).unwrap();
         assert_eq!(text.chars().skip(at.start).take(at.end - at.start).collect::<String>(), "birtday");
+    }
+
+    #[test]
+    fn a_checker_that_remembers_finds_what_a_new_one_finds() {
+        let mut one = Checker::default();
+        let names = Table::parse("ingred = Ingrid");
+        for text in ["I met ingred today.", "Happy birtday to you.", "Its a small path. Its a small path.", "I met ingred today."] {
+            for names in [&names, &Table::default()] {
+                assert_eq!(one.check(text, names), check(text, names), "{text}");
+            }
+        }
     }
 }

@@ -35,6 +35,8 @@ struct Ui {
     tools: gtk::Box,
     vault: RefCell<Option<Vault>>,
     open: RefCell<Option<String>>,
+    /// The rules, loaded once: loading them for each part made every correction wait.
+    checker: RefCell<check::Checker>,
     /// Words the writer said to keep as they are, for as long as the window is open.
     kept: RefCell<HashSet<String>>,
     /// What the editor suggested and the writer has not yet answered, first one first.
@@ -161,7 +163,7 @@ impl Ui {
 
     /// What the checks find in a block, less what the writer said to keep.
     fn found(&self, names: &Table, text: &str) -> Vec<Found> {
-        check::check(text, names).into_iter().filter(|f| !self.kept.borrow().contains(&view::about(text, f))).collect()
+        self.checker.borrow_mut().check(text, names).into_iter().filter(|f| !self.kept.borrow().contains(&view::about(text, f))).collect()
     }
 
     /// The block that is selected, if one is.
@@ -1130,7 +1132,7 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
