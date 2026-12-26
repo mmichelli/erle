@@ -1,0 +1,23 @@
+name: Mac and Windows
+# Finds out, on each push, how far Erle is from running on the other two desktops.
+on: [push]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install gtk4 libadwaita pkgconf
+      - run: cargo test -p erle-core -p erle-vault -p erle-mcp -p erle-app
+      - run: cargo build --release -p erle-app
+      - run: cargo build -p erle-service
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p erle-core -p erle-vault -p erle-mcp
+      - run: cargo build -p erle-service
+permissions:
+  contents: read
