@@ -35,7 +35,7 @@ pub trait Editor: Send + Sync {
     fn read(&self, brief: &str, text: &str) -> Result<Vec<editor::Raw>, String>;
 }
 
-pub mod vault;
+pub use erle_vault as vault;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 

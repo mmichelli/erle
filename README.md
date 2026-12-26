@@ -105,6 +105,12 @@ spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
 
 MIT.
 
+## Letting an assistant adjust it
+
+`erle-mcp --folder ~/Notes` is a Model Context Protocol server. An assistant connected to it can
+read your documents, change their order, and write your templates, style sheet and the brief
+your copy editor is given. It cannot write a word into a document.
+
 ## Where things are
 
 - `docs/product/` what Erle is for, the user stories and the workflows

@@ -242,10 +242,27 @@ the folder, so you can change it in Obsidian, and so can an assistant you ask.
 | The pen's marks | `Erle/Marks.md` | which mark means what |
 | The assistant's name | `Erle/Assistant.md` | the word that means "do this, do not type it" |
 
-An assistant reaches these through `erle-mcp`, built as Elg's is: it can read and change the
-notes above and the documents, and it cannot set the key, an address or a command. Every change
-it makes is one line in the journal and can be taken back, the same as a change to a document.
-The app reads a note again when it changes; nothing is restarted.
+An assistant reaches these through `erle-mcp` (`crates/mcp`), built as Elg's is: a server on
+standard input and output for Claude or any client that speaks the protocol.
+
+```
+erle-mcp --folder ~/Notes        # or ERLE_FOLDER
+```
+
+| tool | does |
+|---|---|
+| `list` | documents, templates, and the notes that adjust Erle |
+| `read_document` | one document, with whose words each block is |
+| `move_block`, `set_heading`, `undo` | change a document's order; no words |
+| `read_note`, `write_note`, `take_back_note` | the style sheet, a template, the editor's brief |
+
+It has no tool that puts a word into a document or takes one out, and it cannot write any note
+but those three kinds: not a document, not a walk, not the journal, nothing outside the folder.
+It cannot set the key, an address or a command. Every change it makes is a line in the journal
+that says an assistant made it, and what stood in a note before is kept so it can be put back.
+
+Built today: templates, the style sheet and the editor's brief (`Erle/Editor.md`). The other
+rows of the table above are notes nothing reads yet, so the server does not offer them.
 
 What is not malleable: the rule that no unsaid word lands, the key, and what leaves the phone.
 

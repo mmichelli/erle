@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 erle-core = { path = "../core" }
+erle-vault = { path = "../vault" }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 http-body-util = "0.1"

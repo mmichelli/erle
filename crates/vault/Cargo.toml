@@ -1,0 +1,14 @@
+[package]
+name = "erle-vault"
+description = "The folder: documents as plain notes, and what Erle keeps beside them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erle-core = { path = "../core" }
+serde_json = "1"
+tempfile = "3"

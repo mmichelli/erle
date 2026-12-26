@@ -1,0 +1,17 @@
+[package]
+name = "erle-mcp"
+description = "Lets an assistant adjust Erle: its templates, style sheet and editor's brief."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erle-core = { path = "../core" }
+erle-vault = { path = "../vault" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

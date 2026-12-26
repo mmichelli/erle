@@ -1959,6 +1959,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "erle-mcp"
+version = "0.1.0"
+dependencies = [
+ "erle-core",
+ "erle-vault",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "erle-service"
 version = "0.1.0"
 dependencies = [
@@ -1966,6 +1976,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "erle-core",
+ "erle-vault",
  "getrandom 0.3.4",
  "http-body-util",
  "schemars",
@@ -1976,6 +1987,15 @@ dependencies = [
  "tokio",
  "tower",
  "ureq",
+]
+
+[[package]]
+name = "erle-vault"
+version = "0.1.0"
+dependencies = [
+ "erle-core",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

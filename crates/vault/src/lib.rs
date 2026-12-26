@@ -149,6 +149,93 @@ impl Vault {
     }
 }
 
+/// The notes an assistant may read and write to adjust how Erle behaves. Nothing else.
+///
+/// `Style sheet`, `Erle/Editor`, and `Templates/Writing/<name>`.
+fn adjustable(note: &str) -> Result<String, Trouble> {
+    let note = note.trim().trim_end_matches(".md");
+    match note {
+        "Style sheet" | "Erle/Editor" => Ok(note.to_string()),
+        _ => match note.strip_prefix("Templates/Writing/") {
+            Some(name) => Ok(format!("Templates/Writing/{}", sound(name)?)),
+            None => Err(Trouble::Name),
+        },
+    }
+}
+
+impl Vault {
+    /// The notes that adjust Erle, those that exist and those that could.
+    pub fn adjustments(&self) -> Vec<String> {
+        let mut all = vec!["Style sheet".to_string(), "Erle/Editor".to_string()];
+        all.extend(self.templates().into_iter().map(|t| format!("Templates/Writing/{t}")));
+        all
+    }
+
+    pub fn adjustment(&self, note: &str) -> Result<String, Trouble> {
+        let note = adjustable(note)?;
+        std::fs::read_to_string(self.root.join(format!("{note}.md"))).map_err(|_| Trouble::NotThere)
+    }
+
+    fn before(&self, note: &str) -> PathBuf {
+        self.root.join(".erle").join("before").join(format!("{}.md", note.replace('/', " - ")))
+    }
+
+    fn noted(&self, when: &str, line: &str) -> Result<(), Trouble> {
+        std::fs::create_dir_all(self.root.join(".erle")).map_err(folder)?;
+        let mut journal = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join(".erle").join("journal.txt")).map_err(folder)?;
+        writeln!(journal, "{when}  {line}").map_err(folder)
+    }
+
+    /// An assistant writes one of the notes that adjust Erle. What stood there is kept, so the
+    /// change can be taken back, and the journal says an assistant did it.
+    pub fn adjust(&self, note: &str, text: &str, when: &str) -> Result<(), Trouble> {
+        let note = adjustable(note)?;
+        if text.trim().is_empty() || text.len() > 20_000 {
+            return Err(Trouble::Refused(Refused::Empty));
+        }
+        let path = self.root.join(format!("{note}.md"));
+        match std::fs::read_to_string(&path) {
+            Ok(was) => write_whole(&self.before(&note), &was)?,
+            Err(_) => drop(std::fs::remove_file(self.before(&note))), // there was nothing: taking back removes it
+        }
+        write_whole(&path, text)?;
+        self.noted(when, &format!("{note}: written by an assistant, {} lines", text.lines().count()))
+    }
+
+    /// Put back what stood in a note before an assistant last wrote it.
+    pub fn take_back(&self, note: &str, when: &str) -> Result<(), Trouble> {
+        let note = adjustable(note)?;
+        let path = self.root.join(format!("{note}.md"));
+        if !path.exists() {
+            return Err(Trouble::NotThere);
+        }
+        match std::fs::read_to_string(self.before(&note)) {
+            Ok(was) => {
+                write_whole(&path, &was)?;
+                std::fs::remove_file(self.before(&note)).map_err(folder)?;
+            }
+            Err(_) => std::fs::remove_file(&path).map_err(folder)?,
+        }
+        self.noted(when, &format!("{note}: an assistant's change taken back"))
+    }
+}
+
+/// The time for a journal line, in UTC: "2026-12-26 10:55".
+pub fn clock() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86400, secs % 86400);
+    // Days since 1970 to a date: Howard Hinnant's civil_from_days.
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rest / 3600, rest % 3600 / 60)
+}
+
 /// A change, as the phone sends it: `{"add": {"after": 3, "level": 0, "text": "…", "kind": "said"}}`.
 pub fn op(v: &serde_json::Value) -> Option<Op> {
     let (what, with) = v.as_object()?.iter().next()?;
