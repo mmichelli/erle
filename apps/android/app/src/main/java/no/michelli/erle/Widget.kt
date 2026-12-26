@@ -77,10 +77,7 @@ class Widget : AppWidgetProvider() {
          */
         private fun face(c: Context, mood: Halo.Mood, side: Int): Bitmap {
             val ring = Halo(c).apply {
-                // The marker at rest, the instrument while it is working, which
-                // is exactly what the floating button does when it grows. The
-                // bubbly edge is the instrument; the marker is a plain circle
-                // and always was.
+                // The marker at rest, the instrument while it is working.
                 snap = true       // a picture has no time to ease through
                 solid = mood == Halo.Mood.WAITING || mood == Halo.Mood.GONE
                 this.mood(mood)
@@ -97,10 +94,6 @@ class Widget : AppWidgetProvider() {
 
         private fun draw(c: Context, m: AppWidgetManager, id: Int) {
             val v = RemoteViews(c.packageName, R.layout.widget)
-            // Bigger than the floating button, which is the one difference
-            // between them. The stroke is a fixed width now, so the same ring
-            // at a larger size is the same ring, not a heavier one.
-            //
             val side = (88 * c.resources.displayMetrics.density).toInt()
             v.setImageViewBitmap(R.id.dot, face(c, moodOf(Recorder.state), side))
             v.setContentDescription(R.id.dot, c.getString(when (Recorder.state) {

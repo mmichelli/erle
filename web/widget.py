@@ -68,7 +68,7 @@ spec = [
     ]),
     ("Where", [
         "Only while a text field has the caret. Never on a password field. Never in Erle.",
-        "8 dp above the field, 8 dp from the edge, on the side away from Send.",
+        "8 dp above the field, 8 dp from the left edge, away from Send. In a field that fills the screen: the lower right corner.",
         "Drag it: that place is kept for that app.",
     ]),
     ("Touch", [
@@ -78,20 +78,20 @@ spec = [
         "Drag to the bottom: hidden in this app. The tile brings it back.",
     ]),
     ("Fixing", [
-        "A strip on top of the keyboard, 56 dp. Never over your text.",
+        "A strip over the keyboard’s own suggestions, 48 dp. Never over your text.",
         "What stood, in soft ink. Up to three fixes. Keep mine.",
         "Tap one: fixed, and the next comes. Empty: the strip leaves.",
         "Undo stands in the strip for 4 s after the last one.",
         "In the field: a thin soft wave under each word, where the app says where its letters are.",
     ]),
     ("What it reads", [
-        "To check, it reads the field you are in and sends it to your laptop. Nowhere else.",
-        "0.6 s after you stop typing. Nothing is kept.",
+        "The field you are in, on the phone. Only a hold sends it, to your laptop, for the editor.",
+        "0.1 s after a key; the word you are typing, 0.6 s. Nothing is kept.",
         "Switching it on in Android's settings is the yes. Erle asks nothing more.",
     ]),
     ("Without the laptop", [
-        "No number and no wave. The ring is soft.",
-        "Speech is recorded and kept. It lands in the field if you are still there, else in today’s walk note.",
+        "The number and the wave work as ever. No editor.",
+        "Speech is recorded and kept, and the ring is soft. It lands in the field if you are still there, else in a document named by the day.",
     ]),
 ]
 

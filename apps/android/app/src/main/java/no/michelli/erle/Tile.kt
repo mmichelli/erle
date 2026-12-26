@@ -20,7 +20,10 @@ class Tile : TileService() {
         fun refresh() { shown?.draw() }
     }
 
-    override fun onStartListening() { shown = this; draw() }
+    /** The app the button is hidden in, when the shade was opened over a field of it. */
+    private var hidden: String? = null
+
+    override fun onStartListening() { shown = this; hidden = Bubble.hiddenHere(); draw() }
     override fun onStopListening() { shown = null }
 
     private fun draw() {
@@ -33,9 +36,10 @@ class Tile : TileService() {
                 Recorder.Companion.State.LISTENING -> QsTile.STATE_ACTIVE
                 else -> QsTile.STATE_INACTIVE
             }
-            label = getString(when (Recorder.state) {
-                Recorder.Companion.State.LISTENING -> R.string.listening
-                Recorder.Companion.State.SENDING -> R.string.sending
+            label = getString(when {
+                Recorder.state == Recorder.Companion.State.LISTENING -> R.string.listening
+                Recorder.state == Recorder.Companion.State.SENDING -> R.string.sending
+                hidden != null -> R.string.show_button
                 else -> R.string.app_name
             })
             updateTile()
@@ -51,8 +55,10 @@ class Tile : TileService() {
     }
 
     override fun onClick() {
+        val app = hidden
         when {
             Recorder.state != Recorder.Companion.State.IDLE -> Recorder.toggle(this)
+            app != null -> { hidden = null; Config.hide(this, app, false); Bubble.again() }
             isLocked -> unlockAndRun { press() }
             else -> press()
         }

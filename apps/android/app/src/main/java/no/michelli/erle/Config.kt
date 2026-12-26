@@ -27,4 +27,14 @@ object Config {
     /** Whether the floating button is wanted. On once Android allows it, until it is hidden. */
     fun floating(c: Context) = prefs(c).getBoolean("floating", true)
     fun saveFloating(c: Context, on: Boolean) = prefs(c).edit().putBoolean("floating", on).apply()
+
+    /** Where somebody dragged the button to in this app, or null. */
+    fun place(c: Context, app: String): Pair<Int, Int>? =
+        prefs(c).getString("place $app", null)?.split(' ')?.let { (x, y) -> x.toInt() to y.toInt() }
+    fun savePlace(c: Context, app: String, x: Int, y: Int) = prefs(c).edit().putString("place $app", "$x $y").apply()
+
+    /** Whether the button is hidden in this app. */
+    fun hidden(c: Context, app: String) = prefs(c).getBoolean("hidden $app", false)
+    fun hide(c: Context, app: String, on: Boolean) =
+        prefs(c).edit().apply { if (on) putBoolean("hidden $app", true) else remove("hidden $app") }.apply()
 }

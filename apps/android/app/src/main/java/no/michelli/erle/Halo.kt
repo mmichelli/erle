@@ -97,7 +97,7 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     /** How long the recording has been going. Drawn in the middle, if anybody says. */
     var seconds: Int? = null
 
-    /** Wear the marker face whatever the size, rather than deciding by it. */
+    /** Wear the marker's face. */
     var solid = false
 
     /**
@@ -117,19 +117,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     /** Too small for a number to be readable, so none is drawn. */
     private val terse get() = min(width, height) < Look.dp(context, 92f)
 
-    /**
-     * Too small to be an instrument at all, so it is a marker instead.
-     *
-     * The floating button at rest is a third of its working size. A ring at
-     * that size is a hairline at forty per cent over somebody else's app,
-     * which is a rumour rather than a control. Below this it is a filled disc
-     * you can find and hit; above it, it is the ring.
-     *
-     * Set at fifty six rather than the ninety two above, because the button
-     * while listening is eighty eight and that has to be the wave.
-     */
-    private val tiny get() = min(width, height) < Look.dp(context, 56f)
-
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -146,11 +133,8 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     /**
      * Change state, over a quarter of a second rather than between frames.
      *
-     * Every one of these was a hard cut: grey to blue with nothing in
-     * between, and on the floating button the window snapping from a third of
-     * its size to full at the same instant the drawing changed shape. A cut
-     * reads as a redraw. A move reads as the same object doing something else,
-     * which is what it is.
+     * A cut reads as a redraw. A move reads as the same object doing something
+     * else, which is what it is.
      */
     fun mood(next: Mood) {
         if (next == mood) return
@@ -210,24 +194,12 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         val moved = eased(shift)
         val colour = blend(hueOf(was), hueOf(mood), moved)
 
-        // A band rather than a line. The floating button grows from a third of
-        // its size to full over the same quarter second, so a hard threshold
-        // means the drawing changes shape partway through the movement, which
-        // is the pop this is here to remove.
-        //
-        // [solid] forces it, whatever the size. That is how the home screen
-        // widget wears the same face as the button rather than a bare ring:
-        // the fill, the white edge and the weight are the marker, and a plain
-        // hairline at any size is a different object.
-        val markerish = if (solid) 1f else
-            ((Look.dp(context, 68f) - min(width, height)).toFloat() /
-             Look.dp(context, 24f)).coerceIn(0f, 1f)
-        if (markerish > 0f) marker(canvas, cx, cy, span, markerish, colour)
-        if (markerish >= 1f) {
+        // The home screen widget at rest is a mark and not an instrument.
+        if (solid) {
+            marker(canvas, cx, cy, span, colour)
             if (!still) postInvalidateOnAnimation()
             return
         }
-        val showing = 1f - markerish
 
         if (mood == Mood.GONE) {
             fill.color = COLD
@@ -238,7 +210,7 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
 
         // Working is a state it is in, not one it is fading
         // out of, so the ring keeps its colour. Only waiting cools to grey.
-        val heat = (if (mood == Mood.WAITING) settled else 1f) * showing
+        val heat = if (mood == Mood.WAITING) settled else 1f
 
         ring(canvas, cx, cy, span, colour, heat)
         wait(canvas, cx, cy, span, step)
@@ -264,18 +236,16 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
      * is painted too, with the ground colour just outside it so the edge has
      * something to be an edge against on white and on black alike.
      *
-     * Only ever resting or unreachable: listening and working grow the window
-     * past this size, so those are the instrument.
+     * Only ever resting or unreachable: listening and working are the instrument.
      */
-    private fun marker(canvas: Canvas, cx: Float, cy: Float, span: Float,
-                       showing: Float, colour: Int) {
+    private fun marker(canvas: Canvas, cx: Float, cy: Float, span: Float, colour: Int) {
         val gone = mood == Mood.GONE
         val r = span * 0.72f
 
         // The middle, painted. Semi-opaque, so what is behind still shows and
         // it does not read as a lump sitting on top of the app.
         fill.color = colour
-        fill.alpha = ((if (gone) 55 else 85) * showing).toInt()
+        fill.alpha = if (gone) 55 else 85
         canvas.drawCircle(cx, cy, r, fill)
 
         ink.strokeCap = Paint.Cap.ROUND
@@ -283,12 +253,12 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         // this app's theme happens to be, which in the dark is a black line on
         // a dark background: an edge that is not an edge.
         ink.color = RIM
-        ink.alpha = (200 * showing).toInt()
+        ink.alpha = 200
         ink.strokeWidth = span * 0.09f
         canvas.drawCircle(cx, cy, r + span * 0.14f, ink)
 
         ink.color = colour
-        ink.alpha = ((if (gone) 150 else 235) * showing).toInt()
+        ink.alpha = if (gone) 150 else 235
         // Thickening with the voice, so this face moves too. Without it the
         // widget was a still picture while the button beside it breathed.
         val loud = levels.max()
@@ -316,8 +286,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         if (mood != Mood.LISTENING || still) for (i in levels.indices) levels[i] *= 0.86f
         // Small enough that nothing else is drawn means the ring can use the room.
         val r = span * (if (terse) 0.70f else 0.64f)
-        // A floor, or a third-size button on a low-density screen is a
-        // hairline nobody can find against a bright app behind it.
         val thin = maxOf(span * 0.038f, Look.dp(context, 1.25f).toFloat()) / 2f
 
         val now = SystemClock.uptimeMillis()

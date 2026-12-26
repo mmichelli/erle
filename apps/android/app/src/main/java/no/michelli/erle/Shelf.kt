@@ -350,6 +350,18 @@ object Shelf {
         }
     }
 
+    /**
+     * What may be wrong in the words of another app. They are kept nowhere, so not among the lines
+     * known either. Null if the phone could not check it. [done] is not called on the main thread.
+     */
+    fun checkOnce(c: Context, text: String, done: (List<Find>?) -> Unit) {
+        val app = c.applicationContext
+        checker.execute {
+            val lines = Finds.lines(text)
+            done(if (lines.isEmpty()) emptyList() else Helper.check(app, Finds.asked(lines), spelled(app))?.let { Finds.on(text, Finds.answer(lines, it), emptySet()) })
+        }
+    }
+
     private var rest = 0L
     private var unread: String? = null
     private const val REST = 20_000L

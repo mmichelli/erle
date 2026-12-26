@@ -6,126 +6,88 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Point
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.view.*
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager.LayoutParams.*
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import java.time.LocalDate
 import kotlin.math.abs
 
 /**
- * A button that floats over everything.
+ * The control that floats by the field you type in, in any app.
  *
- * Press to listen, press again and the words go into whatever field is
- * focused, in whatever app. Gboard stays the keyboard; this sits on top of it.
+ * Press it and speak: the words go into the field. A number on it is how many words may be
+ * wrong; press that and they are offered one at a time on a strip on the keyboard. Hold it and
+ * the laptop's editor reads the field, which is the one thing here that sends it anywhere.
  *
- * It is a ring rather than a dot because it has four things to say and no
- * room for words: see [Halo]. The button holds the state; the ring only draws
- * it.
- *
- * Two permissions, and both are asked for in the setup screen because a
- * floating window cannot ask for anything. Drawing over other apps is what
- * makes it float. The accessibility service is what lets it put text into
- * another app's field, which nothing else on Android can do.
- *
- * Without accessibility it still works, just less well: the words go to the
- * clipboard and you paste them.
+ * Without the accessibility service it cannot see a field. Then it is always there, and what is
+ * said goes to the clipboard.
  */
 class Bubble : Service() {
 
-    private var halo: Halo? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var mic: Mic? = null
-    private var grow: android.animation.ValueAnimator? = null
-    private var state = Halo.Mood.WAITING
     private val ui = Handler(Looper.getMainLooper())
-
-    /**
-     * Stop when the talking stops.
-     *
-     * Pressing twice for one sentence is one press too many when the phone is
-     * in your hand and the other hand is holding a door.
-     *
-     * Five seconds. Thinking mid-sentence
-     * is the point of the thing: two was tried and it is a pause, not an
-     * ending, and being cut off while working out how to say something is
-     * worse than waiting three seconds longer for a recording to go. No cap
-     * either, because a paragraph into a text field runs past fifteen seconds.
-     */
-    private var detector: Detector? = null
-
-    /** Reading the microphone often enough that the edge moves with speech. */
-    private val watch = object : Runnable {
-        override fun run() {
-            val m = mic ?: return
-            val peak = m.peak()
-            halo?.hear(Mic.shown(peak))
-            val since = (android.os.SystemClock.elapsedRealtime() - began) / 1000f
-            if (detector?.hear(Mic.loudness(peak), since) == Detector.Cut.SHIP) {
-                send()
-                return
-            }
-            // How long this recording has been going. It is the one number
-            // the button has, and at full size there is room for it.
-            halo?.seconds = since.toInt()
-            ui.postDelayed(this, 45)
-        }
-    }
-
-    private var began = 0L
+    private var state = Halo.Mood.WAITING
 
     companion object {
         /**
-         * How long a pause has to be before the words go.
-         *
-         * Named here rather than written into the call, so the test that says
-         * four seconds of thinking is safe reads the same number the button
-         * uses. One that makes up its own goes on passing while the app does
-         * something else, which is exactly what happened at two seconds.
+         * How long a pause has to be before the words go. Thinking mid-sentence is the point of
+         * the thing: two seconds was tried, and it is a pause and not an ending.
          */
         const val HANG = 5f
         const val MOST = 120f
 
-        /**
-         * Whether the button belongs on screen.
-         *
-         * It used to be always, which is a button sitting over whatever you
-         * are reading all day so that it is there for the few seconds you are
-         * typing. It follows the cursor now.
-         *
-         * [watching] is whether the accessibility service is running, because
-         * without it there is no way to know what has focus. Showing it always
-         * is wrong sometimes; showing it never is wrong always.
-         */
-        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false): Boolean = when {
-            // Focus moves for all sorts of reasons and none of them are a
-            // reason to take away a recording in progress.
+        /** After a key: soon for the words that are finished, and later for the one being typed. */
+        private const val SOON = 120L
+        private const val SETTLED = 600L
+        private const val UNDO = 4000L
+        private const val AGAIN = 3000L
+
+        /** More than this is not checked while it is typed. */
+        private const val LONG = 20_000
+
+        private const val ACROSS = 48f      // dp: the control
+        private const val AROUND = 8f       // and the room its shadow and the voice have around it
+        private const val NUMBER = 32f
+
+        /** Whether it belongs on screen. A recording is never taken away because focus moved. */
+        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false, hidden: Boolean = false): Boolean = when {
             mood == Halo.Mood.LISTENING || mood == Halo.Mood.WORKING -> true
             // Erle's own pages have a ring of their own.
-            here -> false
+            here || hidden -> false
             !watching -> true
             else -> focused
         }
 
+        private var live: Bubble? = null
         private var here = false
 
         /** One of Erle's own pages came to the front, or left it. */
-        fun here(on: Boolean) { here = on; Inserter.onFocus?.invoke(Inserter.focused) }
+        fun here(on: Boolean) { here = on; again() }
+
+        fun again() { live?.draw() }
+
+        /** The app it is hidden in, if a field of that app has the caret or had it a moment ago. */
+        fun hiddenHere(): String? = live?.run {
+            left?.takeIf { (field != null || SystemClock.elapsedRealtime() - leftAt < AGAIN) && Config.hidden(this, it) }
+        }
 
         const val CHANNEL = "erle.bubble.quiet"
         const val HIDE = "no.michelli.erle.HIDE"
-        fun start(c: Context) {
-            val i = Intent(c, Bubble::class.java)
-            c.startForegroundService(i)
-        }
+        fun start(c: Context) { c.startForegroundService(Intent(c, Bubble::class.java)) }
         fun stop(c: Context) = c.stopService(Intent(c, Bubble::class.java))
 
-        /**
-         * Put it on screen if it was asked for and Android allows it.
-         *
-         * Called wherever the app comes to the front, so the button that was turned
-         * on is there after a reboot without going to look for a switch.
-         */
+        /** Put it on screen if it was asked for and Android allows it. */
         fun asWanted(c: Context) {
             if (Config.floating(c) && Mic.allowed(c) && android.provider.Settings.canDrawOverlays(c)) start(c)
         }
@@ -135,8 +97,6 @@ class Bubble : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (i?.action == HIDE) {
-            // It was dismissed, so it stays dismissed. Coming back is a
-            // deliberate act, not something the next app launch decides.
             Config.saveFloating(this, false)
             stopSelf()
         }
@@ -146,17 +106,16 @@ class Bubble : Service() {
     override fun onCreate() {
         super.onCreate()
         startForeground(2, notice())
-        show()
+        live = this
+        Shelf.warm(this)
+        Shelf.told += shelf
+        Inserter.onField = { now -> ui.post { told(now) } }
+        draw()
     }
 
     private fun notice(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Erle", NotificationManager.IMPORTANCE_LOW).apply {
-                // An ongoing service notice is not an unread message. The badge
-                // it put on the launcher icon looked like something to go
-                // and deal with, and there was nothing to deal with.
-                setShowBadge(false)
-            })
+            NotificationChannel(CHANNEL, "Erle", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val hide = PendingIntent.getService(
             this, 0, Intent(this, Bubble::class.java).setAction(HIDE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -168,130 +127,400 @@ class Bubble : Service() {
             .build()
     }
 
-    private fun show() {
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val ring = Halo(this)
-        // A third of its size until it is doing something.
-        //
-        // At full size it sits in the way and gets pressed by accident, which
-        // starts a recording nobody asked for on top of whatever was
-        // actually reaching for. Small is a worse target on purpose: the only
-        // press it needs to catch reliably is the deliberate one, and the
-        // second press, which happens while it is already large.
-        //
-        // Full size is bigger than the ring at rest, because the edge swells
-        // outwards when someone speaks and a window sized to the quiet state
-        // would clip the loud one.
-        val p = WindowManager.LayoutParams(
-            small(), small(),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            // Not focusable, so tapping it does not steal focus from the field
-            // you are dictating into. If it took focus there would be nothing
-            // focused to put the words in.
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 24; y = 400
-        }
+    override fun onDestroy() {
+        live = null
+        Shelf.told -= shelf
+        Inserter.onField = null
+        ui.removeCallbacksAndMessages(null)
+        mic?.stop()
+        shelve()
+        takeDown()
+        super.onDestroy()
+    }
 
-        // Drag to move, tap to toggle. A button fixed where it was put is a
-        // button that eventually sits on top of the thing you need.
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
-        ring.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y; moved = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
-                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
-                    p.x = startX + dx; p.y = startY + dy
-                    wm.updateViewLayout(ring, p)
-                }
-                MotionEvent.ACTION_UP -> if (!moved) toggle()
+    // ── the field, and what was found in it ─────────────────────────────────
+
+    private var field: Field? = null
+    private var left: String? = null
+    private var leftAt = 0L
+
+    /** What may be wrong in the field, by the rules here, and what the editor said when it was asked. */
+    private var finds: List<Find> = emptyList()
+    private var edits: List<Find> = emptyList()
+    private var checked: String? = null
+    private var typing = false
+
+    /** Words the writer has kept, by app. In memory only: they are out of somebody's messages. */
+    private val kept = HashMap<String, MutableSet<String>>()
+
+    private fun told(now: Field?) {
+        val was = field
+        field = now
+        if (now == null) {
+            if (was != null) { forget(); leftAt = SystemClock.elapsedRealtime() }
+            draw()
+            return
+        }
+        left = now.app
+        if (was?.id != now.id) {
+            forget()
+            settle()
+        } else if (was.text != now.text) {
+            finds = Finds.still(was.text, now.text, finds)
+            edits = Finds.still(was.text, now.text, edits)
+            // Typing on closes the strip. A fix of ours does not.
+            if (now.text != mine) { fixing = false; undo = null; typing = true }
+            ui.removeCallbacks(check)
+            ui.removeCallbacks(settled)
+            if (now.text == mine) check.run() else { ui.postDelayed(check, SOON); ui.postDelayed(settled, SETTLED) }
+        }
+        draw()
+    }
+
+    private fun forget() {
+        finds = emptyList()
+        edits = emptyList()
+        checked = null
+        fixing = false
+        undo = null
+        mine = null
+        ui.removeCallbacks(check)
+        ui.removeCallbacks(settled)
+    }
+
+    private val settled = Runnable { settle() }
+    private fun settle() { typing = false; check.run(); draw() }
+
+    private val check = Runnable {
+        val now = field ?: return@Runnable
+        if (now.text == checked || now.text.length > LONG || Config.hidden(this, now.app)) return@Runnable
+        Shelf.checkOnce(this, now.text) { found ->
+            ui.post {
+                if (found == null || field?.id != now.id || field?.text != now.text) return@post
+                finds = found
+                checked = now.text
+                draw()
             }
-            true
         }
-        wm.addView(ring, p)
-        halo = ring
-        params = p
-
-        // Follow the cursor. The window stays; only what is drawn comes and
-        // goes, so appearing again is instant and the state is never lost.
-        Inserter.onFocus = { ui.post { follow() } }
-        follow()
     }
 
-    /** On screen when there is something to type into. See [wanted]. */
-    private fun follow() {
-        halo?.visibility =
-            if (wanted(Inserter.focused, state, Inserter.running(), here)) View.VISIBLE
-            else View.GONE
+    /** What to show: not what was kept, and not the word that is still being typed. */
+    private fun shown(): List<Find> {
+        val now = field ?: return emptyList()
+        val all = edits.ifEmpty { finds }
+        return all.filterNot { it.was in kept[now.app].orEmpty() || typing && it.end == now.at }
     }
 
-    private fun full() = (104 * resources.displayMetrics.density).toInt()
-    // A third of the working size, found by trying it: big enough to
-    // hit on purpose and small enough not to be hit by accident.
-    private fun small() = (34 * resources.displayMetrics.density).toInt()
+    // ── the windows ─────────────────────────────────────────────────────────
 
-    /**
-     * Grow while it is working, shrink when it is not, about its own centre.
-     *
-     * About the centre because the window is positioned by its top left, and
-     * resizing without correcting for that walks the button up and to the left
-     * a little every time it is used.
-     *
-     * Over a quarter of a second, matching the ring's own move between states,
-     * so the window and what is drawn in it arrive together. Snapping the
-     * window while the drawing eased across read as two separate things
-     * happening to the same corner of the screen.
-     */
-    private fun resize(big: Boolean) {
-        val p = params ?: return
-        val ring = halo ?: return
-        val want = if (big) full() else small()
-        if (p.width == want) return
-        grow?.cancel()
-        val from = p.width
-        grow = android.animation.ValueAnimator.ofInt(from, want).apply {
-            duration = 260
-            interpolator = android.view.animation.DecelerateInterpolator(1.4f)
-            addUpdateListener {
-                val n = it.animatedValue as Int
-                val was = p.width
-                p.x += (was - n) / 2
-                p.y += (was - n) / 2
-                p.width = n
-                p.height = n
-                try {
-                    (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
-                        .updateViewLayout(ring, p)
-                } catch (e: Exception) {
-                    // The window has gone mid-move. Nothing to resize.
-                    it.cancel()
-                }
+    /** Over the keyboard only the accessibility service may draw, so the windows are its, when it runs. */
+    private var owner: Context? = null
+    private val manager get() = owner!!.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val up = HashMap<View, WindowManager.LayoutParams>()
+
+    private lateinit var pill: LinearLayout
+    private lateinit var number: TextView
+    private lateinit var control: Control
+    private lateinit var strip: Strip
+    private lateinit var waves: Waves
+    private lateinit var zone: TextView
+
+    private fun dp(n: Float) = Look.dp(this, n)
+
+    private fun make(on: Context) {
+        owner = on
+        number = Look.label(TextView(this), 17f, Look.ink(this)).apply {
+            gravity = Gravity.CENTER
+            fontFeatureSettings = "tnum"
+        }
+        control = Control(this)
+        pill = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dp(ACROSS / 2).toFloat(); setColor(Look.float(this@Bubble)) }
+            addView(number, LinearLayout.LayoutParams(dp(ACROSS), dp(NUMBER)))
+            // The voice swells past the circle, so the circle's view is larger than the circle.
+            addView(control, LinearLayout.LayoutParams(dp(ACROSS + 2 * AROUND), dp(ACROSS + 2 * AROUND)).apply {
+                val out = -dp(AROUND); setMargins(out, out, out, out)
+            })
+            clipChildren = false
+            elevation = dp(6f).toFloat()
+        }
+        strip = Strip(this, ::take, ::keep)
+        waves = Waves(this)
+        zone = Look.label(TextView(this), 17f, Look.ink(this)).apply { text = getString(R.string.hide); gravity = Gravity.CENTER }
+        touch()
+    }
+
+    /** The pill in a frame with room for its shadow. */
+    private val frame by lazy {
+        FrameLayout(this).apply {
+            val room = dp(AROUND)
+            setPadding(room, room, room, room)
+            clipChildren = false
+            clipToPadding = false
+        }
+    }
+
+    private fun params(wide: Int, high: Int, touchable: Boolean) = WindowManager.LayoutParams(
+        wide, high,
+        if (owner is Inserter) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY,
+        // Never focusable, or the field would lose the caret to it.
+        FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or if (touchable) 0 else FLAG_NOT_TOUCHABLE,
+        PixelFormat.TRANSLUCENT).apply {
+        gravity = Gravity.TOP or Gravity.START
+        // Places are counted from the corner of the screen, as the places of fields are.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                                    else LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
+
+    private fun put(view: View, x: Int, y: Int, wide: Int, high: Int, touchable: Boolean = true) {
+        val p = up[view]
+        if (p == null) {
+            up[view] = params(wide, high, touchable).also { it.x = x; it.y = y; manager.addView(view, it) }
+        } else if (p.x != x || p.y != y || p.width != wide || p.height != high) {
+            p.x = x; p.y = y; p.width = wide; p.height = high
+            manager.updateViewLayout(view, p)
+        }
+    }
+
+    private fun drop(view: View) {
+        if (up.remove(view) != null) try { manager.removeViewImmediate(view) } catch (e: Exception) { /* its service has gone, and it with that */ }
+    }
+
+    private fun takeDown() { up.keys.toList().forEach(::drop) }
+
+    private val screen: Box
+        get() {
+            val size = Point().also { @Suppress("DEPRECATION") manager.defaultDisplay.getRealSize(it) }
+            return Box(0, dp(32f), size.x, size.y - dp(24f))
+        }
+
+    private fun draw() {
+        val on = Inserter.over ?: this
+        if (owner !== on) {
+            if (owner != null) takeDown()
+            make(on)
+            frame.removeAllViews()
+            frame.addView(pill)
+        }
+        val now = field
+        if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app))) { takeDown(); return }
+
+        val found = shown()
+        control.mood = state
+        control.good = now != null && found.isEmpty() && now.text == checked && now.text.isNotBlank()
+        control.contentDescription = getString(if (state == Halo.Mood.LISTENING) R.string.stop else R.string.tap)
+        number.text = found.size.toString()
+        number.contentDescription = resources.getQuantityString(R.plurals.found, found.size, found.size)
+        number.visibility = if (found.isEmpty() || state == Halo.Mood.LISTENING) View.GONE else View.VISIBLE
+        if (!dragging) stand(now)
+
+        val next = found.firstOrNull()
+        if (next == null) fixing = false
+        val back = undo
+        when {
+            now == null -> drop(strip)
+            fixing -> { strip.offer(next!!); lay(now) }
+            back != null -> { strip.say("Undo") { undone(now, back) }; lay(now) }
+            word != null -> { strip.say(word!!); lay(now) }
+            else -> drop(strip)
+        }
+        underline(now, found, next.takeIf { fixing })
+    }
+
+    /** Where it stands: where it was dragged to in this app, or by the field. */
+    private fun stand(now: Field?) {
+        val size = dp(ACROSS)
+        val gap = dp(8f)
+        val placed = Config.place(this, now?.app ?: "")
+        val (x, y) = when {
+            now == null -> up[frame]?.let { it.x + dp(AROUND) to it.y + it.height - dp(AROUND) - size } ?: placed ?: (screen.left + gap to screen.bottom / 3)
+            placed != null -> placed.first to minOf(placed.second, (now.keys?.top ?: screen.bottom) - gap - size)
+            else -> Place.of(now.box, now.keys, screen, now.buttons, size, dp(ACROSS + NUMBER), gap)
+        }
+        place(x, y)
+    }
+
+    /** Put the circle at [x], [y]. The number goes on top of it, and the circle stays. */
+    private fun place(x: Int, y: Int) {
+        val size = dp(ACROSS)
+        val more = if (number.visibility == View.VISIBLE) dp(NUMBER) else 0
+        val around = dp(AROUND)
+        // Before it, so that the control is dragged over it and not under.
+        if (zone !in up) { zone.visibility = View.GONE; put(zone, 0, low, MATCH_PARENT, dp(96f), touchable = false) }
+        put(frame, x - around, y - more - around, size + 2 * around, size + more + 2 * around)
+    }
+
+    /** On the keyboard's own row of suggestions, so that it is never over the text. */
+    private fun lay(now: Field) {
+        val high = dp(Strip.HIGH)
+        val y = now.keys?.top ?: if (now.box.bottom + high < screen.bottom) now.box.bottom else now.box.top - high
+        put(strip, 0, y, screen.right, WRAP_CONTENT)
+    }
+
+    private fun underline(now: Field?, found: List<Find>, offered: Find?) {
+        if (now == null || found.isEmpty()) { drop(waves); return }
+        Inserter.where(now.text, found.take(40)) { all ->
+            ui.post {
+                if (field?.text != now.text || !up.containsKey(frame)) return@post
+                if (all.isEmpty()) { drop(waves); return@post }
+                waves.show(all, offered)
+                put(waves, 0, 0, MATCH_PARENT, MATCH_PARENT, touchable = false)
             }
-            start()
         }
     }
 
-    private fun paint(next: Halo.Mood) {
-        state = next
-        halo?.mood(next)
-        resize(next == Halo.Mood.LISTENING || next == Halo.Mood.WORKING)
-        // A recording keeps it on screen whatever the focus is doing.
-        follow()
+    // ── pressing, holding, dragging ─────────────────────────────────────────
+
+    private var dragging = false
+
+    private fun touch() {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        fun on(view: View, pressed: () -> Unit, held: () -> Unit) {
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var over = false
+            val hold = Runnable { over = true; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); held() }
+            view.setOnClickListener { pressed() }
+            view.setOnTouchListener { _, e ->
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val p = up[frame] ?: return@setOnTouchListener false
+                        over = false
+                        downX = e.rawX; downY = e.rawY
+                        startX = p.x + dp(AROUND); startY = p.y + p.height - dp(AROUND) - dp(ACROSS)
+                        ui.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
+                        if (!dragging && !over && (abs(dx) > slop || abs(dy) > slop)) { dragging = true; ui.removeCallbacks(hold) }
+                        if (dragging) { place(startX + dx, startY + dy); aim(e.rawY.toInt()) }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        ui.removeCallbacks(hold)
+                        when {
+                            dragging -> { dragging = false; dropped(startX + (e.rawX - downX).toInt(), startY + (e.rawY - downY).toInt(), e.rawY.toInt()) }
+                            !over && e.action == MotionEvent.ACTION_UP -> view.performClick()
+                        }
+                    }
+                }
+                true
+            }
+        }
+        on(control, ::toggle, ::edit)
+        on(number, { fixing = !fixing; undo = null; draw() }, ::edit)
     }
+
+    private val low get() = screen.bottom + dp(24f) - dp(96f)
+
+    /** Dragged down to here, it is hidden in this app. The tile brings it back. */
+    private fun aim(y: Int) {
+        if (field == null) return
+        val there = y > low
+        zone.setBackgroundColor(if (there) Look.ink(this) else Look.rule(this))
+        zone.setTextColor(if (there) Look.onInk(this) else Look.ink(this))
+        zone.visibility = View.VISIBLE
+    }
+
+    private fun dropped(x: Int, y: Int, finger: Int) {
+        zone.visibility = View.GONE
+        val app = field?.app
+        if (app != null && finger > low) Config.hide(this, app, true)
+        else Config.savePlace(this, app ?: "", x.coerceIn(0, screen.right - dp(ACROSS)), y.coerceIn(screen.top, screen.bottom - dp(ACROSS)))
+        draw()
+    }
+
+    // ── fixing ──────────────────────────────────────────────────────────────
+
+    private var fixing = false
+
+    /** What the field reads because of a fix here, and what it read before. */
+    private var mine: String? = null
+    private var undo: String? = null
+
+    /** Something to say on the strip for a moment. */
+    private var word: String? = null
+
+    private val quiet = Runnable { undo = null; word = null; draw() }
+    private fun briefly() { ui.removeCallbacks(quiet); ui.postDelayed(quiet, UNDO) }
+
+    private fun take(find: Find, offer: String) {
+        val now = field ?: return
+        mine = now.text.replaceRange(find.start, find.end, offer)
+        Inserter.fix(now.text, find, offer) { text ->
+            ui.post {
+                if (text == null) {
+                    copy(now.text.replaceRange(find.start, find.end, offer))
+                    fixing = false
+                    word = "Copied"
+                } else undo = now.text
+                briefly()
+                draw()
+            }
+        }
+    }
+
+    private fun keep(find: Find) {
+        val app = field?.app ?: return
+        kept.getOrPut(app) { HashSet() } += find.was
+        draw()
+    }
+
+    private fun undone(now: Field, was: String) {
+        undo = null
+        mine = was
+        Inserter.back(now.text, was) { ui.post { draw() } }
+    }
+
+    /** Held: the laptop's editor reads the field. */
+    private fun edit() {
+        val now = field ?: return
+        if (state != Halo.Mood.WAITING && state != Halo.Mood.GONE || now.text.isBlank()) return
+        paint(Halo.Mood.WORKING)
+        Thread {
+            val reply = Laptop.ask(Config.host(this), "/edit", Config.key(this), now.text.toByteArray(), "text/plain; charset=utf-8", 90_000)
+            val said = (reply as? Laptop.Reply.Body)?.let { try { Finds.edits(now.text, it.text) } catch (e: Exception) { null } }
+            ui.post {
+                val same = field?.id == now.id
+                if (same && said != null) { edits = Finds.still(now.text, field!!.text, said); fixing = edits.isNotEmpty() }
+                word = when {
+                    said != null -> if (said.isEmpty()) "Nothing to change" else null
+                    reply is Laptop.Reply.Failed && reply.error == "no editor" -> "The editor is off on the laptop"
+                    reply is Laptop.Reply.Failed && reply.error.isEmpty() -> reply.why
+                    else -> "The editor did not answer"
+                }
+                if (word != null) briefly()
+                paint(if (reply is Laptop.Reply.Failed && !reply.reached) Halo.Mood.GONE else Halo.Mood.WAITING)
+            }
+        }.start()
+    }
+
+    // ── speaking ────────────────────────────────────────────────────────────
+
+    private var mic: Mic? = null
+    private var detector: Detector? = null
+    private var began = 0L
+
+    /** Said, and not yet written out: the recording, and the field it was said into. Oldest first. */
+    private val said = ArrayDeque<Pair<ByteArray, String?>>()
+    private var asking = false
+
+    private val watch = object : Runnable {
+        override fun run() {
+            val m = mic ?: return
+            val peak = m.peak()
+            control.hear(Mic.shown(peak))
+            val since = (SystemClock.elapsedRealtime() - began) / 1000f
+            if (detector?.hear(Mic.loudness(peak), since) == Detector.Cut.SHIP) { send(); return }
+            ui.postDelayed(this, 45)
+        }
+    }
+
+    private fun paint(next: Halo.Mood) { state = next; draw() }
 
     private fun toggle() {
         when (state) {
             Halo.Mood.LISTENING -> send()
-            // Already talking to the laptop. A second recording here would
-            // race the one in flight and one of the two would be lost.
             Halo.Mood.WORKING -> { }
-            // A dot means the last attempt found nothing at the far end.
-            // Pressing it tries again, which is the only useful thing it can
-            // do, and if the laptop is back it becomes a ring again.
             else -> listen()
         }
     }
@@ -302,13 +531,11 @@ class Bubble : Service() {
             return
         }
         val m = Mic(this, "bubble.ogg")
-        if (!m.start()) {
-            say("The microphone did not start")
-            return
-        }
+        if (!m.start()) { say("The microphone did not start"); return }
         mic = m
-        began = android.os.SystemClock.elapsedRealtime()
+        began = SystemClock.elapsedRealtime()
         detector = Detector(hang = HANG, most = MOST)
+        fixing = false
         paint(Halo.Mood.LISTENING)
         ui.post(watch)
     }
@@ -319,47 +546,58 @@ class Bubble : Service() {
         detector = null
         ui.removeCallbacks(watch)
         val voice = m.stop()
-        // An arc while the laptop works. It can be a minute and a half, and a
-        // ring that went straight back to resting would look like a press
-        // that did nothing.
+        if (voice == null || voice.size < Desk.ENOUGH) { paint(Halo.Mood.WAITING); return }
+        said.addLast(voice to field?.id)
         paint(Halo.Mood.WORKING)
+        ask()
+    }
+
+    /** The oldest that is not written out, to the laptop. Tried again while it is out of reach. */
+    private fun ask() {
+        ui.removeCallbacks(again)
+        if (asking) return
+        val (voice, into) = said.firstOrNull() ?: return
+        asking = true
         Thread {
             val heard = Desk.heard(this, voice)
-            ui.post { place(heard) }
+            ui.post {
+                asking = false
+                // Shelved while it was asked about, and then it is written out there.
+                if (said.firstOrNull()?.first !== voice) return@post
+                val away = heard is Heard.Trouble && !heard.reached
+                if (away) {
+                    if (field?.id != into) shelve() else ui.postDelayed(again, AGAIN)
+                } else {
+                    said.removeFirst()
+                    land(heard, into)
+                }
+                if (state != Halo.Mood.LISTENING) paint(if (away) Halo.Mood.GONE else if (said.isEmpty()) Halo.Mood.WAITING else Halo.Mood.WORKING)
+                if (!away) ask()
+            }
         }.start()
     }
 
-    private fun place(heard: Heard) {
-        // Nothing at the far end is the one failure that outlasts the press,
-        // so it is the one the ring keeps showing.
-        paint(if (heard is Heard.Trouble && !heard.reached) Halo.Mood.GONE
-              else Halo.Mood.WAITING)
+    private val again = Runnable { ask() }
+
+    /** The laptop has answered somebody else here. */
+    private val shelf: () -> Unit = { if (state == Halo.Mood.GONE && said.isEmpty() && Shelf.trouble == null) paint(Halo.Mood.WAITING) }
+
+    /** Nobody is waiting for the words in that field any more: into the day's document they go. */
+    private fun shelve() {
+        val day = LocalDate.now().toString()
+        while (said.isNotEmpty()) Shelf.say(this, day, "", said.removeFirst().first)
+    }
+
+    private fun land(heard: Heard, into: String?) {
         when (heard) {
             is Heard.Silence -> say(heard.why)
-            is Heard.Trouble -> say(heard.why, long = true)
-            is Heard.Words -> if (!Inserter.insert(heard.text)) {
-                // No accessibility service, or nothing focused. The words are
-                // not lost, they just need a paste.
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
-                say("Copied")
-            }
+            is Heard.Trouble -> say(heard.why)
+            is Heard.Words -> if (field?.id != into || !Inserter.insert(heard.text)) { copy(heard.text); say("Copied") }
         }
     }
 
-    private fun say(what: String, long: Boolean = false) =
-        Toast.makeText(this, what,
-                       if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    private fun copy(text: String) =
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Erle", text))
 
-    override fun onDestroy() {
-        Inserter.onFocus = null
-        grow?.cancel()
-        grow = null
-        ui.removeCallbacks(watch)
-        mic?.stop()
-        try { halo?.let {
-            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) } } catch (e: Exception) {}
-        halo = null
-        super.onDestroy()
-    }
+    private fun say(what: String) = Toast.makeText(this, what, Toast.LENGTH_LONG).show()
 }

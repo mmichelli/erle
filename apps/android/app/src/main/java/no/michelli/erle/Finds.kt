@@ -2,8 +2,8 @@ package no.michelli.erle
 
 import org.json.JSONObject
 
-/** A word that may be wrong, as a place in a text, and what could stand there instead. */
-data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>)
+/** A word that may be wrong, as a place in a text, and what could stand there instead. An editor says [why]. */
+data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "")
 
 /** What the laptop finds in the words of a page. It is asked about each line once. */
 object Finds {
@@ -48,6 +48,30 @@ object Finds {
                 .map { it.copy(start = it.start + row.start, end = it.end + row.start) }
                 .filterNot { it.end == typing }
         }
+
+    /** What the laptop's editor suggests about a whole text. */
+    fun edits(text: String, answer: String): List<Find> {
+        val all = JSONObject(answer).getJSONArray("suggestions")
+        return (0 until all.length()).map { all.getJSONObject(it) }.map { one ->
+            val start = text.offsetByCodePoints(0, one.getInt("start"))
+            val end = text.offsetByCodePoints(0, one.getInt("end"))
+            val offers = one.getJSONArray("offers").let { offers -> (0 until offers.length()).map { offers.getString(it) } }
+            Find(start, end, text.substring(start, end), offers, one.getString("why"))
+        }.sortedBy { it.start }
+    }
+
+    /** Those of [finds] that still stand when [from] has become [to], where they stand now. */
+    fun still(from: String, to: String, finds: List<Find>): List<Find> {
+        val (start, end, put) = Sheet.change(from, to) ?: return finds
+        val moved = put.length - (end - start)
+        return finds.mapNotNull {
+            when {
+                it.end < start -> it
+                it.start > end -> it.copy(start = it.start + moved, end = it.end + moved)
+                else -> null
+            }
+        }
+    }
 
     /** The one to offer: under the cursor, or else the last one before it on its line. */
     fun near(text: String, all: List<Find>, at: Int): Find? =

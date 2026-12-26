@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- It listens for nothing. No event types, no feedback, no content retrieval
-     beyond the one node it is asked to fill. The only capability it needs is
-     the one that lets it set text on the focused field. -->
+<!-- Told when the field with the caret changes, or moves on the screen. The windows are asked for
+     to know where the keyboard is. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewFocused|typeViewClicked|typeWindowStateChanged"
+    android:accessibilityEventTypes="typeViewFocused|typeViewClicked|typeViewTextChanged|typeViewTextSelectionChanged|typeViewScrolled|typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/inserter_note"
-    android:notificationTimeout="100"/>
+    android:notificationTimeout="30"/>

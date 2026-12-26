@@ -135,18 +135,9 @@ class Page : AppCompatActivity() {
         offered = next
         if (same) return
         strip.removeAllViews()
-        for (offer in next?.offers.orEmpty().take(3)) strip.addView(answer(offer, Look.ink(this)) { take(offer) })
-        if (next != null) strip.addView(answer("Keep mine", Look.faint(this)) { keep() })
+        for (offer in next?.offers.orEmpty().take(3)) strip.addView(Look.answer(this, offer, Look.ink(this)) { take(offer) })
+        if (next != null) strip.addView(Look.answer(this, "Keep mine", Look.faint(this)) { keep() })
         (strip.parent as View).visibility = if (next == null) View.GONE else View.VISIBLE
-    }
-
-    private fun answer(words: String, colour: Int, pressed: () -> Unit) = Look.label(TextView(this), 17f, colour).apply {
-        text = words
-        gravity = Gravity.CENTER
-        minHeight = Look.dp(context, 48f)
-        minWidth = Look.dp(context, 48f)
-        setPadding(Look.dp(context, 12f), 0, Look.dp(context, 12f), 0)
-        setOnClickListener { pressed() }
     }
 
     private val marking = Runnable { slips() }

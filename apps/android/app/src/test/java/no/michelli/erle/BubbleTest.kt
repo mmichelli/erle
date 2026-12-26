@@ -48,4 +48,9 @@ class BubbleTest {
     @Test fun `a dead far end still hides when there is no field`() {
         assertFalse(Bubble.wanted(focused = false, mood = Halo.Mood.GONE, watching = true))
     }
+
+    @Test fun `hidden in this app, but not while it is listening`() {
+        assertFalse(Bubble.wanted(focused = true, mood = Halo.Mood.WAITING, watching = true, hidden = true))
+        assertTrue(Bubble.wanted(focused = true, mood = Halo.Mood.LISTENING, watching = true, hidden = true))
+    }
 }

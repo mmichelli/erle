@@ -1,6 +1,8 @@
 package no.michelli.erle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -74,5 +76,20 @@ class InserterTest {
 
     @Test fun `nothing goes into something that cannot be typed into`() {
         assertEquals(Inserter.Way.NONE, Inserter.way(editable = false, pasteable = true))
+    }
+
+    @Test fun `a password is one also while it is shown`() {
+        assertTrue(Inserter.secret(true, 0))
+        assertTrue(Inserter.secret(false, 0x91))        // text, visible password
+        assertTrue(Inserter.secret(false, 0x12))        // number, password
+        assertFalse(Inserter.secret(false, 0x1))
+        assertFalse(Inserter.secret(false, 0x21))       // an address for mail
+    }
+
+    @Test fun `spoken words do not run into the words around them`() {
+        assertEquals(" The path", Inserter.spaced("All is well.", 12, 12, "The path"))
+        assertEquals("The path", Inserter.spaced("All is well. ", 13, 13, "The path"))
+        assertEquals("The path ", Inserter.spaced("is quiet", 0, 0, "The path"))
+        assertEquals("The path", Inserter.spaced("", -1, -1, "The path"))
     }
 }

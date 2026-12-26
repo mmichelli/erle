@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
@@ -41,6 +42,10 @@ object Look {
 
     /** Working and not recording. The other hue, and the only other one. */
     fun calm(c: Context) = ContextCompat.getColor(c, R.color.calm)
+    /** Nothing found. */
+    fun good(c: Context) = ContextCompat.getColor(c, R.color.good)
+    /** What lies over another app. */
+    fun float(c: Context) = ContextCompat.getColor(c, R.color.lifted)
     fun onInk(c: Context) = ContextCompat.getColor(c, R.color.on_ink)
 
     // ── the voices ──────────────────────────────────────────────────────────
@@ -63,6 +68,16 @@ object Look {
         val round = TypedValue().also { c.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
         setBackgroundResource(round.resourceId)
         contentDescription = says
+        setOnClickListener { pressed() }
+    }
+
+    /** One of the answers on a strip: what could stand there, or an answer to it. */
+    fun answer(c: Context, words: String, colour: Int, pressed: () -> Unit) = label(TextView(c), 17f, colour).apply {
+        text = words
+        gravity = Gravity.CENTER
+        minHeight = dp(context, 48f)
+        minWidth = dp(context, 48f)
+        setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
         setOnClickListener { pressed() }
     }
 

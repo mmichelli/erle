@@ -212,21 +212,30 @@ So, in Erle:
 It places itself, from what the accessibility service can see: the focused field, the keyboard's
 window, and the buttons on the screen.
 
-1. **Next to the field.** Just above the field you are typing in, at the screen edge.
-2. **Away from Send.** On the side with fewer buttons; in most chat apps that is the left.
-3. **Never on top of** a button, the cursor, or the line being typed. If the only free place is
-   over something that can be pressed, it goes up the edge until it is clear.
-4. **It follows, but does not twitch.** When the keyboard opens or the field grows it moves once,
-   after things have settled.
-5. **Small while you type.** While keys are being pressed it is only the count; it opens to the
-   count and the microphone when you pause.
-6. **Your place wins.** Drag it and that place is remembered for that app. Placing itself is
-   only for apps where you have not said.
+1. **By the field.** Just above its start, at the left edge, which is away from Send. In a field
+   that fills the screen, in the lower right corner, where lines seldom end.
+2. **Not on a button.** It goes up until it is clear.
+3. **Your place wins.** Drag it and that place is remembered for that app.
 
-Where an app tells the service little about its screen (games, some web views), there is nothing
-to be smart with, and it falls back to the place you last left it. Not tried on a phone.
+Where an app tells the service nothing about its field there is no control. Web pages tell of
+their fields but not of their letters, so they have the number and the strip and no waves.
 
-Risks to check on a real phone before building:
+### The control, as built
+
+`Inserter.kt` reads the field and writes in it, `Bubble.kt` decides, `Place.kt` places. Tried in
+an emulator, in a messages app and in web pages; not on a real phone.
+
+- **Fast.** Measured in the emulator: a finished word is marked about 0.13 s after the key, of
+  which 0.12 is waiting for the next key. A fix stands in the field 6 ms after it is tapped.
+- **What leaves the phone.** What is said, and a field that was held for the editor. Checking is
+  done by the phone's own helper, and nothing it reads is written down.
+- **A fix sets the whole text of the field,** which is what Android offers. If the app does not
+  take that, the word is selected and pasted over, and if not that, the text is copied and the
+  strip says so. Setting it may drop bold and the like in a field that has them.
+- **The windows belong to the accessibility service,** because no other kind may lie over the
+  keyboard.
+
+Risks to check on a real phone:
 
 - Android limits what an accessibility service may be used for. Play's policy does not count a
   writing assistant as an accessibility tool, Android 13 and later make it harder to switch one

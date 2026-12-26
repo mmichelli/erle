@@ -42,4 +42,15 @@ class FindsTest {
         assertEquals(16, Finds.near(text, all, 23)?.start)
         assertEquals(null, Finds.near("x\ny", listOf(Find(0, 1, "x", listOf())), 3))
     }
+
+    @Test fun `what was found stays with its words while the text around them changes`() {
+        val finds = listOf(Find(0, 3, "teh", listOf("the")), Find(8, 11, "adn", listOf("and")))
+        assertEquals(listOf(finds[1].copy(start = 12, end = 15)), Finds.still("teh cat adn", "the big cat adn", finds))
+        assertEquals(finds, Finds.still("teh cat adn", "teh cat adn dog", finds.take(1)) + finds[1])
+    }
+
+    @Test fun `the editor counts characters, and gives a reason`() {
+        val told = """{"suggestions": [{"sort": "query", "start": 2, "end": 5, "why": "Which?", "offers": []}]}"""
+        assertEquals(listOf(Find(3, 6, "cat", emptyList(), "Which?")), Finds.edits("\uD83D\uDE00 cat", told))
+    }
 }

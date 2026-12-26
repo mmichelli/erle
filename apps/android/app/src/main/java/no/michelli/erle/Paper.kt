@@ -3,7 +3,6 @@ package no.michelli.erle
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
@@ -161,8 +160,7 @@ class Paper(c: Context) : AppCompatEditText(c) {
 
     private var finds: List<Find> = emptyList()
     private var offered: Find? = null
-    private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val path = Path()
+    private val wave = Wave(c)
     private val seen = Rect()
 
     /** Words that may be wrong, and the one that is on offer. */
@@ -200,29 +198,13 @@ class Paper(c: Context) : AppCompatEditText(c) {
         val foot = lines.getLineEnd(lines.getLineForVertical(drawn.bottom - totalPaddingTop))
         for (find in finds) {
             if (find.end > lines.text.length || find.end < top || find.start > foot) continue
-            pen.color = if (find == offered) Look.ink(context) else Look.faint(context)
-            pen.strokeWidth = resources.displayMetrics.density * if (find == offered) 1.25f else 1f
             // A word broken over two lines has its mark on both.
             for (line in lines.getLineForOffset(find.start)..lines.getLineForOffset(find.end)) {
                 val from = if (find.start > lines.getLineStart(line)) lines.getPrimaryHorizontal(find.start) else lines.getLineLeft(line)
                 val to = if (find.end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(find.end) else lines.getLineRight(line)
-                wave(canvas, totalPaddingLeft + from, totalPaddingLeft + to, totalPaddingTop + lines.getLineBaseline(line) + Look.dp(context, 5f).toFloat())
+                wave.draw(canvas, totalPaddingLeft + from, totalPaddingLeft + to, totalPaddingTop + lines.getLineBaseline(line) + Look.dp(context, 5f).toFloat(), find == offered)
             }
         }
-    }
-
-    /** The one mark for a word that was found: a thin wave under it. */
-    private fun wave(canvas: Canvas, from: Float, to: Float, y: Float) {
-        val half = Look.dp(context, 3f).toFloat()
-        path.reset()
-        path.moveTo(from, y)
-        var x = from
-        var rise = -Look.dp(context, 2.5f).toFloat()
-        while (x < to) { path.rQuadTo(half / 2, rise, half, 0f); x += half; rise = -rise }
-        canvas.save()
-        canvas.clipRect(from, y - half, to, y + half)
-        canvas.drawPath(path, pen)
-        canvas.restore()
     }
 
     /** The lines that are not on the laptop, in lighter ink. */

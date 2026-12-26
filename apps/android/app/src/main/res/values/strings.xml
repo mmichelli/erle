@@ -2,8 +2,11 @@
     <string name="app_name">Erle</string>
     <string name="tap">Talk</string>
     <string name="listening">Listening</string>
-    <string name="inserter_note">Puts your words in the focused field. Some fields have to be read first. Nothing is kept or sent.</string>
+    <string name="inserter_note">Checks the field you type in, on this phone, and puts your words in it. Never a password. Nothing is kept. Hold the button and the field goes to your laptop, for the editor.</string>
     <string name="sending">Sending</string>
+    <string name="show_button">Show button</string>
+    <string name="hide">Hide</string>
+    <plurals name="found"><item quantity="one">%d to look at</item><item quantity="other">%d to look at</item></plurals>
     <string name="stop">Stop</string>
     <string name="cancel">Cancel</string>
     <string name="back">Other keyboard</string>
