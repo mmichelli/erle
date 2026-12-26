@@ -1,0 +1,373 @@
+//! The document: blocks, who put the words in each, and every change as one line that can be
+//! taken back.
+//!
+//! The spine is the truth. The Markdown note in the folder is rendered from it and stays plain,
+//! so it opens in anything. Nothing changes a document except an `Op` through `apply`, and
+//! `apply` is where the rules are: a machine may not write over what was done by hand, a repair
+//! may not bring a word, and undo takes back Erle's own last change and nothing older than a
+//! hand edit.
+
+use crate::yours;
+
+pub type BlockId = u32;
+
+/// Who put the words there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Spoken, as heard.
+    Said,
+    /// Spoken, then tidied: capitals, punctuation, a repeated word taken out. No word added.
+    Repaired,
+    /// An editor's suggestion that the writer accepted.
+    Edited,
+    /// Typed or changed by hand, in Erle or in the note itself.
+    Hand,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Said => "said",
+            Kind::Repaired => "repaired",
+            Kind::Edited => "edited",
+            Kind::Hand => "by hand",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub id: BlockId,
+    pub kind: Kind,
+    /// 0 is a paragraph; 1 to 3 are headings.
+    pub level: u8,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    /// A new block after `after`, or first.
+    Add { after: Option<BlockId>, level: u8, text: String, kind: Kind },
+    /// Other words in one block.
+    Rework { id: BlockId, text: String, kind: Kind },
+    /// One block to after `after`, or first.
+    Move { id: BlockId, after: Option<BlockId> },
+    /// A paragraph to a heading, a heading to a paragraph or another level.
+    Promote { id: BlockId, level: u8 },
+    Cut { id: BlockId },
+    /// The note was changed outside Erle. What differs is now by hand.
+    Absorb { markdown: String },
+    Undo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The block named is not there.
+    NoSuchBlock,
+    /// Nothing to say, or a level that is not one.
+    Empty,
+    /// A repair brought a word that was not said.
+    NotYourWords,
+    /// A machine may not write over what was done by hand.
+    ByHand,
+    /// There is nothing of Erle's to take back.
+    NothingToUndo,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Entry {
+    /// What is written in the journal: what changed and by whom, never the words.
+    line: String,
+    /// The blocks as they were. `None` is a hand edit: undo does not go past it.
+    before: Option<Vec<Block>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Spine {
+    blocks: Vec<Block>,
+    next: BlockId,
+    journal: Vec<Entry>,
+}
+
+fn count(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+impl Spine {
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The journal, oldest first: one line for each change.
+    pub fn journal(&self) -> Vec<&str> {
+        self.journal.iter().map(|e| e.line.as_str()).collect()
+    }
+
+    fn at(&self, id: BlockId) -> Result<usize, Refused> {
+        self.blocks.iter().position(|b| b.id == id).ok_or(Refused::NoSuchBlock)
+    }
+
+    /// Where a block lands when it goes after `after`.
+    fn slot(&self, after: Option<BlockId>) -> Result<usize, Refused> {
+        after.map_or(Ok(0), |id| self.at(id).map(|at| at + 1))
+    }
+
+    /// The note: headings and paragraphs, a blank line between, nothing else.
+    pub fn markdown(&self) -> String {
+        let mut out = String::new();
+        for block in &self.blocks {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&"#".repeat(block.level as usize));
+            if block.level > 0 {
+                out.push(' ');
+            }
+            out.push_str(&block.text);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// How many words stand in the document for each kind: whose words it is.
+    pub fn whose(&self) -> [(Kind, usize); 4] {
+        [Kind::Said, Kind::Repaired, Kind::Edited, Kind::Hand].map(|k| (k, self.blocks.iter().filter(|b| b.kind == k).map(|b| count(&b.text)).sum()))
+    }
+}
+
+/// A note read as blocks: `#` to `###` are headings, and lines with no blank line between them
+/// are one paragraph.
+fn read(markdown: &str) -> Vec<(u8, String)> {
+    let mut blocks: Vec<(u8, String)> = Vec::new();
+    let mut open = false;
+    for line in markdown.lines() {
+        let line = line.trim();
+        let hashes = line.chars().take_while(|c| *c == '#').count();
+        if line.is_empty() {
+            open = false;
+        } else if (1..=3).contains(&hashes) && line[hashes..].starts_with(' ') {
+            blocks.push((hashes as u8, line[hashes..].trim().to_string()));
+            open = false;
+        } else if open {
+            let last = blocks.last_mut().expect("open means there is one");
+            last.1.push(' ');
+            last.1.push_str(line);
+        } else {
+            blocks.push((0, line.to_string()));
+            open = true;
+        }
+    }
+    blocks
+}
+
+/// The document after `op`, or why not. The document given is never changed.
+pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
+    let mut next = spine.clone();
+    let before = Some(spine.blocks.clone());
+    let line = match op {
+        Op::Add { after, level, text, kind } => {
+            let text = text.trim();
+            if text.is_empty() || *level > 3 {
+                return Err(Refused::Empty);
+            }
+            let slot = spine.slot(*after)?;
+            let id = spine.next;
+            next.next += 1;
+            next.blocks.insert(slot, Block { id, kind: *kind, level: *level, text: text.to_string() });
+            format!("add {id} {}, {} words", kind.name(), count(text))
+        }
+        Op::Rework { id, text, kind } => {
+            let at = spine.at(*id)?;
+            let text = text.trim();
+            if text.is_empty() {
+                return Err(Refused::Empty);
+            }
+            let was = &spine.blocks[at];
+            // Only the writer writes over the writer: by hand, or by accepting a suggestion.
+            if was.kind == Kind::Hand && matches!(kind, Kind::Said | Kind::Repaired) {
+                return Err(Refused::ByHand);
+            }
+            if *kind == Kind::Repaired && !yours::added(&was.text, text).is_empty() {
+                return Err(Refused::NotYourWords);
+            }
+            next.blocks[at].text = text.to_string();
+            next.blocks[at].kind = *kind;
+            format!("rework {id} {}, {} words to {}", kind.name(), count(&was.text), count(text))
+        }
+        Op::Move { id, after } => {
+            let from = spine.at(*id)?;
+            if *after == Some(*id) {
+                return Err(Refused::NoSuchBlock);
+            }
+            spine.slot(*after)?;
+            let block = next.blocks.remove(from);
+            let slot = next.slot(*after)?;
+            next.blocks.insert(slot, block);
+            format!("move {id}")
+        }
+        Op::Promote { id, level } => {
+            let at = spine.at(*id)?;
+            if *level > 3 {
+                return Err(Refused::Empty);
+            }
+            next.blocks[at].level = *level;
+            format!("promote {id} to {level}")
+        }
+        Op::Cut { id } => {
+            let at = spine.at(*id)?;
+            let cut = next.blocks.remove(at);
+            format!("cut {id} {}, {} words", cut.kind.name(), count(&cut.text))
+        }
+        Op::Absorb { markdown } => {
+            let read = read(markdown);
+            if read.iter().map(|(l, t)| (*l, t.as_str())).eq(spine.blocks.iter().map(|b| (b.level, b.text.as_str()))) {
+                return Ok(next); // nothing was changed out there
+            }
+            // A block still standing as it was keeps its number and whose it is. The rest is by hand.
+            let mut left: Vec<Block> = spine.blocks.clone();
+            let mut changed = 0;
+            next.blocks = read
+                .into_iter()
+                .map(|(level, text)| match left.iter().position(|b| b.text == text) {
+                    Some(at) => Block { level, ..left.remove(at) },
+                    None => {
+                        changed += 1;
+                        next.next += 1;
+                        Block { id: next.next - 1, kind: Kind::Hand, level, text }
+                    }
+                })
+                .collect();
+            next.journal.push(Entry { line: format!("by hand, outside: {changed} changed, {} gone", left.len()), before: None });
+            return Ok(next);
+        }
+        Op::Undo => {
+            let Some(Entry { before: Some(before), line }) = spine.journal.last().cloned() else {
+                return Err(Refused::NothingToUndo);
+            };
+            next.blocks = before;
+            next.journal.pop();
+            // What was taken back stays written down, and cannot itself be taken back.
+            next.journal.push(Entry { line: format!("took back: {line}"), before: None });
+            return Ok(next);
+        }
+    };
+    next.journal.push(Entry { line, before });
+    Ok(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(spine: &Spine, text: &str) -> Spine {
+        let after = spine.blocks().last().map(|b| b.id);
+        apply(spine, &Op::Add { after, level: 0, text: text.into(), kind: Kind::Said }).unwrap()
+    }
+
+    fn three() -> Spine {
+        let s = said(&Spine::default(), "the list goes out friday");
+        let s = said(&s, "its a big list");
+        said(&s, "i need you to check the numbers")
+    }
+
+    fn texts(s: &Spine) -> Vec<&str> {
+        s.blocks().iter().map(|b| b.text.as_str()).collect()
+    }
+
+    #[test]
+    fn what_is_said_is_added_in_order_and_written_down() {
+        let s = three();
+        assert_eq!(texts(&s), ["the list goes out friday", "its a big list", "i need you to check the numbers"]);
+        assert_eq!(s.journal()[1], "add 1 said, 4 words");
+        assert!(!s.journal().join(" ").contains("friday"), "the journal has no words in it");
+    }
+
+    #[test]
+    fn a_repair_may_tidy_but_not_bring_a_word() {
+        let s = three();
+        let tidy = apply(&s, &Op::Rework { id: 1, text: "It's a big list.".into(), kind: Kind::Repaired });
+        assert_eq!(tidy, Err(Refused::NotYourWords), "it's is not its");
+        let tidy = apply(&s, &Op::Rework { id: 0, text: "The list goes out Friday.".into(), kind: Kind::Repaired }).unwrap();
+        assert_eq!(tidy.blocks()[0].kind, Kind::Repaired);
+        assert_eq!(apply(&s, &Op::Rework { id: 0, text: "The full list goes out Friday.".into(), kind: Kind::Repaired }), Err(Refused::NotYourWords));
+    }
+
+    #[test]
+    fn a_machine_does_not_write_over_what_was_done_by_hand() {
+        let s = apply(&three(), &Op::Rework { id: 1, text: "It is a long list".into(), kind: Kind::Hand }).unwrap();
+        assert_eq!(apply(&s, &Op::Rework { id: 1, text: "it is a long list".into(), kind: Kind::Repaired }), Err(Refused::ByHand));
+        assert_eq!(apply(&s, &Op::Rework { id: 1, text: "it is long".into(), kind: Kind::Said }), Err(Refused::ByHand));
+        let accepted = apply(&s, &Op::Rework { id: 1, text: "It is a heavy list".into(), kind: Kind::Edited }).unwrap();
+        assert_eq!(accepted.blocks()[1].kind, Kind::Edited, "the writer accepting a suggestion is the writer");
+    }
+
+    #[test]
+    fn moving_and_promoting_change_no_words() {
+        let s = apply(&three(), &Op::Move { id: 2, after: None }).unwrap();
+        assert_eq!(texts(&s)[0], "i need you to check the numbers");
+        let s = apply(&s, &Op::Move { id: 2, after: Some(1) }).unwrap();
+        assert_eq!(texts(&s), ["the list goes out friday", "its a big list", "i need you to check the numbers"]);
+        let s = apply(&s, &Op::Promote { id: 0, level: 2 }).unwrap();
+        assert_eq!(s.markdown(), "## the list goes out friday\n\nits a big list\n\ni need you to check the numbers\n");
+        assert_eq!(apply(&s, &Op::Move { id: 1, after: Some(1) }), Err(Refused::NoSuchBlock));
+        assert_eq!(apply(&s, &Op::Move { id: 9, after: None }), Err(Refused::NoSuchBlock));
+    }
+
+    #[test]
+    fn undo_takes_back_exactly_the_last_change() {
+        let s = three();
+        let cut = apply(&s, &Op::Cut { id: 1 }).unwrap();
+        assert_eq!(cut.blocks().len(), 2);
+        let back = apply(&cut, &Op::Undo).unwrap();
+        assert_eq!(back.blocks(), s.blocks());
+        assert_eq!(back.journal().last().unwrap(), &"took back: cut 1 said, 4 words");
+        assert_eq!(apply(&back, &Op::Undo), Err(Refused::NothingToUndo), "a taking back is not taken back");
+    }
+
+    #[test]
+    fn undo_does_not_reach_past_a_hand_edit_in_the_note() {
+        let s = three();
+        let note = s.markdown().replace("its a big list", "It's a long list.");
+        let s = apply(&s, &Op::Absorb { markdown: note }).unwrap();
+        assert_eq!(s.blocks()[1].kind, Kind::Hand);
+        assert_eq!(s.blocks()[0].id, 0, "what was not touched keeps its number");
+        assert_eq!(s.blocks()[2].kind, Kind::Said);
+        assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo));
+        let s2 = said(&s, "and the totals");
+        assert_eq!(apply(&s2, &Op::Undo).unwrap().blocks(), s.blocks());
+    }
+
+    #[test]
+    fn a_note_nobody_touched_is_not_a_change() {
+        let s = three();
+        let same = apply(&s, &Op::Absorb { markdown: s.markdown() }).unwrap();
+        assert_eq!(same, s);
+    }
+
+    #[test]
+    fn the_note_reads_back_as_it_was_written() {
+        let s = apply(&three(), &Op::Promote { id: 0, level: 1 }).unwrap();
+        let fresh = apply(&Spine::default(), &Op::Absorb { markdown: s.markdown() }).unwrap();
+        assert_eq!(fresh.markdown(), s.markdown());
+        let wrapped = apply(&Spine::default(), &Op::Absorb { markdown: "# Title\nfirst line\nsecond line\n\n#hashtag stays a paragraph\n".into() }).unwrap();
+        assert_eq!(texts(&wrapped), ["Title", "first line second line", "#hashtag stays a paragraph"]);
+    }
+
+    #[test]
+    fn whose_words_are_counted() {
+        let s = three();
+        let s = apply(&s, &Op::Rework { id: 1, text: "It is a heavy list".into(), kind: Kind::Edited }).unwrap();
+        let s = apply(&s, &Op::Add { after: None, level: 1, text: "Friday".into(), kind: Kind::Hand }).unwrap();
+        assert_eq!(s.whose(), [(Kind::Said, 12), (Kind::Repaired, 0), (Kind::Edited, 5), (Kind::Hand, 1)]);
+    }
+
+    #[test]
+    fn nothing_and_nowhere_are_refused_and_change_nothing() {
+        let s = three();
+        assert_eq!(apply(&s, &Op::Add { after: None, level: 0, text: "  ".into(), kind: Kind::Said }), Err(Refused::Empty));
+        assert_eq!(apply(&s, &Op::Add { after: Some(7), level: 0, text: "x".into(), kind: Kind::Said }), Err(Refused::NoSuchBlock));
+        assert_eq!(apply(&s, &Op::Promote { id: 0, level: 4 }), Err(Refused::Empty));
+        assert_eq!(apply(&s, &Op::Cut { id: 7 }), Err(Refused::NoSuchBlock));
+        assert_eq!(apply(&Spine::default(), &Op::Undo), Err(Refused::NothingToUndo));
+    }
+}

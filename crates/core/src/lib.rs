@@ -7,5 +7,6 @@ pub mod door;
 pub mod editor;
 pub mod names;
 pub mod pipe;
+pub mod spine;
 pub mod typing;
 pub mod yours;
