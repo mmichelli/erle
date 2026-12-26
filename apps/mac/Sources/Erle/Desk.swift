@@ -9,7 +9,6 @@ enum Act: String, CaseIterable, Identifiable {
     case moveUp = "Part: Move up"
     case moveDown = "Part: Move down"
     case heading = "Part: Heading, a level deeper, or text again"
-    case rewrite = "Part: Write it again"
     case cut = "Part: Cut"
     case undo = "Undo Erle's last change"
     case new = "New document"
@@ -22,7 +21,6 @@ enum Act: String, CaseIterable, Identifiable {
         case .moveUp: return "⌥↑"
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
-        case .rewrite: return "⌘R"
         case .cut: return "⇧⌘K"
         case .undo: return "⌘Z"
         case .new: return "⌘N"
@@ -37,8 +35,8 @@ final class Desk: ObservableObject {
     @Published var open: Doc?
     @Published var selected: Int?
     @Published var ordering = false
-    @Published var rewriting: Int?
-    @Published var draft = ""
+    /// The part being typed in, if any.
+    var writing: Int?
     @Published var adding = ""
     @Published var naming = ""
     @Published var palette = false
@@ -135,7 +133,7 @@ final class Desk: ObservableObject {
     /// Show a change made elsewhere: on the phone, in Obsidian, by an assistant. Not while a
     /// part is being written here.
     private func look() async {
-        guard rewriting == nil, let listing = await listing() else { return }
+        guard writing == nil, let listing = await listing() else { return }
         if listing.documents != documents { documents = listing.documents }
         guard let name = open?.name else { return }
         guard let now = listing.changed?[name] else {
@@ -150,7 +148,7 @@ final class Desk: ObservableObject {
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
             if doc != open { open = doc }
-            if !keep { selected = nil; rewriting = nil }
+            if !keep { selected = nil }
             seen = await listing()?.changed?[name]
         } catch {
             tell((error as? Trouble)?.why ?? "It could not be read")
@@ -212,18 +210,15 @@ final class Desk: ObservableObject {
         case .cut:
             guard let part else { return tell("Select a part first") }
             await change(["cut": ["id": part.id]], was: part.text)
-        case .rewrite:
-            guard let part else { return tell("Select a part first") }
-            draft = part.text
-            rewriting = part.id
         }
     }
 
-    func keep() {
-        guard let id = rewriting, let was = open?.blocks.first(where: { $0.id == id })?.text else { return }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        rewriting = nil
-        Task { await change(["rework": ["id": id, "text": text, "kind": "by hand"]], was: was, then: id) }
+    /// The page is the field: what was typed in a part is kept when the caret leaves it.
+    func rewrite(_ block: Block, _ typed: String) {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != block.text else { return }
+        let change: [String: Any] = text.isEmpty ? ["cut": ["id": block.id]] : ["rework": ["id": block.id, "text": text, "kind": "by hand"]]
+        Task { await self.change(change, was: block.text) }
     }
 
     func add() {

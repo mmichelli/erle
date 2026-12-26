@@ -46,34 +46,34 @@ STOP = f'<div class="keys"><span></span><span class="control open">{ICON("stop",
 title = lambda waiting=False: f'<p class="title">Board paper{"<i class=dot></i>" if waiting else ""}</p>'
 
 pricing = "The lira dropped twenty per cent in March and we ate all of it."
+KEYS = '<div class="kb">' + "".join('<div>' + "".join(f"<i>{k}</i>" for k in row) + '</div>' for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm"]) + f'<div><i class="mic">{ICON("mic", 20)}</i><i class="space"></i><i class="mic">{ICON("undo", 20)}</i></div></div>'
 PAIR = ('<div class="device"><div class="phone">' + STATUS + '<div class="page" style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap: var(--group)">'
-        '<div class="finder"><i></i><i></i><i></i><i></i></div><p class="title" style="text-align:center">Point at your laptop</p></div>'
+        '<div class="finder"><i></i><i></i><i></i><i></i></div><p class="title" style="text-align:center">Find your laptop</p></div>'
         '<div class="reach"></div></div><i class="home"></i></div>')
 screens = [
-    ("First time", "The laptop shows a code. That is all of setup.", PAIR),
-    ("Open", "It opens where you left off. The control is under your thumb.",
+    ("First time", "Point it at the laptop. Done.", PAIR),
+    ("Open", "Where you left off.",
      phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing}</p>', MIC)),
-    ("Talk", "Press once. Pocket it. A pause ends a line.",
+    ("Talk", "Press. Talk. Pocket it.",
      phone("Speak", '<div style="margin-top: var(--part)"><svg width="240" height="240" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="84" fill="none" stroke="var(--live)" stroke-width="10"/></svg></div><p class="said" style="text-align:center; margin-top: var(--group)">“nobody on the board knows yet”</p>', STOP)),
-    ("Out of reach", "Lines wait with a hollow mark. They go by themselves when the laptop answers.",
+    ("Out of reach", "It waits, then sends itself.",
      phone("Speak", title(True) + f'<p class="heading">Pricing</p><p class="text">{pricing}</p><p class="text wait">I don’t want to touch prices before April.</p><p class="heading wait">Go-live</p><p class="text wait">Istanbul goes live on the ninth. Nobody on the board knows yet.</p>', MIC)),
-    ("Order", "One line each. Drag, bracket, strike.",
+    ("Order", "Drag. Bracket. Strike.",
      phone("Order", title() + '<div class="rows" style="margin-top: var(--group)">' + "".join(
          f'<div class="rowi{" held" if held else ""}"><span class="small">{t}</span><span class="span"><span class="text {"soft" if soft else ""}">{line}</span></span></div>'
          for t, line, held, soft in [("08:02", "The lira dropped twenty per cent.", False, False), ("08:09", "The hiring bit is way too long.", True, False), ("08:03", "I don’t want to touch prices before April.", False, False), ("08:14", "um, where was I", False, True)]) + "</div>", MIC)),
-    ("Fix", "One thing at a time, above the control.",
+    ("Fix", "One at a time.",
      phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing} I don’t want to touch prices before April, <u class="found">becuase</u> half our customers are on yearly deals.</p>',
            '<div class="offers"><span class="button">because</span><span class="button">became</span><span class="button">Keep mine</span></div>' + MIC)),
-    ("Write it again", "Tap a part twice. Type it, or say it.",
-     phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing}</p><p class="text field">I’d rather not touch prices before April<i class="caret"></i></p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p>',
-           f'<div class="keys"><span class="button">Leave</span><span class="control">{ICON("mic", 28)}</span><span class="button loud">Keep</span></div>')),
-    ("Changed at the desk", "Yours lands beside it. Cut the one you don’t want.",
+    ("Write", "Tap. Type. It’s a page.",
+     phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing} I’d rather not touch prices before April<i class="caret"></i></p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p>', KEYS)),
+    ("Changed at the desk", "Both stay. Cut one.",
      phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing}</p><p class="text">We hold prices until April. Half our customers are on yearly deals.</p><p class="text beside">I’d rather not touch prices before April</p>',
            MIC)),
-    ("Edit", "The editor reads when you press Edit. You answer each one.",
+    ("Edit", "Stet or accept.",
      phone("Edit", f'<p class="heading" style="margin-top: 0">Pricing</p><p class="text">{pricing} I don’t want to touch prices before <s>March</s> <mark>April</mark>.</p><p class="meta">Go-live says April. Which is it?</p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p>',
            '<div class="line">1 of 3</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide">Stet</span><span class="button loud wide">Accept</span></div>')),
-    ("Documents", "Newest first. Waiting ones carry the mark.",
+    ("Documents", "Newest first.",
      phone("Speak", '<p class="title">Documents</p><div class="rows" style="margin-top: var(--group)">' + "".join(
          f'<div class="rowi"><span class="span"><span class="text">{name}{"<i class=dot></i>" if waiting else ""}</span><span class="small" style="display:block">{when}</span></span></div>'
          for name, when, waiting in [("Board paper", "Today", True), ("Pricing", "Yesterday", False), ("Walk notes", "Monday", False)]) + "</div>",
@@ -81,14 +81,14 @@ screens = [
 ]
 
 decisions = [
-    ("It opens in a document", "The last one. It never asks where to put what you are about to say."),
-    ("One control", "Press to talk, press to stop. Everything else is reached from the page."),
-    ("Out of reach is not a mode", "No banner, no retry. A hollow mark, and it goes by itself."),
-    ("The laptop decides", "The phone asks. If a part changed, both stand. No dialog."),
-    ("No settings screen", "Paired once, by pointing the phone at a code on the laptop."),
-    ("Nothing open, still listening", "It goes into today’s walk note. Order files it later."),
-    ("Follows the desk", "A change made at the laptop shows on the phone without a refresh."),
-    ("The editor is asked", "Only on Edit. It is off until turned on at the laptop."),
+    ("Opens in a document", "The last one."),
+    ("One control", "Press to talk. Press to stop."),
+    ("The page is the field", "Tap, type. Nothing to confirm."),
+    ("Out of reach is not a mode", "A hollow mark. It sends itself."),
+    ("The laptop decides", "If a part changed, both stay."),
+    ("No settings", "Paired once, by camera."),
+    ("Nothing open", "Goes to today’s walk note."),
+    ("The editor is asked", "Only on Edit."),
 ]
 flow = ["Open", "Talk", "Order", "Fix", "Edit", "At the desk"]
 css = """
@@ -113,6 +113,10 @@ h2 { font: var(--heads) 1.75rem/1.15 var(--display); letter-spacing: var(--tight
 .offers { display: flex; gap: var(--close); justify-content: center; margin-bottom: var(--apart); }
 .offers .button { height: 2.25rem; padding: 0 var(--apart); }
 .field { box-shadow: 0 0 0 2px var(--live); border-radius: var(--round); padding: var(--close); margin-inline: calc(-1 * var(--close)); }
+.kb { width: 100%; display: grid; gap: .35rem; margin: 0 calc(-1 * var(--close)); }
+.kb div { display: flex; justify-content: center; gap: .25rem; }
+.kb i { flex: 0 0 8.6%; height: 2.4rem; border-radius: .35rem; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); font: 500 .95rem/2.4rem var(--body, inherit); font-style: normal; text-align: center; color: var(--ink); }
+.kb .space { flex: 1 1 auto; } .kb .mic { flex: 0 0 14%; display: grid; place-items: center; }
 .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--live); vertical-align: text-bottom; margin-left: 1px; }
 .beside { box-shadow: inset 3px 0 0 var(--live); padding-left: var(--inside); margin-left: calc(-1 * var(--inside)); }
 .rowi.held { background: var(--sheet); box-shadow: 0 6px 20px rgb(0 0 0 / .18); border-radius: var(--round); transform: translateY(-.4rem) rotate(-.6deg); position: relative; z-index: 1; }
@@ -144,7 +148,7 @@ html = f"""<!doctype html>
   <div class="day">{figs}</div>
   <h2>At the desk</h2>
   <div class="two">
-    <figure class="desk" style="margin:0"><img src="{data('design/linux-app.png', 'image/png')}" alt="The same document in the laptop app."><figcaption style="margin-top: var(--inside)">The same document. What was said on the walk is there.</figcaption></figure>
+    <figure class="desk" style="margin:0"><img src="{data('design/linux-app.png', 'image/png')}" alt="The same document in the laptop app."><figcaption style="margin-top: var(--inside)">Already there.</figcaption></figure>
     <div>
       <dl class="decide">{"".join(f"<div><dt>{name}</dt><dd>{line}</dd></div>" for name, line in decisions)}</dl>
     </div>

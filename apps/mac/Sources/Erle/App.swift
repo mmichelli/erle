@@ -31,7 +31,6 @@ struct ErleApp: App {
                 Button("Move Part Up") { desk.run(.moveUp) }.keyboardShortcut(.upArrow, modifiers: .option)
                 Button("Move Part Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
                 Button("Heading") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
-                Button("Write It Again") { desk.run(.rewrite) }.keyboardShortcut("r", modifiers: .command)
                 Button("Cut Part") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
             }
         }
@@ -160,46 +159,49 @@ struct Page: View {
                 if let now { withAnimation { reader.scrollTo(now, anchor: .center) } }
             }
         }
-        .focusable()
-        .focusEffectDisabled()
-        .onKeyPress(.downArrow) { desk.go(1); return .handled }
-        .onKeyPress(.upArrow) { desk.go(-1); return .handled }
-        .onKeyPress(.return) { desk.run(.rewrite); return .handled }
     }
 }
 
+/// A part of the page. It is always a field: click and type.
 struct Part: View {
     @EnvironmentObject var desk: Desk
     let block: Block
+    @State private var text = ""
+    @FocusState private var writing: Bool
 
     var body: some View {
         let (face, above) = Sys.face(block.level)
         let here = desk.selected == block.id
         Group {
-            if desk.rewriting == block.id {
-                TextEditor(text: $desk.draft).font(Sys.text).scrollContentBackground(.hidden).frame(minHeight: 60)
-                    .padding(Sys.joined).background(RoundedRectangle(cornerRadius: 6).stroke(Sys.live, lineWidth: 2))
-                    .onKeyPress(.escape) { desk.rewriting = nil; return .handled }
-                    .onKeyPress(keys: [.return]) { press in
-                        guard press.modifiers.contains(.command) else { return .ignored }
-                        desk.keep()
-                        return .handled
-                    }
-            } else if desk.ordering {
+            if desk.ordering {
                 Text(block.text.split(separator: "\n").first.map(String.init) ?? "").font(block.level > 0 ? Sys.press : Sys.aside).lineLimit(1)
                     .foregroundStyle(block.level > 0 ? Sys.ink : Sys.soft).padding(.leading, CGFloat(max(block.level - 1, 0)) * Sys.inside)
                     .frame(maxWidth: .infinity, minHeight: block.level > 0 ? Sys.row : Sys.button, alignment: .leading)
+                    .padding(.horizontal, Sys.close)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.line.opacity(0.7) : .clear))
+                    .padding(.horizontal, -Sys.close)
+                    .contentShape(Rectangle())
+                    .onTapGesture { desk.selected = block.id }
             } else {
-                Text(block.text).font(face).foregroundStyle(Sys.ink).lineSpacing(block.level == 0 ? 6 : 2).textSelection(.disabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above)
+                TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).font(face).foregroundStyle(Sys.ink)
+                    .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
+                    .onSubmit { writing = false }
             }
         }
-        .padding(.horizontal, Sys.close).padding(.vertical, Sys.joined)
-        .background(RoundedRectangle(cornerRadius: 6).fill(here && desk.rewriting != block.id ? Sys.line.opacity(0.7) : .clear).padding(.top, desk.ordering ? 0 : above))
-        .padding(.horizontal, -Sys.close)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { desk.selected = block.id; desk.run(.rewrite) }
-        .onTapGesture { desk.selected = block.id }
+        .onAppear { text = block.text }
+        .onChange(of: block.text) { _, now in
+            if !writing { text = now }
+        }
+        .onChange(of: writing) { _, now in
+            if now {
+                desk.writing = block.id
+                desk.selected = block.id
+            } else {
+                if desk.writing == block.id { desk.writing = nil }
+                desk.rewrite(block, text)
+            }
+        }
     }
 }
 
