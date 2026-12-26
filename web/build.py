@@ -113,8 +113,7 @@ h2 { font: var(--heads) clamp(1.9rem, 4vw, 2.75rem)/1.1 var(--display); letter-s
 .lede b { color: var(--ink); font-weight: 600; }
 .lede { font: var(--said); color: var(--soft); max-width: 31rem; margin: 0 0 var(--group); }
 .state { display: inline-flex; align-items: center; gap: var(--close); font: var(--label); color: var(--soft); }
-.state::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--good); }
-.kicker { font: var(--label); color: var(--live); margin: 0 0 var(--close); }
+.kicker { font: var(--label); color: var(--soft); margin: 0 0 var(--close); }
 section.part { padding: 6rem 0; }
 section.tint { background: var(--sheet); border-block: var(--hair) solid var(--line); }
 
@@ -157,12 +156,10 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 .rule .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--section); align-items: center; }
 .rule .kicker { color: inherit; opacity: .6; margin: 0 0 var(--close); }
 .rule p { margin: 0; opacity: .78; max-width: 30rem; }
-.proof { display: grid; gap: var(--apart); font: var(--said); }
-.proof div { border-radius: var(--corner); padding: var(--apart) var(--group); background: rgb(255 255 255 / .07); }
+.proof { display: grid; gap: var(--group); font: var(--said); }
 .proof small { display: block; font: var(--label); opacity: .6; margin-bottom: var(--joined); }
 .proof s { opacity: .45; text-decoration-thickness: 2px; }
-.proof .no { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .22); background: none; }
-.proof mark { background: none; color: inherit; border-bottom: 2px dashed currentColor; padding-bottom: 1px; }
+.proof mark { background: none; color: inherit; text-decoration: underline wavy currentColor; text-decoration-thickness: .05em; text-underline-offset: .24em; }
 .proof .said { opacity: .62; }
 @media (prefers-color-scheme: dark) { .rule { background: #182745; color: #EEF1F6; } }
 
@@ -171,21 +168,19 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 .step.flip { grid-template-columns: auto minmax(0, 1fr); }
 .step .device { zoom: .78; }
 .step p { color: var(--soft); max-width: 30rem; margin: 0 0 var(--apart); }
-.step .num { font: var(--heads) 1rem/1 var(--display); color: var(--live); display: inline-flex; width: 2rem; height: 2rem; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; align-items: center; justify-content: center; margin-bottom: var(--apart); }
 .shot { justify-self: center; }
+/* On the phone as on the laptop: no fill behind a word, and no menu of settings. */
+.device mark { background: none; padding: 0; }
+.device .top > .icon:last-child svg { visibility: hidden; }
 
 /* Whose words: a measure. */
-.measure { display: flex; height: 3.5rem; border-radius: var(--round); overflow: hidden; margin: var(--part) 0 var(--apart); }
-.measure i { display: block; min-width: 3px; } .measure .a { flex: 209; background: var(--ink); } .measure .b { flex: 3; background: var(--live); } .measure .c { flex: 2; background: var(--mark); }
-.counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--group); }
+.counts { margin-top: var(--part); display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--group); }
 .counts b { display: block; font: var(--heads) 2.5rem/1 var(--display); letter-spacing: var(--tight); }
-.counts span { font: var(--meta); color: var(--soft); display: flex; align-items: center; gap: var(--close); margin-top: var(--close); }
-.counts span::before { content: ""; width: .75rem; height: .75rem; border-radius: 3px; background: var(--k); box-shadow: inset 0 0 0 1px var(--edge); }
+.counts span { font: var(--meta); color: var(--soft); display: block; margin-top: var(--close); }
 .lead { color: var(--soft); max-width: 40rem; margin: 0 0 var(--part); }
 
 .pairshots { display: grid; grid-template-columns: 1fr 1fr; gap: var(--part); margin: var(--section) 0 var(--section); }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--group); }
-.three div { border-top: 2px solid var(--ink); padding-top: var(--apart); }
 .three b { font: var(--heading); display: block; margin-bottom: var(--close); } .three p { margin: 0; color: var(--soft); font: var(--meta); }
 code { font: .875em ui-monospace, monospace; }
 footer { border-top: var(--hair) solid var(--line); padding: var(--part) 0 var(--section); color: var(--soft); font: var(--meta); display: flex; flex-wrap: wrap; gap: var(--close) var(--group); justify-content: space-between; }
@@ -206,7 +201,7 @@ footer a { margin-right: var(--apart); }
 
 
 def step(n, kicker, title, body, phone, flip=False):
-    words = f'<div><span class="num">{n}</span><p class="kicker">{kicker}</p><h2 id="{title.lower()}">{title}</h2>{body}</div>'
+    words = f'<div><p class="kicker">{kicker}</p><h2 id="{title.lower()}">{title}</h2>{body}</div>'
     shot = f'<div class="shot">{device(phone)}</div>'
     return f'<section class="part{" tint" if flip else ""}"><div class="wrap step{" flip" if flip else ""}">{shot + words if flip else words + shot}</div></section>\n'
 
@@ -272,12 +267,11 @@ html = f"""<!doctype html>
   <p class="kicker">The measure</p>
   <h2>Whose words are these?</h2>
   <p class="lead">The last number is always nought.</p>
-  <div class="measure" role="img" aria-label="Of 214 words, 209 were said, 3 written by hand, 2 suggested by the editor and accepted, none from anyone else."><i class="a"></i><i class="b"></i><i class="c"></i></div>
   <div class="counts">
-    <div><b>209</b><span style="--k: var(--ink)">said by you</span></div>
-    <div><b>3</b><span style="--k: var(--live)">written by your hand</span></div>
-    <div><b>2</b><span style="--k: var(--mark)">the editor’s, accepted by you</span></div>
-    <div><b>0</b><span style="--k: transparent">anyone else’s</span></div>
+    <div><b>209</b><span>said by you</span></div>
+    <div><b>3</b><span>written by your hand</span></div>
+    <div><b>2</b><span>the editor’s, accepted by you</span></div>
+    <div><b>0</b><span>anyone else’s</span></div>
   </div>
 </div></section>
 
