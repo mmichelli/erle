@@ -11,7 +11,9 @@ import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * The documents on this phone: what each reads, what was written or said here and is not on the
@@ -67,18 +69,47 @@ object Shelf {
     }
 
     @Synchronized private fun keep(c: Context, sheet: Sheet) {
+        val names = waiting(c)
         if (sheets.put(sheet.name, sheet) == sheet) return
+        if (sheet.waiting) names.add(sheet.name) else names.remove(sheet.name)
+        // Written at once, but not while the writer waits: a long note takes a moment at every key.
+        if (!unwritten.add(sheet.name)) return
+        disk.schedule({ write(c, sheet.name) }, 200, TimeUnit.MILLISECONDS)
+    }
+
+    private fun write(c: Context, name: String) {
+        write(c, synchronized(this) { if (!unwritten.remove(name)) return; sheets.getValue(name) })
+    }
+
+    private val disk = Executors.newSingleThreadScheduledExecutor()
+    private val unwritten = HashSet<String>()
+
+    /** Everything typed is on the disk when this returns. */
+    fun settle(c: Context) { disk.submit { synchronized(this) { unwritten.toList() }.forEach { write(c, it) } }.get() }
+
+    private fun write(c: Context, sheet: Sheet) {
         put(file(c, sheet.name), JSONObject().put("name", sheet.name).put("base", sheet.base).put("now", sheet.now)
             .put("sent", sheet.sent).put("once", sheet.once).put("windows", sheet.windows).toString().toByteArray())
     }
 
-    /** What was typed is on the disk when this returns. */
-    @Synchronized fun typed(c: Context, name: String, text: String) =
-        keep(c, (sheet(c, name) ?: Sheet(name, "", "")).typed(text))
+    /**
+     * The page read [was] and now reads [text]. What came from the laptop may be here already
+     * and not on the page yet; typing does not take it away again.
+     */
+    @Synchronized fun typed(c: Context, name: String, was: String, text: String) {
+        val sheet = sheet(c, name) ?: Sheet(name, "", "")
+        val shown = sheet.page
+        keep(c, sheet.typed(if (was.trimEnd('\n') == shown) text else Sheet.both(was.trimEnd('\n'), text.trimEnd('\n'), shown)))
+    }
 
-    private fun waiting(c: Context): List<String> =
-        dir(c, "notes").listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { json(it)?.optString("name") }
-            .filter { sheet(c, it)?.waiting == true }
+    private var names: MutableSet<String>? = null
+
+    /** The documents with something in them that is not on the laptop. Looked for on the disk once. */
+    @Synchronized private fun waiting(c: Context): MutableSet<String> = names ?: dir(c, "notes").listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+        .mapNotNull { json(it) }.filter { it.has("sent") || it.optString("now") != it.optString("base") }
+        .mapTo(LinkedHashSet()) { it.getString("name") }.also { names = it }
+
+    @Synchronized private fun waits(c: Context) = waiting(c).toList()
 
     // ── what was said ───────────────────────────────────────────────────────
 
@@ -103,16 +134,37 @@ object Shelf {
     /** Whether there are documents at all: the laptop has told of its folder, and still has one. */
     fun has(c: Context) = !bare && File(c.filesDir, "docs.json").exists()
 
-    /** A new page. It is made on the laptop when something stands on it. */
-    @Synchronized fun new(c: Context, name: String) { if (sheet(c, name) == null) keep(c, Sheet(name, "", "")) }
+    /**
+     * A new page. It is made on the laptop when something stands on it. One of that name that was
+     * deleted there does not come back with its old words.
+     */
+    @Synchronized fun new(c: Context, name: String) {
+        val old = sheet(c, name)
+        if (old != null && (old.waiting || onLaptop(c).any { it.name == name })) return
+        seen.remove(name)
+        keep(c, Sheet(name, "", ""))
+    }
 
     /** Newest first, with those made here and not yet on the laptop. */
     fun list(c: Context): List<Entry> {
-        val there = json(File(c.filesDir, "docs.json"))?.optJSONArray("all") ?: JSONArray()
-        val all = (0 until there.length()).map { there.getJSONObject(it) }.map { Entry(it.getString("name"), it.getLong("changed")) }
-        val here = waiting(c).filter { name -> all.none { it.name == name } }.map { Entry(it, file(c, it).lastModified()) }
+        val all = onLaptop(c)
+        val here = waits(c).filter { name -> all.none { it.name == name } }.map { Entry(it, file(c, it).lastModified()) }
         return (all + here).sortedByDescending { it.changed }
     }
+
+    @Volatile private var there: List<Entry>? = null
+
+    private fun onLaptop(c: Context) = there ?: readList(c).also { there = it }
+
+    private fun readList(c: Context): List<Entry> {
+        val all = json(File(c.filesDir, "docs.json"))?.optJSONArray("all") ?: JSONArray()
+        return (0 until all.length()).map { all.getJSONObject(it) }.map { Entry(it.getString("name"), it.getLong("changed")) }
+    }
+
+    /** Words the writer has said are theirs, in this document. */
+    fun kept(c: Context, name: String): Set<String> = c.getSharedPreferences("kept", Context.MODE_PRIVATE).getStringSet(name, null) ?: emptySet()
+    fun keepWord(c: Context, name: String, word: String) =
+        c.getSharedPreferences("kept", Context.MODE_PRIVATE).edit().putStringSet(name, kept(c, name) + word).apply()
 
     fun last(c: Context): String? = c.getSharedPreferences("erle", Context.MODE_PRIVATE).getString("last", null)
     fun opened(c: Context, name: String?) =
@@ -129,11 +181,11 @@ object Shelf {
     fun send(c: Context, open: String? = null) {
         val app = c.applicationContext
         if (!Config.ready(app)) return
-        Later.wanted(app, waits(app))
+        Later.wanted(app, left(app))
         line.execute {
             val failed = try { sendAll(app) ?: look(app, open) } catch (e: Exception) { "The phone could not keep it" }
             trouble = failed
-            Later.wanted(app, waits(app))
+            Later.wanted(app, left(app))
             tell()
         }
     }
@@ -142,17 +194,17 @@ object Shelf {
     fun sendNow(c: Context, over: (Boolean) -> Unit) = line.execute {
         try { trouble = sendAll(c) } catch (e: Exception) { }
         tell()
-        over(!waits(c))
+        over(!left(c))
     }
 
-    private fun waits(c: Context) = waiting(c).isNotEmpty() || voices(c).isNotEmpty()
+    private fun left(c: Context) = waits(c).isNotEmpty() || voices(c).isNotEmpty()
 
     /** Everything that waits, oldest first. Why it stopped, or null if it did not. */
     private fun sendAll(c: Context): String? {
         // A recording the laptop could not read is not sent every time the page looks.
         val resting = SystemClock.elapsedRealtime() < rest
         var trouble = if (resting) unread else null
-        val sends = waiting(c).map { { write(c, it) } } + if (resting) emptyList() else voices(c).map { { said(c, it) } }
+        val sends = waits(c).map { { sent(c, it) } } + if (resting) emptyList() else voices(c).map { { said(c, it) } }
         for (send in sends) {
             val failed = send() as? Laptop.Reply.Failed ?: continue
             if (!failed.reached) return failed.why
@@ -161,19 +213,41 @@ object Shelf {
         return trouble
     }
 
-    private fun write(c: Context, name: String): Laptop.Reply? {
+    private fun sent(c: Context, name: String): Laptop.Reply? {
         val going = synchronized(this) { sheet(c, name)?.takeIf { it.waiting }?.sending(UUID.randomUUID().toString())?.also { keep(c, it) } } ?: return null
-        val asked = JSONObject().put("name", name).put("was", going.there(going.base)).put("now", going.there(going.sent!!)).put("together", true)
-        val reply = ask(c, "/doc/write?once=${going.once}", asked)
+        settle(c)       // what is sent and its name, or it is sent under another after a crash, and done twice
+        val was = going.there(going.base)
+        val now = going.there(going.sent!!)
+        val path = "/doc/write?once=${going.once}"
+        val whole = { ask(c, path, JSONObject().put("name", name).put("was", was).put("now", now).put("together", true)) }
+        val change = if (was.length > SHORT) Sheet.change(was, now) else null
+        var reply = if (change == null) whole() else ask(c, path, JSONObject().put("name", name).put("patch", patch(was, change)))
+        if (change != null && reply is Laptop.Reply.Failed && reply.error == "whole") reply = whole()
         if (reply is Laptop.Reply.Body) {
             val told = JSONObject(reply.text)
-            synchronized(this) { keep(c, sheet(c, name)!!.landed(if (told.has("note")) told.getString("note") else null)) }
+            val note = when {
+                told.optBoolean("same") -> now
+                told.has("note") -> told.getString("note")
+                else -> null
+            }
+            synchronized(this) { keep(c, sheet(c, name)!!.landed(note)) }
+            if (told.has("stamp")) seen[name] = told.getLong("stamp")
+            if (note == null) return sent(c, name) ?: reply     // it was there already: now what was typed since
         }
         if (reply is Laptop.Reply.Failed && reply.error == "not there" && going.base.isNotEmpty()) {
             synchronized(this) { keep(c, sheet(c, name)!!.gone()) }
-            return write(c, name)
+            return sent(c, name)
         }
         return reply
+    }
+
+    /** Under this, a note is sent whole. */
+    private const val SHORT = 4000
+
+    private fun patch(was: String, change: Triple<Int, Int, String>): JSONObject {
+        val (from, to, put) = change
+        val of = MessageDigest.getInstance("SHA-256").digest(was.toByteArray()).joinToString("") { "%02x".format(it) }
+        return JSONObject().put("of", of).put("at", was.codePointCount(0, from)).put("cut", was.codePointCount(from, to)).put("put", put)
     }
 
     private fun said(c: Context, voice: File): Laptop.Reply? {
@@ -203,26 +277,61 @@ object Shelf {
 
     /** What there is, and the open document again if it has changed. */
     private fun look(c: Context, open: String?): String? {
-        val reply = ask(c, "/docs", JSONObject())
+        val reply = ask(c, "/docs", JSONObject().put("state", state))
         if (reply is Laptop.Reply.Failed) { bare = reply.error == "no folder"; return if (bare) null else reply.why }
         bare = false
         val told = JSONObject((reply as Laptop.Reply.Body).text)
-        val changed = told.optJSONObject("changed") ?: JSONObject()
-        val names = told.getJSONArray("documents").let { all -> (0 until all.length()).map { all.getString(it) } }
-        val before = stamps
-        stamps = names.associateWith { changed.optLong(it) }
-        val all = JSONArray(names.map { JSONObject().put("name", it).put("changed", changed.optLong(it)) })
-        put(File(c.filesDir, "docs.json"), JSONObject().put("all", all).toString().toByteArray())
-        if (open != null && open in names && (sheet(c, open) == null || stamps[open] != before[open])) {
-            val note = ask(c, "/doc", JSONObject().put("name", open))
-            if (note is Laptop.Reply.Body) read(c, open, note.text) else stamps = stamps - open
+        if (!told.optBoolean("same")) {
+            val changed = told.optJSONObject("changed") ?: JSONObject()
+            val now = if (told.has("documents")) HashMap() else HashMap(stamps)
+            told.optJSONArray("gone")?.let { gone -> for (i in 0 until gone.length()) now.remove(gone.getString(i)) }
+            for (name in changed.keys()) now[name] = changed.getLong(name)
+            stamps = now
+            there = stamps.map { (name, at) -> Entry(name, at) }
+            val all = JSONArray(stamps.map { (name, at) -> JSONObject().put("name", name).put("changed", at) })
+            put(File(c.filesDir, "docs.json"), JSONObject().put("all", all).toString().toByteArray())
+            state = told.optString("state")
+        }
+        val stamp = stamps[open]
+        if (open != null && stamp != null && stamp != seen[open]) {
+            val note = ask(c, "/doc", JSONObject().put("name", open).put("brief", true))
+            if (note is Laptop.Reply.Body) { read(c, open, note.text); seen[open] = JSONObject(note.text).optLong("stamp", stamp) }
         }
         return null
+    }
+
+    // ── small slips ─────────────────────────────────────────────────────────
+
+    private val checker = Executors.newSingleThreadExecutor()
+    private val known = object : LinkedHashMap<String, List<Find>>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, List<Find>>) = size > 20_000
+    }
+
+    /** What was found in the lines of this text so far. */
+    fun found(text: String): Map<String, List<Find>> = synchronized(known) { Finds.lines(text).mapNotNull { line -> known[line]?.let { line to it } }.toMap() }
+
+    /** Ask about the lines not asked about yet, and tell when there is an answer. */
+    fun check(c: Context, text: String) {
+        val app = c.applicationContext
+        val new = synchronized(known) { Finds.lines(text).filter { it !in known } }
+        if (new.isEmpty() || !Config.ready(app)) return
+        checker.execute {
+            // A few pages at a time, so that a long note is marked from the top while it is read.
+            for (some in synchronized(known) { new.filter { it !in known } }.chunked(100)) {
+                val reply = ask(app, "/check", Finds.asked(some).toByteArray(), "text/plain") as? Laptop.Reply.Body ?: return@execute
+                val answer = Finds.answer(some, reply.text)
+                synchronized(known) { known.putAll(answer) }
+                tell()
+            }
+        }
     }
 
     private var rest = 0L
     private var unread: String? = null
     private const val REST = 20_000L
 
+    /** How the folder stood when it was last told of, and which version of each note was read. */
+    private var state = ""
     private var stamps: Map<String, Long> = emptyMap()
+    private val seen = ConcurrentHashMap<String, Long>()
 }

@@ -3,6 +3,8 @@ package no.michelli.erle
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
@@ -17,7 +19,7 @@ import androidx.appcompat.widget.AppCompatEditText
  */
 class Paper(c: Context) : AppCompatEditText(c) {
     /** Everything this puts on the text, so that it can be told from what the keyboard puts there. */
-    private interface Ours
+    private interface Ours : Dress
     private class Big(size: Int) : AbsoluteSizeSpan(size), Ours
     private class Face(style: Int) : StyleSpan(style), Ours
     private class Struck : StrikethroughSpan(), Ours
@@ -41,11 +43,16 @@ class Paper(c: Context) : AppCompatEditText(c) {
         }
     }
 
+    private val MANY = 20
     private var dressing = false
     private var rows: List<Marks.Row> = emptyList()
     private var lit = -1
 
+    /** Told when the cursor has moved. */
+    var moved: () -> Unit = {}
+
     init {
+        setEditableFactory(object : Editable.Factory() { override fun newEditable(source: CharSequence) = Pages(source) })
         background = null
         gravity = android.view.Gravity.TOP
         typeface = Look.hand(c)
@@ -67,6 +74,9 @@ class Paper(c: Context) : AppCompatEditText(c) {
         })
     }
 
+    /** Android marks words in red and opens a menu of its own over the page. One of us is enough. */
+    override fun isSuggestionsEnabled() = false
+
     /** Enter and its opposite, in a text where a paragraph ends with two line breaks. */
     private fun breaks(s: Editable, start: Int, gone: String, come: Int) {
         if (!hasFocus() || selectionStart != start + come) return
@@ -85,9 +95,10 @@ class Paper(c: Context) : AppCompatEditText(c) {
         super.onSelectionChanged(start, end)
         @Suppress("SENSELESS_COMPARISON") if (rows == null) return      // called while it is being made
         if (!dressing && at() != lit) dress()
+        if (!dressing) moved()
     }
 
-    override fun onFocusChanged(focused: Boolean, direction: Int, previous: android.graphics.Rect?) {
+    override fun onFocusChanged(focused: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(focused, direction, previous)
         dress()
     }
@@ -111,7 +122,8 @@ class Paper(c: Context) : AppCompatEditText(c) {
         for (row in listOf(if (lit >= old.size - tail) lit + moved else lit, now)) if (row in next.indices) changed += row
         lit = now
         dressing = true
-        for (row in changed) dress(s, next[row], row == now)
+        val all = { for (row in changed) dress(s, next[row], row == now) }
+        if (changed.size > MANY && s is Pages) s.atOnce(all) else all()
         dressing = false
     }
 
@@ -146,6 +158,72 @@ class Paper(c: Context) : AppCompatEditText(c) {
     }
 
     private fun sp(n: Float) = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, n, resources.displayMetrics).toInt()
+
+    private var finds: List<Find> = emptyList()
+    private var offered: Find? = null
+    private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val path = Path()
+    private val seen = Rect()
+
+    /** Words that may be wrong, and the one that is on offer. */
+    fun mark(finds: List<Find>, offered: Find?) {
+        if (finds == this.finds && offered == this.offered) return
+        this.finds = finds
+        this.offered = offered
+        invalidate()
+    }
+
+    /** The part that is drawn: what is on the screen, and as much again above and below. */
+    private val drawn = Rect()
+
+    /** The page was scrolled. Draw again before the end of what is drawn comes into view. */
+    fun scrolled() {
+        if (!getLocalVisibleRect(seen)) return
+        val spare = seen.height() / 2
+        if (seen.top - spare < drawn.top && drawn.top > 0 || seen.bottom + spare > drawn.bottom && drawn.bottom < height) invalidate()
+    }
+
+    /** A page in a scroller is drawn whole unless it is told not to, and a book is long. */
+    override fun onDraw(canvas: Canvas) {
+        if (getLocalVisibleRect(seen)) drawn.set(0, maxOf(0, seen.top - seen.height()), width, minOf(height, seen.bottom + seen.height()))
+        else drawn.set(0, 0, width, minOf(height, resources.displayMetrics.heightPixels))
+        canvas.save()
+        canvas.clipRect(drawn)
+        super.onDraw(canvas)
+        waves(canvas)
+        canvas.restore()
+    }
+
+    private fun waves(canvas: Canvas) {
+        val lines = layout ?: return
+        val top = lines.getLineStart(lines.getLineForVertical(drawn.top - totalPaddingTop))
+        val foot = lines.getLineEnd(lines.getLineForVertical(drawn.bottom - totalPaddingTop))
+        for (find in finds) {
+            if (find.end > lines.text.length || find.end < top || find.start > foot) continue
+            pen.color = if (find == offered) Look.ink(context) else Look.faint(context)
+            pen.strokeWidth = resources.displayMetrics.density * if (find == offered) 1.25f else 1f
+            // A word broken over two lines has its mark on both.
+            for (line in lines.getLineForOffset(find.start)..lines.getLineForOffset(find.end)) {
+                val from = if (find.start > lines.getLineStart(line)) lines.getPrimaryHorizontal(find.start) else lines.getLineLeft(line)
+                val to = if (find.end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(find.end) else lines.getLineRight(line)
+                wave(canvas, totalPaddingLeft + from, totalPaddingLeft + to, totalPaddingTop + lines.getLineBaseline(line) + Look.dp(context, 5f).toFloat())
+            }
+        }
+    }
+
+    /** The one mark for a word that was found: a thin wave under it. */
+    private fun wave(canvas: Canvas, from: Float, to: Float, y: Float) {
+        val half = Look.dp(context, 3f).toFloat()
+        path.reset()
+        path.moveTo(from, y)
+        var x = from
+        var rise = -Look.dp(context, 2.5f).toFloat()
+        while (x < to) { path.rQuadTo(half / 2, rise, half, 0f); x += half; rise = -rise }
+        canvas.save()
+        canvas.clipRect(from, y - half, to, y + half)
+        canvas.drawPath(path, pen)
+        canvas.restore()
+    }
 
     /** The lines that are not on the laptop, in lighter ink. */
     fun lighter(lines: List<IntRange>) {

@@ -49,9 +49,10 @@ object Look {
     fun hand(c: Context): Typeface? = ResourcesCompat.getFont(c, R.font.inter)
 
     /** Keep a screen clear of Android's own bars and of the keyboard. */
-    fun clear(v: View) = ViewCompat.setOnApplyWindowInsetsListener(v) { on, all ->
+    fun clear(v: View, keyboard: (Boolean) -> Unit = {}) = ViewCompat.setOnApplyWindowInsetsListener(v) { on, all ->
         val edge = all.getInsets(Type.systemBars() or Type.displayCutout() or Type.ime())
         on.setPadding(edge.left, edge.top, edge.right, edge.bottom)
+        keyboard(all.isVisible(Type.ime()))
         WindowInsetsCompat.CONSUMED
     }
 

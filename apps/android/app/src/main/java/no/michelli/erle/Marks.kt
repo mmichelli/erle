@@ -10,7 +10,9 @@ object Marks {
 
     /** Part of a line, counted from its start. */
     data class Bit(val start: Int, val end: Int, val look: Look)
-    data class Row(val start: Int, val text: String, val line: Line, val level: Int, val sign: Int, val bits: List<Bit>) {
+    data class Row(val start: Int, val text: String, val line: Line, val level: Int, val sign: Int, val bits: List<Bit>,
+                   /** The words of it, without its sign. */
+                   val said: String = text.substring(sign)) {
         val end get() = start + text.length
     }
 
@@ -28,7 +30,33 @@ object Marks {
         Regex("(?<!!)\\[([^\\]]+)]\\([^)\\s]*\\)") to Look.LINK,
     )
 
-    fun rows(text: String): List<Row> {
+    private var last = "" to rowsOf("")
+
+    /** A long note is asked about several times at every key, and all but one line is as it was. */
+    @Synchronized fun rows(text: String): List<Row> {
+        val (was, rows) = last
+        if (was == text) return rows
+        val now = again(was, rows, text) ?: rowsOf(text)
+        last = text to now
+        return now
+    }
+
+    /** The rows of [text], from those of [was]. Null when code began or ended, which can change every line after it. */
+    private fun again(was: String, rows: List<Row>, text: String): List<Row>? {
+        val (from, to, put) = Sheet.change(was, text) ?: return rows
+        fun at(place: Int) = rows.binarySearch { it.start.compareTo(place) }.let { if (it < 0) -it - 2 else it }
+        val (first, last) = at(from) to at(to)
+        val moved = put.length - (to - from)
+        val new = text.substring(rows[first].start, rows[last].end + moved)
+        if ("```" in new || (first..last).any { rows[it].line == Line.CODE }) return null
+        val out = ArrayList<Row>(rows.size + 16)
+        for (i in 0 until first) out += rows[i]
+        for (row in rowsOf(new)) out += row.copy(start = row.start + rows[first].start)
+        for (i in last + 1 until rows.size) out += if (moved == 0) rows[i] else rows[i].copy(start = rows[i].start + moved)
+        return out
+    }
+
+    private fun rowsOf(text: String): List<Row> {
         val out = mutableListOf<Row>()
         var at = 0
         var code = false

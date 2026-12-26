@@ -50,4 +50,21 @@ class MarksTest {
         assertEquals("Two.", Marks.near("One.\n\nTwo.", 10))
         assertEquals("", Marks.near("", 0))
     }
+
+    @Test fun `reading only what changed gives the same as reading it all`() {
+        val random = java.util.Random(7)
+        val bits = listOf("a", " ", "\n", "\n\n", "- ", "# ", "**b**", "```\n", "> ", "`c`", "1. ")
+        var text = "# A\n\n- one\n- two\n\nText."
+        repeat(3000) {
+            val from = random.nextInt(text.length + 1)
+            val to = minOf(text.length, from + random.nextInt(4))
+            text = text.replaceRange(from, to, if (random.nextBoolean()) bits[random.nextInt(bits.size)] else "")
+            if (text.length > 300) text = text.substring(0, 150)
+            val step = Marks.rows(text)
+            Marks.rows("something else entirely ```"); Marks.rows("")
+            // From nothing, it is all read.
+            assertEquals(text, Marks.rows(text), step)
+            Marks.rows(text)
+        }
+    }
 }

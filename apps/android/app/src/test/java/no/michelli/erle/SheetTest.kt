@@ -76,4 +76,22 @@ class SheetTest {
         assertEquals("" to "One\nTwo\n", note.base to note.now)
         assertTrue(note.waiting && note.sent == null)
     }
+
+    @Test fun `the document itself answers before what only begins with it or holds it`() {
+        val names = listOf("Work/Planning", "Plan/Other", "The plan", "Work/Plan", "Milk")
+        assertEquals(listOf("Work/Plan", "Work/Planning", "The plan", "Plan/Other"),
+                     names.filter { Sheet.answers(it, "plan") != null }.sortedBy { Sheet.answers(it, "plan") })
+    }
+
+    @Test fun `a key typed while a change from the laptop was on its way takes nothing away`() {
+        val was = "One\n\nTwo\n\nThree"
+        assertEquals("One\n\nTwo\n\nThree!\n\nFour", Sheet.both(was, "One\n\nTwo\n\nThree!", "$was\n\nFour"))
+        assertEquals("Zero\n\nOne\n\nTwo!\n\nThree", Sheet.both(was, "One\n\nTwo!\n\nThree", "Zero\n\n$was"))
+        assertEquals("One!\n\nTwo\n\nThree, there", Sheet.both(was, "One!\n\nTwo\n\nThree", "$was, there"))
+        assertEquals("X", Sheet.both("a", "a", "X"))
+    }
+
+    @Test fun `a change does not go through the middle of a character`() {
+        assertEquals(Triple(1, 3, "\uD83D\uDE01"), Sheet.change("a\uD83D\uDE00b", "a\uD83D\uDE01b"))
+    }
 }

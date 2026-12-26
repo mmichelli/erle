@@ -160,6 +160,7 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
         // never learns whether the first time arrived. With `once=`, the second does nothing.
         let once = asked(&query, "once").filter(|id| (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
         let done = app.folder.as_ref().map(|root| root.join(".erle").join("once.txt"));
+        let _turn = once.as_deref().map(Turn::wait);
         if let (Some(id), Some(done)) = (&once, &done) {
             if std::fs::read_to_string(done).is_ok_and(|ids| ids.lines().any(|line| line == id)) {
                 return json(StatusCode::OK, serde_json::json!({"already": true}));
@@ -278,6 +279,29 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
 /// A change reads the note, changes it and writes it. Two at once would have the second write
 /// over the first, so they wait their turn.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Listening takes a while, and a phone that gave up waiting sends the same again meanwhile. The
+/// second waits here until the first is over, and then finds that it was done.
+struct Turn(String);
+
+static UNDER_WAY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static OVER: std::sync::Condvar = std::sync::Condvar::new();
+
+impl Turn {
+    fn wait(id: &str) -> Turn {
+        let ids = UNDER_WAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut ids = OVER.wait_while(ids, |ids| ids.iter().any(|other| other == id)).unwrap_or_else(|poisoned| poisoned.into_inner());
+        ids.push(id.to_string());
+        Turn(id.to_string())
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        UNDER_WAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|id| *id != self.0);
+        OVER.notify_all();
+    }
+}
 
 /// One thing asked for after the `?`: `name=Board%20paper`.
 fn asked(query: &str, key: &str) -> Option<String> {
@@ -411,16 +435,70 @@ fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spin
     }
 }
 
+/// The documents. A phone on a thin line asks with the `state` it was last told, and is told what
+/// changed since, if this still knows how the folder stood then. If not, all of it.
+fn list(folder: &vault::Vault, seen: Option<&str>) -> Response {
+    type Stamps = std::collections::BTreeMap<String, u64>;
+    static TOLD: std::sync::Mutex<std::collections::VecDeque<(String, Stamps)>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+    let stamps = folder.stamps();
+    let state = short(&serde_json::json!([folder.root, folder.adjustments(), stamps]).to_string());
+    if seen == Some(state.as_str()) {
+        return json(StatusCode::OK, serde_json::json!({"state": state, "same": true}));
+    }
+    let mut told = TOLD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let since = seen.and_then(|seen| told.iter().find(|(state, _)| state == seen)).map(|(_, before)| {
+        let changed: Stamps = stamps.iter().filter(|(name, at)| before.get(*name) != Some(at)).map(|(name, at)| (name.clone(), *at)).collect();
+        let gone: Vec<&String> = before.keys().filter(|name| !stamps.contains_key(*name)).collect();
+        serde_json::json!({"state": state, "changed": changed, "gone": gone})
+    });
+    let all = since.unwrap_or_else(|| serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments(), "changed": stamps, "state": state}));
+    if !told.iter().any(|(known, _)| *known == state) {
+        told.push_front((state, stamps));
+        told.truncate(8);
+    }
+    json(StatusCode::OK, all)
+}
+
+/// A name for a text, the same wherever it is worked out.
+fn short(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A change to a long note, sent as the change alone: from character `at`, `cut` characters are
+/// `put` instead. `of` names the text it was made in. If the note does not read so, whoever sent
+/// it is asked for both texts whole, and those are brought together.
+fn patch(app: &App, folder: &vault::Vault, name: &str, patch: &serde_json::Value) -> Response {
+    let place = |key: &str| patch.get(key).and_then(|n| n.as_u64()).and_then(|n| usize::try_from(n).ok());
+    let text = |key: &str| patch.get(key).and_then(|t| t.as_str());
+    let (Some(at), Some(cut), Some(put), Some(of)) = (place("at"), place("cut"), text("put"), text("of")) else {
+        return refuse(StatusCode::BAD_REQUEST, "patch");
+    };
+    let was = match folder.text(name) {
+        Ok(was) if short(&was) == of => was,
+        Ok(_) => return refuse(StatusCode::CONFLICT, "whole"),
+        Err(trouble) => return answer(app, "write", name, Err(trouble)),
+    };
+    let mut rest = was.chars();
+    let mut now: String = rest.by_ref().take(at).collect();
+    now.push_str(put);
+    now.extend(rest.skip(cut));
+    match folder.write_together(name, &was, &now, &(app.now)()) {
+        Ok(doc) if doc.markdown() == now => json(StatusCode::OK, serde_json::json!({"name": name, "same": true, "stamp": folder.stamp(name)})),
+        done => answer(app, "write", name, done),
+    }
+}
+
 fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let Some(root) = &app.folder else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "no folder");
     };
     let one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
-    if path == "/docs" {
-        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments(), "changed": folder.stamps()}));
-    }
     let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
+    if path == "/docs" {
+        return list(&folder, asked.get("state").and_then(|s| s.as_str()));
+    }
     let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
         return refuse(StatusCode::BAD_REQUEST, "name");
     };
@@ -449,7 +527,14 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     }
     let done = match path {
         "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),
+        "/doc" if asked.get("brief").and_then(|b| b.as_bool()) == Some(true) => {
+            return match folder.text(name) {
+                Ok(note) => json(StatusCode::OK, serde_json::json!({"name": name, "note": note, "stamp": folder.stamp(name)})),
+                Err(trouble) => answer(app, "read", name, Err(trouble)),
+            };
+        }
         "/doc" => folder.open(name),
+        "/doc/write" if asked.get("patch").is_some() => return patch(app, &folder, name, &asked["patch"]),
         "/doc/write" => {
             let text = |key: &str| asked.get(key).and_then(|t| t.as_str());
             let (Some(was), Some(now)) = (text("was"), text("now")) else {

@@ -46,6 +46,7 @@ impl Recogniser for Around {
     fn hear(&self, wav: &Path) -> Option<String> {
         assert!(wav.exists(), "the recording is there while it is heard");
         *self.seen.heard.lock().unwrap() += 1;
+        std::thread::sleep(std::time::Duration::from_millis(20));
         self.hears.then(|| SAID.to_string())
     }
 }
@@ -577,7 +578,7 @@ async fn a_document_is_a_note_and_changes_are_lines() {
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
     assert!(listed["changed"]["Pricing"].as_u64().is_some_and(|at| at > 1_600_000_000_000), "{listed}");
     let mut listed = listed;
-    listed.as_object_mut().unwrap().remove("changed");
+    listed.as_object_mut().unwrap().retain(|key, _| key != "changed" && key != "state");
     assert_eq!(listed, serde_json::json!({"documents": ["Pricing"], "templates": ["Board paper"], "notes": ["Style sheet", "Erle/Editor", "Templates/Writing/Board paper"]}), "the style sheet is not a document");
 
     let journal = std::fs::read_to_string(desk.notes().join(".erle/journal.txt")).unwrap();
@@ -657,6 +658,46 @@ async fn what_a_phone_wrote_while_away_is_brought_together_with_what_changed() {
     desk.ask("/doc/write", write("One.\n", "Phone.\n")).await;
     let now = std::fs::read_to_string(&note).unwrap();
     assert!(now.contains("Desk.") && now.contains("Phone."), "{now}");
+}
+
+#[tokio::test]
+async fn the_list_is_not_sent_again_when_nothing_changed() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Plan"})).await;
+    let (_, first) = desk.ask("/docs", serde_json::json!({})).await;
+    let seen = serde_json::json!({"state": first["state"]});
+    let (_, again) = desk.ask("/docs", seen.clone()).await;
+    assert_eq!(again, serde_json::json!({"state": first["state"], "same": true}));
+    desk.ask("/doc/new", serde_json::json!({"name": "Other"})).await;
+    std::fs::remove_file(desk.notes().join("Plan.md")).unwrap();
+    let (_, then) = desk.ask("/docs", seen).await;
+    assert!(then["changed"].as_object().unwrap().keys().eq(["Other"]), "{then}");
+    assert_eq!(then["gone"], serde_json::json!(["Plan"]));
+    let (_, all) = desk.ask("/docs", serde_json::json!({"state": "from another day"})).await;
+    assert_eq!(all["documents"], serde_json::json!(["Other"]));
+}
+
+#[tokio::test]
+async fn a_change_to_a_long_note_is_sent_as_the_change_alone() {
+    use sha2::{Digest, Sha256};
+    let named = |text: &str| Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let desk = desk(Setup::default());
+    let note = desk.notes().join("Plan.md");
+    std::fs::create_dir_all(desk.notes()).unwrap();
+    std::fs::write(&note, "Blåbær 😀 og melk.\n").unwrap();
+    let change = |of: &str| serde_json::json!({"name": "Plan", "patch": {"of": named(of), "at": 9, "cut": 2, "put": "eller"}});
+    let (code, told) = desk.ask("/doc/write", change("Blåbær 😀 og melk.\n")).await;
+    assert_eq!((code, &told["same"]), (StatusCode::OK, &serde_json::json!(true)));
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "Blåbær 😀 eller melk.\n");
+
+    // Made in a text that stands there no longer: nothing is written, and the whole is asked for.
+    let (code, why) = desk.ask("/doc/write", change("Blåbær 😀 og melk.\n")).await;
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("whole")));
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "Blåbær 😀 eller melk.\n");
+
+    let (_, brief) = desk.ask("/doc", serde_json::json!({"name": "Plan", "brief": true})).await;
+    assert_eq!((brief["note"].as_str(), brief.get("blocks")), (Some("Blåbær 😀 eller melk.\n"), None));
+    assert_eq!(brief["stamp"], told["stamp"]);
 }
 
 #[tokio::test]
@@ -800,6 +841,19 @@ async fn what_the_phone_kept_while_out_of_reach_lands_once_however_often_it_is_s
     desk.ask("/doc/new", serde_json::json!({"name": "Nothing"})).await;
     let (code, body) = desk.post("/doc/say?name=Nothing&once=walk-0003-c", Some("right"), clip()).await;
     assert_eq!((code, parsed(&body)["already"].as_bool()), (StatusCode::OK, None));
+}
+
+/// The phone gives up on a slow answer and sends again while the first is still listened to.
+#[tokio::test]
+async fn a_recording_sent_again_while_it_is_listened_to_lands_once() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Walk"})).await;
+    let send = || desk.post("/doc/say?name=Walk&once=walk-0010-a", Some("right"), clip());
+    let ((first, _), (second, _)) = tokio::join!(send(), send());
+    assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(*desk.seen.heard.lock().unwrap(), 1);
+    let (_, walk) = desk.ask("/doc", serde_json::json!({"name": "Walk"})).await;
+    assert_eq!(texts(&walk), [WRITTEN]);
 }
 
 #[tokio::test]

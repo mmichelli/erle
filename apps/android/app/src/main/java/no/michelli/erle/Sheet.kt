@@ -86,15 +86,40 @@ data class Sheet(val name: String, val base: String, val now: String,
         fun leaf(name: String) = name.substringAfterLast('/')
         fun within(name: String) = name.substringBeforeLast('/', "")
 
+        /** How well a name answers what was typed: 0 is the name itself, and null is not at all. */
+        fun answers(name: String, typed: String): Int? = leaf(name).let { leaf ->
+            when {
+                leaf.equals(typed, ignoreCase = true) || name.equals(typed, ignoreCase = true) -> 0
+                leaf.startsWith(typed, ignoreCase = true) -> 1
+                leaf.contains(typed, ignoreCase = true) -> 2
+                name.contains(typed, ignoreCase = true) -> 3
+                else -> null
+            }
+        }
+
         /** What turns [from] into [to], in one piece: from, until, and what stands there instead. */
         fun change(from: String, to: String): Triple<Int, Int, String>? {
             if (from == to) return null
             val most = minOf(from.length, to.length)
             var head = 0
             while (head < most && from[head] == to[head]) head++
+            if (head > 0 && from[head - 1].isHighSurrogate()) head--         // not through the middle of a character
             var tail = 0
             while (tail < most - head && from[from.length - 1 - tail] == to[to.length - 1 - tail]) tail++
+            if (tail > 0 && from[from.length - tail].isLowSurrogate()) tail--
             return Triple(head, from.length - tail, to.substring(head, to.length - tail))
+        }
+
+        /** Both changes to [was]: [mine], which is a key or a few, and [theirs]. */
+        fun both(was: String, mine: String, theirs: String): String {
+            val (from, to, put) = change(was, mine) ?: return theirs
+            val (start, end, other) = change(was, theirs) ?: return mine
+            val moved = other.length - (end - start)
+            return when {
+                to <= start -> theirs.replaceRange(from, to, put)
+                from >= end -> theirs.replaceRange(from + moved, to + moved, put)
+                else -> theirs.replaceRange(start + other.length, start + other.length, put)
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break Erle.tla and Document.tla in one deliberate way at a time, and see that TLC notices.
+"""Break Erle.tla, Document.tla and Phone.tla in one deliberate way at a time, and see that TLC notices.
 
 A promise is only worth trusting when breaking it is caught.
 
@@ -45,19 +45,33 @@ DOCUMENT = [
  ("a change taken back stays to be taken back again", "    /\\ journal' = SubSeq(journal, 1, Len(journal) - 1)\n", "    /\\ journal' = journal\n", {"UndoIsExact"}),
 ]
 
+PHONE = [
+ ("a key makes the sheet read as the page does", "now' = Merge(page, new, now)", "now' = new", {"DeskIsNotLost"}),
+ ("the laptop writes what it was sent over what is there", "ELSE Merge(r.was, r.now, note)", "ELSE r.now", {"DeskIsNotLost"}),
+ ("a change sent twice is done twice", "LET had == r.id \\in done", "LET had == FALSE", {"CutStaysCut", "DeskIsNotLost"}),
+ ("it is sent before its name is on the disk", "/\\ disk' = [base |-> base, now |-> now, sent |-> text, id |-> name]", "/\\ disk' = disk", {"CutStaysCut", "TypedIsNotLost"}),
+ ("an answer throws away what was typed meanwhile", "now' = IF rest \\/ told = None THEN now ELSE told", "now' = IF told = None THEN now ELSE told", {"TypedIsNotLost"}),
+ ("reading the note throws away what waits", "    /\\ ~Waiting /\\ asking = {} /\\ base # note", "    /\\ asking = {} /\\ sent = None /\\ base # note", {"TypedIsNotLost"}),
+ ("a recording nobody could read is thrown away", "Answer(r, ~unread)", "Answer(r, TRUE)", {"SaidIsKept"}),
+ ("a recording is thrown away when it is sent", "voiceAir' = voiceAir \\cup {r}\n    /\\ UNCHANGED <<laptop, sheet, disk, page, air, asking, voices, hearing", "voiceAir' = voiceAir \\cup {r} /\\ voices' = voices \\ {v}\n    /\\ UNCHANGED <<laptop, sheet, disk, page, air, asking, hearing", {"SaidIsKept"}),
+ ("a recording is listened to twice at once", "    /\\ \\A o \\in hearing : o.v # r.v\n", "", {"HeardOnce"}),
+ ("a recording sent again is heard again", "IF r.v \\in heard THEN Answer(r, TRUE)", "IF FALSE THEN Answer(r, TRUE)", {"HeardOnce"}),
+ ("what came from the laptop is never shown", "/\\ WF_vars(Show) /\\", "/\\", {"InTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
     hit = set(re.findall(r"(?:Invariant|Action property|Temporal property) (\w+) (?:is|was) violated", out))
     # Older versions do not say which: only this one is about what happens in the end.
-    if "Temporal properties were violated" in out: hit.add("AnsweredInTheEnd")
+    if "Temporal properties were violated" in out: hit.add("InTheEnd" if name == "Phone" else "AnsweredInTheEnd")
     if not hit and "No error has been found" not in out:
         hit.add("TLC-ERROR: " + " | ".join(l for l in out.splitlines() if "rror" in l or "violated" in l)[:300])
     return hit
 
 def main():
     jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
-    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT)):
+    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Phone", PHONE)):
         spec = open(os.path.join(HERE, name + ".tla")).read()
         for what, old, new, expect in mutants:
             if only and not any(o in what for o in only): continue

@@ -111,7 +111,12 @@ other note can be written this way. `/docs` lists them under `notes`.
 A document is on the laptop once. A phone that edits sends the change, and every app that shows
 the document sees it: the laptop app within two seconds, another phone the next time it asks.
 
-- **Ask cheaply what changed.** `/docs` answers `"changed": {"<name>": <milliseconds since 1970>}`.
+- **Ask cheaply what changed.** `/docs` answers `"changed": {"<name>": <milliseconds since 1970>}`, and
+  `"state"`. Asked with that `{"state"}`, it answers `{"state", "same": true}` while nothing has changed,
+  and after that only what did: `{"state", "changed", "gone"}`. A state it no longer knows gets the whole list.
+- **A long note is not sent whole.** `/doc` with `"brief": true` is `{"name", "note", "stamp"}`. `/doc/write` takes
+  `{"name", "patch": {"of", "at", "cut", "put"}}`: from character `at`, `cut` characters are `put` instead, in the
+  text whose SHA-256 is `of`. The answer is `{"same": true, "stamp"}`, or 409 `whole`: send `was` and `now`.
   Read a document again with `/doc` when its number moved.
 - **Say what you saw.** Send `"was": "<the part's text as you last read it>"` beside `"change"`
   for `rework`, `cut`, `move` and `promote`. The part is then found by what it read, not only by

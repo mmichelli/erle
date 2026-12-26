@@ -212,11 +212,18 @@ impl Vault {
     /// When each document last changed, in milliseconds since 1970: one small answer tells a
     /// phone or a window which documents to read again.
     pub fn stamps(&self) -> std::collections::BTreeMap<String, u64> {
-        let stamp = |name: &String| {
-            let changed = std::fs::metadata(self.root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()?;
-            Some(u64::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).unwrap_or(u64::MAX))
-        };
-        self.documents().into_iter().filter_map(|name| stamp(&name).map(|at| (name, at))).collect()
+        self.documents().into_iter().filter_map(|name| self.stamp(&name).map(|at| (name, at))).collect()
+    }
+
+    /// The same, of one document.
+    pub fn stamp(&self, name: &str) -> Option<u64> {
+        let changed = std::fs::metadata(self.note(placed(name).ok()?)).and_then(|m| m.modified()).ok()?;
+        Some(u64::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).unwrap_or(u64::MAX))
+    }
+
+    /// The note, character for character.
+    pub fn text(&self, name: &str) -> Result<String, Trouble> {
+        read(&self.root, &self.note(placed(name)?)).ok_or(Trouble::NotThere)
     }
 
     /// One change to a part by someone who saw it reading `was`: a phone, a window. The
