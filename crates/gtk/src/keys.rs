@@ -26,6 +26,7 @@ pub enum Act {
     NextDocument,
     PreviousDocument,
     NewKind,
+    Whose,
     Setup,
     Folder,
     KeysVsCode,
@@ -92,6 +93,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+.", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+f"], false),
     action(Act::NewKind, "New kind of document (a template)", ["", "", ""], false),
+    action(Act::Whose, "Document: Whose words", ["", "", ""], true),
     action(Act::Setup, "Erle: Setup", ["Ctrl+,", "g ,", "Ctrl+c ,"], false),
     action(Act::Folder, "Choose the folder your notes are in", ["", "", ""], false),
     action(Act::KeysVsCode, "Keys: As in VS Code", ["", "", ""], false),
@@ -225,7 +227,7 @@ mod tests {
 
     #[test]
     fn every_action_that_changes_something_has_keys_in_every_habit() {
-        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
+        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::Whose | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
             for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
                 assert!(!a.presses(habit).is_empty(), "{} in {habit:?}", a.name);
             }

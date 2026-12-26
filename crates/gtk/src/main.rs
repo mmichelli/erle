@@ -766,6 +766,14 @@ impl Ui {
             }
             Act::NewDocument => self.name(Naming::Document),
             Act::NewKind => self.name(Naming::Kind),
+            Act::Whose => {
+                let open = self.open.borrow().clone();
+                let doc = open.and_then(|name| self.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()));
+                if let Some(doc) = doc {
+                    let [(_, said), (_, repaired), (_, edited), (_, hand)] = doc.whose();
+                    self.say(&format!("{} said · {hand} by hand · {edited} the editor’s · 0 anyone else’s", said + repaired));
+                }
+            }
             Act::Setup => {
                 self.list.unselect_all();
                 self.setup();
