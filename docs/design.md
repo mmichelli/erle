@@ -99,6 +99,46 @@ what you type. nlprule is LanguageTool's rules in Rust, and is no longer kept up
 proselint check style in prose files, not grammar in a field. Hunspell is spelling only. If
 Harper proves too thin, LanguageTool on the laptop is the fallback, for when the laptop answers.
 
+## The overlay: what others do, and what this does differently
+
+Looked up in December 2026, from product help pages and reviews; not tried side by side.
+
+What recurs in the ones that work (Grammarly's floating button, Wispr Flow's bubble, Samsung's
+and Gboard's writing tools, Apple's Proofread):
+
+- The control appears only in a text field, and shows a count.
+- One tap accepts or dismisses a small fix.
+- Small fixes and rewrites are different modes.
+- A rewrite is previewed, applied on purpose, and can be compared with the original and undone.
+- It can be parked, snoozed, turned off for one app, and is hidden on sensitive fields.
+
+What people complain of: the bubble covers text or the send button and is hard to move; too
+many suggestions, with errors and taste mixed together; a whole text replaced so that what
+changed cannot be seen; a flattened voice; and failing silently when an app refuses.
+
+So, in Erle:
+
+- **Three things, kept apart.** Speaking, small fixes, the editor.
+- **Small fixes sit on a strip on top of the keyboard**, not over the text. One at a time, fix or
+  leave, and it moves on by itself. "Fix all" means spelling, marks and the style sheet only.
+- **The editor is a mode.** The keyboard gives way to a dock, the text stays in view with the
+  place marked, and there is one card at a time: a correction, a query, another word, another
+  order. None of the products found reviews an editor's suggestions one at a time in another
+  app; they replace the text and offer undo.
+- **"Keep mine" is remembered**, so a word you kept is not raised again in that text.
+- **Leaving says what happened**: how many accepted, how many kept, and one press to undo all.
+- **A refusal is said in words**, with the fixed text offered to paste.
+
+Risks to check on a real phone before building:
+
+- Android limits what an accessibility service may be used for. Play's policy does not count a
+  writing assistant as an accessibility tool, Android 13 and later make it harder to switch one
+  on for an app installed from a file, and a report says Android 17's Advanced Protection turns
+  such services off. Erle is installed from a file, for one person, so the first two are steps
+  in Set up; the third needs confirming.
+- Changing part of a field without losing the cursor is not the same in every app.
+- The keyboard form is the fallback where the overlay is not allowed, and on iOS the only form.
+
 ## Malleable: the app is adjusted by notes, and an assistant can adjust it
 
 How Erle behaves is not compiled in where it can be a note. Everything below is a plain file in
