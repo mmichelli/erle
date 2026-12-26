@@ -170,8 +170,23 @@ impl Ui {
     }
 
     /// Ask for one change to the open document, say why if it is refused, and show what stands.
+    /// The service, if it keeps the same folder as this window. Then it is the one that writes.
+    fn server(&self) -> Option<Service> {
+        let env = std::fs::read_to_string(config().join("erle").join("env")).ok()?;
+        let root = self.vault.borrow().as_ref().map(|v| v.root.clone())?;
+        let theirs = PathBuf::from(client::setting(&env, "ERLE_FOLDER")?);
+        (theirs.canonicalize().ok()? == root.canonicalize().ok()?).then(|| client::service(&env)).flatten()
+    }
+
     fn change(self: &Rc<Self>, op: &Op, then: Option<BlockId>) {
         let Some(name) = self.open.borrow().clone() else { return };
+        // The server is truth: where the service keeps this folder, it makes the change.
+        if let Some(service) = self.server() {
+            if let Err(trouble) = service.ask("/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(op)})) {
+                self.say(&trouble);
+            }
+            return self.show(&name, then);
+        }
         let done = self.vault.borrow().as_ref().map(|v| v.change(&name, op, &erle_vault::clock()));
         if let Some(Err(trouble)) = done {
             self.say(&why(trouble));
@@ -623,6 +638,15 @@ impl Ui {
         let when = erle_vault::clock();
         let made = match &naming {
             Naming::Kind => self.vault.borrow().as_ref().map(|v| v.adjust_by(&format!("Templates/Writing/{name}"), "# \n", &when, "by hand")),
+            Naming::From(_) | Naming::Document if self.server().is_some() => {
+                let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };
+                let made = self.server().expect("it was there").ask("/doc/new", &serde_json::json!({"name": name, "template": template}));
+                if let Err(trouble) = &made {
+                    self.say(trouble);
+                    return;
+                }
+                Some(Ok(()))
+            }
             Naming::From(kind) => self.vault.borrow().as_ref().map(|v| v.create(name, Some(kind), &when).map(|_| ())),
             Naming::Document => self.vault.borrow().as_ref().map(|v| v.create(name, None, &when).map(|_| ())),
         };

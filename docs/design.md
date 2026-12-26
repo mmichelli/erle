@@ -595,6 +595,11 @@ shows each part on one line so a long document can be put in order, with the sam
 asks the editor, and its suggestions are answered one at a time. Unlike the phone they are not
 three screens: the document stays where it is.
 
+**The server is truth.** Where the service keeps a folder, the service alone writes its
+documents. The laptop app asks it for every change and every new document, as the phone does,
+and shows what the folder then holds. If the service is down the app says so and changes
+nothing. Only where no service keeps the folder does the app write it itself.
+
 **Sync, without a second copy to fight over.** A document exists once, as a note in the folder
 on the laptop. The laptop app shows a change made elsewhere within two seconds. The phone is
 often out of reach of the laptop, on a walk. Then it keeps what was said, in order, each thing

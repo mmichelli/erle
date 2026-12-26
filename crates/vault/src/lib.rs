@@ -286,6 +286,20 @@ pub fn op(v: &serde_json::Value) -> Option<Op> {
     })
 }
 
+/// A change, as it is asked of the service: what `op` reads back.
+pub fn asked(op: &Op) -> serde_json::Value {
+    use serde_json::json;
+    match op {
+        Op::Add { after, level, text, kind } => json!({"add": {"after": after, "level": level, "text": text, "kind": kind.name()}}),
+        Op::Rework { id, text, kind } => json!({"rework": {"id": id, "text": text, "kind": kind.name()}}),
+        Op::Move { id, after } => json!({"move": {"id": id, "after": after}}),
+        Op::Promote { id, level } => json!({"promote": {"id": id, "level": level}}),
+        Op::Cut { id } => json!({"cut": {"id": id}}),
+        // The note changing outside is seen by whoever reads it; it is not asked for.
+        Op::Undo | Op::Absorb { .. } => json!({"undo": {}}),
+    }
+}
+
 /// A document, as the phone is told it.
 pub fn told(name: &str, spine: &Spine) -> serde_json::Value {
     let block = |b: &Block| serde_json::json!({"id": b.id, "kind": b.kind.name(), "level": b.level, "text": b.text});
@@ -305,6 +319,22 @@ mod tests {
 
     /// What a real note has in it.
     const REAL: &str = "---\ntags: [x]\n---\n\n# Pricing\nUnder the heading.\n\n- a\n- b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\necho one\n\necho two\n```\n\nLast line, no break";
+
+    #[test]
+    fn a_change_asked_of_the_service_is_read_back_as_the_same_change() {
+        for change in [
+            Op::Add { after: Some(3), level: 2, text: "A heading".into(), kind: Kind::Hand },
+            Op::Add { after: None, level: 0, text: "said".into(), kind: Kind::Said },
+            Op::Rework { id: 1, text: "other words".into(), kind: Kind::Edited },
+            Op::Move { id: 2, after: None },
+            Op::Move { id: 2, after: Some(0) },
+            Op::Promote { id: 4, level: 1 },
+            Op::Cut { id: 5 },
+            Op::Undo,
+        ] {
+            assert_eq!(op(&asked(&change)), Some(change));
+        }
+    }
 
     #[test]
     fn a_note_written_by_hand_keeps_every_byte_through_a_change_and_its_undo() {
