@@ -94,13 +94,18 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow` | `{}` | `{"server", "state"}`: `in step`, or `waiting: <why>` |
 | `/follow/ask` | `{"server", "key"}` | `{"here": <notes>, "there": <notes>}`, to ask before loads of notes become one folder. 502 with `out of reach` or `the key is not the server's` |
 | `/follow/set` | `{"server", "key"}`, or `{}` for none | `{"server"}` |
-| `/doc/text` | `{"name"}` | `{"name", "text"}`: the note letter for letter |
+| `/follow/list` | `{}` | `{"notes": {"<name>": <milliseconds since 1970>}}`: every note, the ones that are not documents too |
+| `/follow/text` | `{"name"}` | `{"text"}`: the note letter for letter. 404 `not there` |
+| `/follow/write` | `{"name", "was", "now"}` | written if the note still reads `was` (`""` for none); if not, `{"changed": <what stands>}` and nothing is written |
+
+The last three are what the following computer asks of the server.
 
 Every few seconds each note that changed on either side is brought together with the other:
 what each changed since they last agreed is kept, and where both changed the same words both
 stand. A note on one side only goes to the other. Nothing is deleted: a note taken away on one
-side comes back. Documents only, for now: not the style sheet, the editor's brief or templates,
-and not whose words a part is. The address is asked over plain HTTP, as inside a VPN.
+side comes back. Every note travels: documents, the style sheet, the editor's brief, templates
+and what was heard on walks. Hidden folders do not, so whose words a part is stays on the
+computer that knows it. The address is asked over plain HTTP, as inside a VPN.
 
 ## Other
 

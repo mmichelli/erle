@@ -276,15 +276,62 @@ impl Vault {
         self.change(name, &op, when).map(|doc| (doc, beside))
     }
 
-    /// A note as it stands in the folder, letter for letter. None if there is none.
+    /// Every note in the folder and when it last changed: the documents, and the notes that
+    /// are not documents too (the style sheet, templates, what was heard on walks). For a
+    /// computer that keeps its whole folder the same as this one.
+    pub fn every(&self) -> std::collections::BTreeMap<String, u64> {
+        fn walk(dir: &Path, at: &str, deep: usize, all: &mut Vec<String>) {
+            all.extend(notes(dir).into_iter().filter(|n| sound(n) == Ok(n)).map(|n| format!("{at}{n}")));
+            if deep == 0 {
+                return;
+            }
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                if let (true, Some(name)) = (entry.file_type().is_ok_and(|t| t.is_dir()), entry.file_name().to_str()) {
+                    if sound(name) == Ok(name) {
+                        walk(&entry.path(), &format!("{at}{name}/"), deep - 1, all);
+                    }
+                }
+            }
+        }
+        let mut all = Vec::new();
+        walk(&self.root, "", DEEP, &mut all);
+        let stamp = |name: &String| {
+            let changed = std::fs::metadata(self.root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()?;
+            Some(u64::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).unwrap_or(u64::MAX))
+        };
+        all.into_iter().filter_map(|name| stamp(&name).map(|at| (name, at))).collect()
+    }
+
+    /// Where any note is, a document or not: every part of its name sound, and not too deep.
+    fn anywhere(&self, name: &str) -> Result<PathBuf, Trouble> {
+        let parts: Vec<&str> = name.split('/').collect();
+        if parts.len() > DEEP + 1 || parts.iter().any(|part| sound(part) != Ok(*part)) {
+            return Err(Trouble::Name);
+        }
+        Ok(self.note(name))
+    }
+
+    /// A document as it stands in the folder, letter for letter. None if there is none.
     pub fn text(&self, name: &str) -> Result<Option<String>, Trouble> {
         Ok(read(&self.root, &self.note(placed(name)?)))
     }
 
-    /// Put a note in the folder as it reads on another computer. Erle takes it in when the
-    /// document is next opened, as it does a change made in any other program.
-    pub fn put(&self, name: &str, text: &str) -> Result<(), Trouble> {
-        write_whole(&self.root, &self.note(placed(name)?), text)
+    /// Any note as it stands in the folder, letter for letter. None if there is none.
+    pub fn whole(&self, name: &str) -> Result<Option<String>, Trouble> {
+        Ok(read(&self.root, &self.anywhere(name)?))
+    }
+
+    /// Put any note in the folder as it reads on another computer, if it still reads `was` here
+    /// ("" for one that is not here). If it reads otherwise, nothing is written and what stands
+    /// is given back. Erle takes a document in when it is next opened, as it does a change made
+    /// in any other program.
+    pub fn put(&self, name: &str, was: &str, now: &str) -> Result<Option<String>, Trouble> {
+        let path = self.anywhere(name)?;
+        match read(&self.root, &path) {
+            Some(stands) if stands != was => Ok(Some(stands)),
+            None if path.symlink_metadata().is_ok() => Err(Trouble::Folder("the note could not be read".into())),
+            _ => write_whole(&self.root, &path, now).map(|()| None),
+        }
     }
 
     /// One change to a document, written down if it was allowed.

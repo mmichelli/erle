@@ -1990,6 +1990,7 @@ dependencies = [
  "erle-vault",
  "gtk4",
  "libadwaita",
+ "pango",
  "serde_json",
  "tempfile",
  "ureq",

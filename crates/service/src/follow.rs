@@ -21,7 +21,7 @@ pub enum Wrote {
 
 /// The server, as far as following needs it.
 pub trait Server {
-    /// Every document, and when it last changed.
+    /// Every note, and when it last changed.
     fn docs(&self) -> Result<BTreeMap<String, u64>, String>;
     fn text(&self, name: &str) -> Result<Option<String>, String>;
     /// Write `now`, if the note still reads `was` there ("" for a note that is not there).
@@ -75,13 +75,13 @@ impl Follow {
 
     /// Put the server's words in this folder, unless the note was written in here meanwhile.
     fn take(&self, name: &str, mine: Option<&str>, now: &str) -> bool {
-        self.here.text(name).ok().flatten().as_deref() == mine && self.here.put(name, now).is_ok()
+        matches!(self.here.put(name, mine.unwrap_or(""), now), Ok(None))
     }
 
     /// Look at both folders once, and bring together every note that changed on either side.
     pub fn round(&mut self, server: &dyn Server) -> Result<Round, String> {
         let theirs = server.docs()?;
-        let ours = self.here.stamps();
+        let ours = self.here.every();
         let names: BTreeSet<&String> = theirs.keys().chain(ours.keys()).collect();
         let mut done = Round::default();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -90,7 +90,7 @@ impl Follow {
             if self.settled.get(name) == Some(&stamps) {
                 continue;
             }
-            let mine = self.here.text(name).map_err(|_| format!("{name} could not be read"))?;
+            let mine = self.here.whole(name).map_err(|_| format!("{name} could not be read"))?;
             let other = if stamps.0.is_some() { server.text(name)? } else { None };
             let base = std::fs::read_to_string(self.base(name)).ok();
             let mut same = false;
@@ -199,16 +199,19 @@ impl Http {
 
 impl Server for Http {
     fn docs(&self) -> Result<BTreeMap<String, u64>, String> {
-        let (code, said) = self.ask("/docs", serde_json::json!({}))?;
-        if code != 200 {
-            return Err(if code == 401 || code == 403 { "the key is not the server's".into() } else { format!("the server answered {code}") });
+        let (code, said) = self.ask("/follow/list", serde_json::json!({}))?;
+        match code {
+            200 => {}
+            401 | 403 => return Err("the key is not the server's".into()),
+            404 => return Err("the server is an older Erle".into()),
+            _ => return Err(format!("the server answered {code}")),
         }
-        let changed = said.get("changed").and_then(|c| c.as_object()).ok_or("the server is an older Erle")?;
+        let changed = said.get("notes").and_then(|c| c.as_object()).ok_or("the server is an older Erle")?;
         Ok(changed.iter().filter_map(|(name, at)| Some((name.clone(), at.as_u64()?))).collect())
     }
 
     fn text(&self, name: &str) -> Result<Option<String>, String> {
-        let (code, said) = self.ask("/doc/text", serde_json::json!({"name": name}))?;
+        let (code, said) = self.ask("/follow/text", serde_json::json!({"name": name}))?;
         match code {
             200 => Ok(said.get("text").and_then(|t| t.as_str()).map(String::from)),
             404 => Ok(None),
@@ -217,7 +220,7 @@ impl Server for Http {
     }
 
     fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
-        let (code, said) = self.ask("/doc/write", serde_json::json!({"name": name, "was": was, "now": now}))?;
+        let (code, said) = self.ask("/follow/write", serde_json::json!({"name": name, "was": was, "now": now}))?;
         if code != 200 {
             return Err(format!("{name}: the server answered {code}"));
         }
@@ -286,8 +289,29 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
                 return crate::refuse(StatusCode::BAD_REQUEST, "server and key");
             };
             match Http::new(server, key).docs() {
-                Ok(there) => crate::json(StatusCode::OK, serde_json::json!({"here": Vault { root: root.clone() }.documents().len(), "there": there.len()})),
+                Ok(there) => crate::json(StatusCode::OK, serde_json::json!({"here": Vault { root: root.clone() }.every().len(), "there": there.len()})),
                 Err(why) => crate::refuse(StatusCode::BAD_GATEWAY, &why),
+            }
+        }
+        // What a computer that follows this one asks: every note, one of them letter for
+        // letter, and to put one here if it still reads as that computer last saw it.
+        "/follow/list" => crate::json(StatusCode::OK, serde_json::json!({"notes": Vault { root: root.clone() }.every()})),
+        "/follow/text" => match named("name").map(|name| Vault { root: root.clone() }.whole(name)) {
+            Some(Ok(Some(text))) => crate::json(StatusCode::OK, serde_json::json!({"text": text})),
+            Some(Ok(None)) => crate::refuse(StatusCode::NOT_FOUND, "not there"),
+            _ => crate::refuse(StatusCode::BAD_REQUEST, "name"),
+        },
+        "/follow/write" => {
+            let text = |key: &str| asked.get(key).and_then(|v| v.as_str());
+            let (Some(name), Some(was), Some(now)) = (named("name"), text("was"), text("now")) else {
+                return crate::refuse(StatusCode::BAD_REQUEST, "name, was and now");
+            };
+            // One at a time with every other change to a note here.
+            let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            match (Vault { root: root.clone() }).put(name, was, now) {
+                Ok(None) => crate::json(StatusCode::OK, serde_json::json!({"name": name})),
+                Ok(Some(stands)) => crate::json(StatusCode::OK, serde_json::json!({"name": name, "changed": stands})),
+                Err(_) => crate::refuse(StatusCode::BAD_REQUEST, "name"),
             }
         }
         "/follow/set" => {
@@ -315,20 +339,20 @@ mod tests {
         }
     }
 
-    /// A server that is a folder: the same calls the service makes for `/docs`, `/doc/text`
-    /// and `/doc/write`.
+    /// A server that is a folder: the same calls the service makes for `/follow/list`,
+    /// `/follow/text` and `/follow/write`.
     struct There(Vault);
     impl Server for There {
         fn docs(&self) -> Result<BTreeMap<String, u64>, String> {
-            Ok(self.0.stamps())
+            Ok(self.0.every())
         }
         fn text(&self, name: &str) -> Result<Option<String>, String> {
-            self.0.text(name).map_err(|_| "name".into())
+            self.0.whole(name).map_err(|_| "name".into())
         }
         fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
-            match self.0.write(name, was, now, "then") {
-                Ok(erle_vault::Written::Changed(stands)) => Ok(Wrote::Changed(stands)),
-                Ok(erle_vault::Written::Down(_)) => Ok(Wrote::Down),
+            match self.0.put(name, was, now) {
+                Ok(Some(stands)) => Ok(Wrote::Changed(stands)),
+                Ok(None) => Ok(Wrote::Down),
                 Err(_) => Err("refused".into()),
             }
         }
@@ -367,8 +391,8 @@ mod tests {
             }
         }
         assert_eq!(follow.round(server).unwrap(), Round::default(), "it does not come to rest");
-        let names = follow.here.documents();
-        assert_eq!(names, server.0.documents());
+        let names: Vec<String> = follow.here.every().into_keys().collect();
+        assert_eq!(names, server.0.every().into_keys().collect::<Vec<_>>());
         for name in names {
             assert_eq!(note(here, &name), note(there, &name), "{name}");
         }
@@ -386,6 +410,31 @@ mod tests {
         set(&there, "Both", "First part.\n\nSecond part, as the server has it.\n");
         settle(&mut follow, &server, &here, &there);
         assert_eq!(follow.here.documents(), ["Both", "Only here", "Only there", "Same", "Work/Deep"]);
+    }
+
+    #[test]
+    fn the_notes_that_are_not_documents_travel_too() {
+        let (here, there, mut follow, server) = pair();
+        set(&there, "Style sheet", "ingred = Ingrid\n");
+        set(&there, "Templates/Writing/Board paper", "# Summary\n");
+        set(&there, "Walks/2026-12-26", "Said on the walk.\n");
+        set(&here, "Erle/Editor", "Keep my short sentences.\n");
+        set(&here, ".obsidian/workspace", "not a note of mine\n");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&here, "Walks/2026-12-26"), "Said on the walk.\n");
+        assert_eq!(note(&here, "Templates/Writing/Board paper"), "# Summary\n");
+        assert_eq!(note(&there, "Erle/Editor"), "Keep my short sentences.\n");
+        assert!(!there.path().join(".obsidian").exists(), "what is hidden stays where it is");
+        // A name that would leave the folder is refused on both sides.
+        assert!(follow.here.put("../Outside", "", "x").is_err() && server.0.whole("a/../../b").is_err());
+    }
+
+    #[test]
+    fn nobody_remembers_what_a_note_was_and_both_sides_are_kept() {
+        let (here, there, mut follow, server) = pair();
+        set(&here, "Both", "First part.\n\nSecond part, as I have it.\n");
+        set(&there, "Both", "First part.\n\nSecond part, as the server has it.\n");
+        settle(&mut follow, &server, &here, &there);
         // Nobody remembers what "Both" was: what is the same stands once, what differs from both.
         let both = note(&here, "Both");
         assert_eq!(both.matches("First part.").count(), 1, "{both}");

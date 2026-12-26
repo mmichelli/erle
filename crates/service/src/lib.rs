@@ -102,7 +102,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -204,9 +204,9 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             json(StatusCode::OK, answer)
         }
         // The documents in the folder, and one of them, and changes to it.
-        "/docs" | "/docs/find" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
+        "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
-        "/follow" | "/follow/ask" | "/follow/set" => follow::asked(app, path, &raw),
+        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -555,14 +555,6 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
         }
         "/doc" => folder.open(name),
         "/doc/write" if asked.get("patch").is_some() => return patch(app, &folder, name, &asked["patch"]),
-        // The note letter for letter, for a computer that keeps its folder the same as this one.
-        "/doc/text" => {
-            return match folder.text(name) {
-                Ok(Some(text)) => json(StatusCode::OK, serde_json::json!({"name": name, "text": text})),
-                Ok(None) => refuse(StatusCode::NOT_FOUND, "no such document"),
-                Err(trouble) => answer(app, "text", name, Err(trouble)),
-            };
-        }
         "/doc/write" => {
             let text = |key: &str| asked.get(key).and_then(|t| t.as_str());
             let (Some(was), Some(now)) = (text("was"), text("now")) else {

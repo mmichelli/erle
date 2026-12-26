@@ -130,8 +130,11 @@ enum Pick {
     Note(String),
 }
 
+/// Where settings are kept: `~/.config`, or on Windows the folder Windows gives programs for theirs.
 fn config() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let given = set("XDG_CONFIG_HOME").or_else(|| set("APPDATA").filter(|_| cfg!(windows)));
+    given.unwrap_or_else(|| set("HOME").unwrap_or_default().join(".config"))
 }
 
 /// The service on this laptop, from its own settings file, read each time so a change is seen.
@@ -723,6 +726,7 @@ impl Ui {
 }
 
 fn build(app: &adw::Application) {
+    faces();
     let css = gtk::CssProvider::new();
     let style = adw::StyleManager::default();
     css.load_from_string(&system::css(style.is_dark()));
@@ -987,6 +991,26 @@ fn say() -> Result<(), String> {
     let child = std::process::Command::new(program).args(args).spawn().map_err(|_| "The microphone could not be opened".to_string())?;
     std::fs::write(&pid, child.id().to_string()).map_err(|_| "Nothing could be recorded".to_string())
 }
+
+/// On Windows the faces travel with the program, in `fonts` beside its `bin`: nobody has
+/// installed them, so the text layout is handed each file. On Linux they are installed.
+#[cfg(windows)]
+fn faces() {
+    use gtk::pango::prelude::FontMapExt;
+    let Some(dir) = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.parent()?.join("fonts"))) else { return };
+    // Any text has the one layout all of it shares: asked of a label before a word is drawn.
+    let Some(map) = gtk::Label::new(None).pango_context().font_map() else { return };
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if file.path().extension().is_some_and(|kind| kind == "ttf") {
+            if let Err(why) = map.add_font_file(file.path()) {
+                eprintln!("{}: {why}", file.path().display());
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn faces() {}
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("say") {
