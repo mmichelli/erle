@@ -752,6 +752,7 @@ impl Ui {
 }
 
 fn build(app: &adw::Application) {
+    faces();
     let css = gtk::CssProvider::new();
     let style = adw::StyleManager::default();
     css.load_from_string(&system::css(style.is_dark()));
@@ -953,7 +954,6 @@ fn build(app: &adw::Application) {
         Some(root) => ui.folder(root),
         None => ui.welcome(),
     }
-    faces(&ui.window);
     ui.window.present();
 }
 
@@ -1004,10 +1004,11 @@ fn say() -> Result<(), String> {
 /// On Windows the faces travel with the program, in `fonts` beside its `bin`: nobody has
 /// installed them, so the text layout is handed each file. On Linux they are installed.
 #[cfg(windows)]
-fn faces(window: &adw::ApplicationWindow) {
+fn faces() {
     use gtk::pango::prelude::FontMapExt;
     let Some(dir) = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.parent()?.join("fonts"))) else { return };
-    let Some(map) = window.pango_context().font_map() else { return };
+    // Any text has the one layout all of it shares: asked of a label before a word is drawn.
+    let Some(map) = gtk::Label::new(None).pango_context().font_map() else { return };
     for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         if file.path().extension().is_some_and(|kind| kind == "ttf") {
             if let Err(why) = map.add_font_file(file.path()) {
@@ -1018,7 +1019,7 @@ fn faces(window: &adw::ApplicationWindow) {
 }
 
 #[cfg(not(windows))]
-fn faces(_window: &adw::ApplicationWindow) {}
+fn faces() {}
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("say") {

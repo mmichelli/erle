@@ -18,5 +18,5 @@ mkdir -p "$OUT/share/icons/Adwaita" && cp -r "$MINGW_PREFIX/share/icons/Adwaita/
 # The faces: Space Grotesk is in the repository, Inter is fetched (both under the Open Font License).
 cp packaging/fonts/*.ttf "$OUT/fonts/"; cp packaging/fonts/OFL.txt "$OUT/fonts/Space Grotesk OFL.txt"
 curl -sSfL -o "$OUT/inter.zip" https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
-unzip -q -j "$OUT/inter.zip" InterVariable.ttf LICENSE.txt -d "$OUT/fonts"; mv "$OUT/fonts/LICENSE.txt" "$OUT/fonts/Inter OFL.txt"; rm "$OUT/inter.zip"
+unzip -q -j "$OUT/inter.zip" extras/ttf/Inter-Regular.ttf extras/ttf/Inter-Italic.ttf extras/ttf/Inter-Medium.ttf extras/ttf/Inter-SemiBold.ttf extras/ttf/Inter-Bold.ttf LICENSE.txt -d "$OUT/fonts"; mv "$OUT/fonts/LICENSE.txt" "$OUT/fonts/Inter OFL.txt"; rm "$OUT/inter.zip"
 du -sh "$OUT" | cut -f1; ls "$OUT" "$OUT/fonts"
