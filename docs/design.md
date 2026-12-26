@@ -598,8 +598,10 @@ three screens: the document stays where it is.
 **The server is truth.** Where the service keeps a folder, the service alone writes its
 documents and the notes that say how Erle behaves. The laptop app asks it for every change
 and every new document, as the phone does,
-and shows what the folder then holds. If the service is down the app says so and changes
-nothing. Only where no service keeps the folder does the app write it itself.
+and shows what the folder then holds. The folder stays yours to edit, in Obsidian or anything
+else, and the service takes what it finds there as written by hand. If the service is not
+running, work goes on: the app writes the folder itself, and the service finds it there when it
+is back.
 
 **Sync, without a second copy to fight over.** A document exists once, as a note in the folder
 on the laptop. The laptop app shows a change made elsewhere within two seconds. The phone is

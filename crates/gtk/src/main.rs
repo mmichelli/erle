@@ -170,12 +170,16 @@ impl Ui {
     }
 
     /// Ask for one change to the open document, say why if it is refused, and show what stands.
-    /// The service, if it keeps the same folder as this window. Then it is the one that writes.
+    /// The service, if it keeps the same folder as this window and is running. Then it is the
+    /// one that writes.
     fn server(&self) -> Option<Service> {
         let env = std::fs::read_to_string(config().join("erle").join("env")).ok()?;
         let root = self.vault.borrow().as_ref().map(|v| v.root.clone())?;
         let theirs = PathBuf::from(client::setting(&env, "ERLE_FOLDER")?);
-        (theirs.canonicalize().ok()? == root.canonicalize().ok()?).then(|| client::service(&env)).flatten()
+        let service = (theirs.canonicalize().ok()? == root.canonicalize().ok()?).then(|| client::service(&env)).flatten()?;
+        // If it is not answering, work goes on in the folder, and it finds the changes there
+        // when it is back.
+        service.up().then_some(service)
     }
 
     fn change(self: &Rc<Self>, op: &Op, then: Option<BlockId>) {

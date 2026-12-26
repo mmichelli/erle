@@ -97,6 +97,17 @@ impl Service {
         self.send(path, "application/json", body.to_string().as_bytes(), 120)
     }
 
+    /// Whether anything is listening where the service should be. Quick: it is asked before
+    /// every change.
+    pub fn up(&self) -> bool {
+        use std::net::ToSocketAddrs;
+        (self.host.trim_matches(['[', ']']), self.port)
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut found| found.next())
+            .is_some_and(|at| std::net::TcpStream::connect_timeout(&at, Duration::from_millis(300)).is_ok())
+    }
+
     /// Send a recording to be typed where the cursor is, in whatever program has it.
     pub fn type_it(&self, recording: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
@@ -205,6 +216,16 @@ mod tests {
             assert_eq!(setting(&env, "ERLE_FOLDER").as_deref(), Some(folder), "{env}");
         }
         assert_eq!(set("", "ERLE_FOLDER", Some("/home/me/Notes")), "ERLE_FOLDER=/home/me/Notes\n", "a plain name is left plain");
+    }
+
+    #[test]
+    fn a_service_that_is_not_there_is_known_at_once() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let service = Service { host: "127.0.0.1".into(), port, key: "k".into() };
+        assert!(service.up());
+        drop(listener);
+        assert!(!service.up());
     }
 
     #[test]
