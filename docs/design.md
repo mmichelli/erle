@@ -99,6 +99,29 @@ what you type. nlprule is LanguageTool's rules in Rust, and is no longer kept up
 proselint check style in prose files, not grammar in a field. Hunspell is spelling only. If
 Harper proves too thin, LanguageTool on the laptop is the fallback, for when the laptop answers.
 
+## The editor, as built
+
+`crates/core/src/editor.rs` holds the rules and calls nothing. `POST /edit` on the service sends
+the text to the model and passes on only what the rules allow. `POST /check` is the spelling and
+grammar check, and sends nothing anywhere.
+
+- **Off unless turned on.** `ERLE_EDITOR=1`. It is the one thing in Erle that sends words off the
+  machine, and the service says so when it starts. It signs in as the Claude API does
+  (`ant auth login`, or `ANTHROPIC_API_KEY`). `ERLE_EDITOR_MODEL` names the model.
+- **Four sorts, and nothing else is shown:** correction, query, word, order.
+- **The model is not trusted.** A suggestion is dropped when its words are not in the text or are
+  there more than once, when "another order" brings a word or loses one, when "another word" is
+  more than one word, when it lies over another, or when there are already eight.
+- **Nothing is changed by it.** The answer is a list of places and offers. Accepting one is a
+  separate act, on the phone.
+- **Your brief.** `~/.config/erle/editor.md` (`ERLE_EDITOR_BRIEF`) is added to what the model is
+  told, and is read again each time. It can narrow what is asked; it cannot widen what is shown.
+- **The log has counts, not words.**
+
+Not yet done: the model has never been called from here (no key in this place), so what a real
+answer looks like, how long it takes and what it costs are unknown. The specification does not
+yet have a promise for the editor.
+
 ## The overlay: what others do, and what this does differently
 
 Looked up in December 2026, from product help pages and reviews; not tried side by side.

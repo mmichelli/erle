@@ -11,6 +11,7 @@ use axum::response::Response;
 use axum::Router;
 use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
+use erle_core::{check, editor};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use sha2::{Digest, Sha256};
@@ -26,6 +27,12 @@ pub trait Decoder: Send + Sync {
 /// Something to hand a named sentence to.
 pub trait Assistant: Send + Sync {
     fn ask(&self, said: &str) -> serde_json::Value;
+}
+
+/// The large model, asked to read as a copy editor. What it answers is not trusted: only what
+/// `erle_core::editor::admit` lets through is ever sent on.
+pub trait Editor: Send + Sync {
+    fn read(&self, brief: &str, text: &str) -> Result<Vec<editor::Raw>, String>;
 }
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
@@ -44,6 +51,10 @@ pub struct App {
     pub cleaner: Arc<dyn Cleaner>,
     pub keys: Arc<dyn Keys>,
     pub assistant: Option<Arc<dyn Assistant>>,
+    /// Off unless it was turned on: this is the one thing here that sends words off the machine.
+    pub editor: Option<Arc<dyn Editor>>,
+    /// The writer's own brief to the editor, a note in their folder. Read again each time.
+    pub house: PathBuf,
     pub log: Log,
 }
 
@@ -81,7 +92,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     match (req.method(), path.as_str()) {
         (&Method::GET, "/app") => install(&app, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())),
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -162,6 +173,42 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let back = answer.get("said").and_then(|s| s.as_str()).unwrap_or("");
             (app.log)(format!("  bobby -> {}", told(app, back)));
             json(StatusCode::OK, answer)
+        }
+        // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
+        "/check" => {
+            let words = String::from_utf8_lossy(&raw).to_string();
+            let found = check::check(&words, &Table::load(&app.names));
+            (app.log)(format!("  checked  {}, {} found", told(app, &words), found.len()));
+            let found: Vec<_> = found.iter().map(|f| serde_json::json!({
+                "start": f.start, "end": f.end, "why": f.why, "offers": f.offers,
+                "kind": match f.kind { check::Kind::Spelling => "spelling", check::Kind::Grammar => "grammar", check::Kind::Marks => "marks", check::Kind::Yours => "yours" },
+            })).collect();
+            json(StatusCode::OK, serde_json::json!({"found": found}))
+        }
+        // Words, for the editor to read. It suggests; nothing here is changed or typed.
+        "/edit" => {
+            let Some(reader) = &app.editor else {
+                return refuse(StatusCode::SERVICE_UNAVAILABLE, "no editor");
+            };
+            let words = String::from_utf8_lossy(&raw).to_string();
+            if words.trim().is_empty() {
+                return json(StatusCode::OK, serde_json::json!({"suggestions": []}));
+            }
+            let house = std::fs::read_to_string(&app.house).unwrap_or_default();
+            let started = std::time::Instant::now();
+            let said = match reader.read(&editor::brief(&house), &words) {
+                Ok(said) => said,
+                Err(why) => {
+                    (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
+                    return refuse(StatusCode::BAD_GATEWAY, "editor");
+                }
+            };
+            let shown = editor::admit(&words, &said);
+            (app.log)(format!("  edited   {}, {} suggested, {} shown, in {:.1}s", told(app, &words), said.len(), shown.len(), started.elapsed().as_secs_f32()));
+            let shown: Vec<_> = shown.iter().map(|s| serde_json::json!({
+                "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers,
+            })).collect();
+            json(StatusCode::OK, serde_json::json!({"suggestions": shown}))
         }
         // Words, already heard, to be typed here.
         "/type" => {
