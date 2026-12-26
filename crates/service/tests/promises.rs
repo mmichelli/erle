@@ -716,3 +716,26 @@ async fn what_is_said_into_a_document_is_also_kept_as_it_was_said() {
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
     assert_eq!(listed["documents"], serde_json::json!(["Pricing"]), "a walk is not a document");
 }
+
+#[tokio::test]
+async fn what_the_phone_kept_while_out_of_reach_lands_once_however_often_it_is_sent() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Board paper"})).await;
+    for _ in 0..3 {
+        let (code, _) = desk.post("/doc/say?name=Board%20paper&once=walk-0001-a", Some("right"), clip()).await;
+        assert_eq!(code, StatusCode::OK);
+    }
+    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Board paper"})).await;
+    assert_eq!(doc["blocks"].as_array().unwrap().len(), 1, "said once, written once");
+
+    desk.post("/doc/say?name=Board%20paper&once=walk-0002-b", Some("right"), clip()).await;
+    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Board paper"})).await;
+    assert_eq!(doc["blocks"].as_array().unwrap().len(), 2, "the next thing is another thing");
+
+    // One that failed is not remembered as done: it can be sent again.
+    let (code, _) = desk.post("/doc/say?name=Nothing&once=walk-0003-c", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    desk.ask("/doc/new", serde_json::json!({"name": "Nothing"})).await;
+    let (code, body) = desk.post("/doc/say?name=Nothing&once=walk-0003-c", Some("right"), clip()).await;
+    assert_eq!((code, parsed(&body)["already"].as_bool()), (StatusCode::OK, None));
+}

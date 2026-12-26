@@ -79,3 +79,11 @@ words off the laptop. `/doc/accept` is refused with 409 if the words at that pla
 
 `GET /erle.apk` is the app, for a phone to install. There are no pages: the service is spoken
 to by apps.
+
+## Sent later, landed once
+
+The phone keeps what was said while the laptop was out of reach, and sends it when it can. It
+may not learn whether a send arrived, so it sends again. Add `once=<id>` to the query of any
+request (8 to 64 letters, digits or `-`, made up by the phone, one for each thing). The first
+request with an id that succeeds is done; any later one with the same id does nothing and
+answers `{"already": true}`. A request that failed is not remembered, so it can be sent again.

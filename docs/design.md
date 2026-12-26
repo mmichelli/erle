@@ -596,11 +596,13 @@ shows each part on one line so a long document can be put in order, with the sam
 asks the editor, and its suggestions are answered one at a time. Unlike the phone they are not
 three screens: the document stays where it is.
 
-**There is nothing to sync.** A document exists once, as a note in the folder on the laptop.
-The phone holds no copy: what is said on it goes to the service, which writes the same note.
-The laptop app reads that note, and shows a change made elsewhere (the phone, Obsidian, an
-assistant) within two seconds, unless a part is being written at that moment. Getting the
-folder onto another computer is left to whatever already syncs the vault.
+**Sync, without a second copy to fight over.** A document exists once, as a note in the folder
+on the laptop. The laptop app shows a change made elsewhere within two seconds. The phone is
+often out of reach of the laptop, on a walk. Then it keeps what was said, in order, each thing
+with an id, and sends it when the laptop answers again; the service does each id once
+(`once=` in `docs/api.md`). What the phone shows meanwhile is the document as it last saw it,
+with what is waiting marked. So opening the laptop app after a walk shows everything said on
+it. The phone never changes a document on its own, so there is nothing to merge.
 
 The laptop app's grid, type, hierarchy, actions bar and keys are in
 `docs/design-system-desktop.md`.

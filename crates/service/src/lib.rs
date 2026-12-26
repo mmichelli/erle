@@ -155,7 +155,24 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
     let path = path.to_string();
     let query = parts.uri.query().unwrap_or("").to_string();
     // Everything from here waits on another program: off the threads that answer requests.
-    tokio::task::spawn_blocking(move || if path == "/doc/say" { say_into(&app, &query, raw) } else { act(&app, &path, raw) })
+    tokio::task::spawn_blocking(move || {
+        // A phone that was out of reach sends later what it kept, and may send it twice: it
+        // never learns whether the first time arrived. With `once=`, the second does nothing.
+        let once = asked(&query, "once").filter(|id| (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+        let done = app.folder.as_ref().map(|root| root.join(".erle").join("once.txt"));
+        if let (Some(id), Some(done)) = (&once, &done) {
+            if std::fs::read_to_string(done).is_ok_and(|ids| ids.lines().any(|line| line == id)) {
+                return json(StatusCode::OK, serde_json::json!({"already": true}));
+            }
+        }
+        let answer = if path == "/doc/say" { say_into(&app, &query, raw) } else { act(&app, &path, raw) };
+        if let (Some(id), Some(done), true) = (&once, &done, answer.status() == StatusCode::OK) {
+            use std::io::Write;
+            let _ = std::fs::create_dir_all(done.parent().expect("it is in a folder"));
+            let _ = std::fs::OpenOptions::new().create(true).append(true).open(done).and_then(|mut f| writeln!(f, "{id}"));
+        }
+        answer
+    })
         .await
         .unwrap_or_else(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "failed"))
 }
