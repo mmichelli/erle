@@ -24,6 +24,7 @@ pub enum Act {
     NewDocument,
     NextDocument,
     PreviousDocument,
+    NewKind,
     Folder,
     KeysVsCode,
     KeysVim,
@@ -87,6 +88,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Accept, "Finding: Take the first offer", ["Ctrl+.", "z =", "Alt+$"], false),
     action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+.", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+f"], false),
+    action(Act::NewKind, "New kind of document (a template)", ["", "", ""], false),
     action(Act::Folder, "Choose the folder your notes are in", ["", "", ""], false),
     action(Act::KeysVsCode, "Keys: As in VS Code", ["", "", ""], false),
     action(Act::KeysVim, "Keys: As in Vim", ["", "", ""], false),
@@ -185,6 +187,11 @@ pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: bo
     Heard::More
 }
 
+/// Whether every word typed is somewhere in `name`.
+pub fn asks_for(typed: &str, name: &str) -> bool {
+    typed.split_whitespace().all(|w| name.to_lowercase().contains(&w.to_lowercase()))
+}
+
 /// The actions the words typed in the bar ask for: every word typed is somewhere in the name.
 pub fn matching(typed: &str) -> Vec<&'static Action> {
     let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
@@ -214,7 +221,7 @@ mod tests {
 
     #[test]
     fn every_action_that_changes_something_has_keys_in_every_habit() {
-        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
+        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
             for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
                 assert!(!a.presses(habit).is_empty(), "{} in {habit:?}", a.name);
             }

@@ -75,9 +75,10 @@ What is biggest is what you are in: the document's name. Then its headings, in t
 that are told apart by size first and weight second. Then the text. Everything that is not the
 document (the list, the bar, the foot) is 14 px, so the document is never competed with.
 
-The list on the left has two levels, each under a small grey label: the documents, in the
-weight of what is pressed, and the headings of the open one, lighter and indented by their
-level. A heading there goes to it in the document.
+The list on the left has three groups, each under a small grey label: the documents, in the
+weight of what is pressed; the headings of the open one, lighter and indented by their level,
+each going to its place in the document; and the notes that say how Erle behaves (the style
+sheet, the editor's brief, the kinds of document), lighter again because they are opened least.
 
 ## Colour
 

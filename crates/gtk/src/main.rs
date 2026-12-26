@@ -55,6 +55,28 @@ struct Ui {
     so_far: RefCell<Vec<String>>,
     /// What "Take the first offer" and "Keep mine" would press now.
     offers: RefCell<Vec<gtk::Button>>,
+    /// The notes that say how Erle behaves, under the documents, and which is which row.
+    settings: gtk::ListBox,
+    notes: RefCell<Vec<String>>,
+    /// What the name being typed on the left is for.
+    naming: RefCell<Naming>,
+}
+
+/// What a name typed in the field on the left makes.
+#[derive(Clone, PartialEq)]
+enum Naming {
+    Document,
+    /// A document that starts with this template's headings.
+    From(String),
+    /// A template.
+    Kind,
+}
+
+/// One row of the actions bar: something Erle does, or a new document of one kind.
+#[derive(Clone)]
+enum Pick {
+    Act(Act),
+    From(String),
 }
 
 fn config() -> PathBuf {
@@ -101,10 +123,19 @@ impl Ui {
         while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
         }
-        let Some(vault) = &*self.vault.borrow() else { return };
-        for name in vault.documents() {
-            self.list.append(&gtk::Label::builder().label(&name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+        while let Some(row) = self.settings.row_at_index(0) {
+            self.settings.remove(&row);
         }
+        let Some(vault) = &*self.vault.borrow() else { return };
+        let row = |name: &str| gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        for name in vault.documents() {
+            self.list.append(&row(&name));
+        }
+        let notes = vault.adjustments();
+        for note in &notes {
+            self.settings.append(&row(&view::setting(note).0));
+        }
+        self.notes.replace(notes);
     }
 
     fn empty(&self) {
@@ -376,6 +407,110 @@ impl Ui {
         });
     }
 
+    /// One of the notes that say how Erle behaves, to be written as plain text. Ctrl+Enter
+    /// keeps it; what stood there before can be put back.
+    fn note(self: &Rc<Self>, note: &str) {
+        self.clear();
+        self.empty();
+        self.editing.borrow_mut().clear();
+        let (name, about) = view::setting(note);
+        self.page.append(&label(&name, "title"));
+        let about = label(about, "meta");
+        about.set_margin_bottom(system::APART);
+        self.page.append(&about);
+        let text = self.vault.borrow().as_ref().and_then(|v| v.adjustment(note).ok()).unwrap_or_default();
+        let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).vexpand(true).build();
+        field.add_css_class("note");
+        field.buffer().set_text(&text);
+        let keep = {
+            let (on, field, note) = (self.clone(), field.clone(), note.to_string());
+            move || {
+                let buffer = field.buffer();
+                let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim_end().to_string() + "\n";
+                let done = on.vault.borrow().as_ref().map(|v| v.adjust_by(&note, &text, &erle_vault::clock(), "by hand"));
+                on.say(match done {
+                    Some(Ok(())) => "Kept",
+                    Some(Err(Trouble::Refused(_))) => "There is nothing to keep",
+                    _ => "It could not be written",
+                });
+            }
+        };
+        let keys = gtk::EventControllerKey::new();
+        let kept = keep.clone();
+        keys.connect_key_pressed(move |_, key, _, held| {
+            let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && held.contains(gdk::ModifierType::CONTROL_MASK);
+            let save = key == gdk::Key::s && held.contains(gdk::ModifierType::CONTROL_MASK);
+            if enter || save {
+                kept();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        field.add_controller(keys);
+        self.page.append(&field);
+
+        let how = label("Ctrl+Enter keeps it", "meta");
+        how.set_wrap(false);
+        self.foot.append(&how);
+        self.foot.append(&gtk::Box::builder().hexpand(true).build());
+        let back = gtk::Button::builder().label("Put back").tooltip_text("As it was before it was last kept").build();
+        back.add_css_class("offer");
+        let (on, note) = (self.clone(), note.to_string());
+        back.connect_clicked(move |_| {
+            let done = on.vault.borrow().as_ref().map(|v| v.take_back(&note, &erle_vault::clock()));
+            match done {
+                Some(Ok(())) => {
+                    on.list();
+                    on.note(&note);
+                }
+                _ => on.say("There is nothing to put back"),
+            }
+        });
+        self.foot.append(&back);
+        let keep_button = gtk::Button::builder().label("Keep").build();
+        keep_button.add_css_class("offer");
+        keep_button.connect_clicked(move |_| keep());
+        self.foot.append(&keep_button);
+    }
+
+    /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
+    fn name(&self, naming: Naming) {
+        self.new.set_placeholder_text(Some(&match &naming {
+            Naming::Document => "New document".to_string(),
+            Naming::From(kind) => format!("New {}", kind.to_lowercase()),
+            Naming::Kind => "New kind of document".to_string(),
+        }));
+        self.naming.replace(naming);
+        self.new.grab_focus();
+    }
+
+    /// The name was typed: make what it is for, and open it.
+    fn named(self: &Rc<Self>, name: &str) {
+        let naming = self.naming.replace(Naming::Document);
+        self.new.set_placeholder_text(Some("New document"));
+        let when = erle_vault::clock();
+        let made = match &naming {
+            Naming::Kind => self.vault.borrow().as_ref().map(|v| v.adjust_by(&format!("Templates/Writing/{name}"), "# \n", &when, "by hand")),
+            Naming::From(kind) => self.vault.borrow().as_ref().map(|v| v.create(name, Some(kind), &when).map(|_| ())),
+            Naming::Document => self.vault.borrow().as_ref().map(|v| v.create(name, None, &when).map(|_| ())),
+        };
+        match made {
+            Some(Ok(())) => {
+                self.new.set_text("");
+                self.list();
+                if naming == Naming::Kind {
+                    let at = self.notes.borrow().iter().position(|n| *n == format!("Templates/Writing/{name}"));
+                    self.settings.select_row(at.and_then(|at| self.settings.row_at_index(at as i32)).as_ref());
+                } else {
+                    let at = self.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d == name));
+                    self.list.select_row(at.and_then(|at| self.list.row_at_index(at as i32)).as_ref());
+                }
+            }
+            Some(Err(trouble)) => self.say(&why(trouble)),
+            None => self.say("Choose the folder first"),
+        }
+    }
+
     /// Select the part `by` places on from the one selected, and bring it into view.
     fn go(&self, by: i32) {
         let Some(rows) = self.blocks.borrow().clone() else { return };
@@ -464,9 +599,8 @@ impl Ui {
                     None => self.say("Nothing is offered"),
                 }
             }
-            Act::NewDocument => {
-                self.new.grab_focus();
-            }
+            Act::NewDocument => self.name(Naming::Document),
+            Act::NewKind => self.name(Naming::Kind),
             Act::Folder => self.choose(),
             Act::KeysVsCode => self.keys(Habit::VsCode),
             Act::KeysVim => self.keys(Habit::Vim),
@@ -487,8 +621,9 @@ impl Ui {
         let dialog = adw::Dialog::builder().child(&all).content_width(system::COLUMN - system::PART * 2).build();
         dialog.add_css_class("palette");
 
-        let shown: Rc<RefCell<Vec<Act>>> = Rc::default();
+        let shown: Rc<RefCell<Vec<Pick>>> = Rc::default();
         let habit = self.habit.get();
+        let kinds = self.vault.borrow().as_ref().map(Vault::templates).unwrap_or_default();
         let fill = {
             let (found, shown) = (found.clone(), shown.clone());
             move |typed: &str| {
@@ -496,14 +631,29 @@ impl Ui {
                     found.remove(&row);
                 }
                 shown.borrow_mut().clear();
-                for action in keys::matching(typed) {
+                let add = |name: &str, keys: &str, pick: Pick| {
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, system::APART);
-                    row.append(&gtk::Label::builder().label(action.name).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
-                    let keys = gtk::Label::new(Some(&action.shown(habit)));
+                    row.append(&gtk::Label::builder().label(name).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+                    let keys = gtk::Label::new(Some(keys));
                     keys.add_css_class("keys");
                     row.append(&keys);
                     found.append(&row);
-                    shown.borrow_mut().push(action.act);
+                    shown.borrow_mut().push(pick);
+                };
+                for action in keys::matching(typed) {
+                    add(action.name, &action.shown(habit), Pick::Act(action.act));
+                    if action.act == Act::NewDocument {
+                        // One for each kind of document the folder has a template for.
+                        for kind in &kinds {
+                            add(&format!("New document: {kind}"), "", Pick::From(kind.clone()));
+                        }
+                    }
+                }
+                // A kind can also be asked for by its own name.
+                if !keys::asks_for(typed, "New document") {
+                    for kind in kinds.iter().filter(|k| keys::asks_for(typed, &format!("New document: {k}"))) {
+                        add(&format!("New document: {kind}"), "", Pick::From(kind.clone()));
+                    }
                 }
                 found.select_row(found.row_at_index(0).as_ref());
             }
@@ -514,10 +664,12 @@ impl Ui {
         let run = {
             let (on, dialog, shown) = (self.clone(), dialog.clone(), shown.clone());
             move |at: i32| {
-                let act = usize::try_from(at).ok().and_then(|at| shown.borrow().get(at).copied());
+                let pick = usize::try_from(at).ok().and_then(|at| shown.borrow().get(at).cloned());
                 dialog.close();
-                if let Some(act) = act {
-                    on.run(act);
+                match pick {
+                    Some(Pick::Act(act)) => on.run(act),
+                    Some(Pick::From(kind)) => on.name(Naming::From(kind)),
+                    None => {}
                 }
             }
         };
@@ -642,6 +794,10 @@ fn build(app: &adw::Application) {
     lists.append(&list);
     lists.append(&over("In this document"));
     lists.append(&outline);
+    let settings = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+    settings.add_css_class("settings");
+    lists.append(&over("How Erle behaves"));
+    lists.append(&settings);
     side.append(&gtk::ScrolledWindow::builder().child(&lists).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
     side.append(&new);
     let side_bar = adw::ToolbarView::new();
@@ -688,32 +844,31 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), settings, notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
         if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
             on.editing.borrow_mut().clear();
+            on.settings.unselect_all();
             on.show(&name, None);
+        }
+    });
+    let on = ui.clone();
+    ui.settings.connect_row_selected(move |_, row| {
+        let note = row.and_then(|r| usize::try_from(r.index()).ok()).and_then(|at| on.notes.borrow().get(at).cloned());
+        if let Some(note) = note {
+            on.list.unselect_all();
+            on.note(&note);
         }
     });
 
     let on = ui.clone();
     new.connect_activate(move |entry| {
         let name = entry.text().trim().to_string();
-        let made = on.vault.borrow().as_ref().map(|v| v.create(&name, None, &erle_vault::clock()));
-        match made {
-            Some(Ok(_)) => {
-                entry.set_text("");
-                on.list();
-                let at = on.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| *d == name));
-                if let Some(row) = at.and_then(|at| on.list.row_at_index(at as i32)) {
-                    on.list.select_row(Some(&row));
-                }
-            }
-            Some(Err(trouble)) => on.say(&why(trouble)),
-            None => on.say("Choose the folder first"),
+        if !name.is_empty() {
+            on.named(&name);
         }
     });
 

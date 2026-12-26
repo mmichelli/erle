@@ -212,6 +212,11 @@ impl Vault {
     /// An assistant writes one of the notes that adjust Erle. What stood there is kept, so the
     /// change can be taken back, and the journal says an assistant did it.
     pub fn adjust(&self, note: &str, text: &str, when: &str) -> Result<(), Trouble> {
+        self.adjust_by(note, text, when, "by an assistant")
+    }
+
+    /// The writer, or an assistant, writes one of the notes that adjust Erle. The journal says who.
+    pub fn adjust_by(&self, note: &str, text: &str, when: &str, who: &str) -> Result<(), Trouble> {
         let note = adjustable(note)?;
         if text.trim().is_empty() || text.len() > 20_000 {
             return Err(Trouble::Refused(Refused::Empty));
@@ -222,7 +227,7 @@ impl Vault {
             None => drop(std::fs::remove_file(self.before(&note))), // there was nothing: taking back removes it
         }
         write_whole(&self.root, &path, text)?;
-        self.noted(when, &format!("{note}: written by an assistant, {} lines", text.lines().count()))
+        self.noted(when, &format!("{note}: written {who}, {} lines", text.lines().count()))
     }
 
     /// Put back what stood in a note before an assistant last wrote it.
@@ -239,7 +244,7 @@ impl Vault {
             }
             None => std::fs::remove_file(&path).map_err(folder)?,
         }
-        self.noted(when, &format!("{note}: an assistant's change taken back"))
+        self.noted(when, &format!("{note}: the last change taken back"))
     }
 }
 

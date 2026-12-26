@@ -107,6 +107,11 @@ headerbar button {{ {press} min-height: {BUTTON}px; padding: 0 {INSIDE}px; borde
 headerbar .title {{ {press} margin: 0; }}
 .sidebar {{ background: {ground}; border-right: 1px solid {line}; padding: {CLOSE}px; }}
 .sidebar list {{ background: transparent; }}
+.settings {{ background: transparent; }}
+.sidebar .settings row {{ {aside} min-height: {line20}px; padding: {JOINED}px {INSIDE}px; border-radius: {ROUND}px; }}
+.sidebar .settings row:selected {{ background: {ink}; color: {sheet}; }}
+textview.note, textview.note text {{ {text} background: {ground}; color: {ink}; }}
+textview.note {{ padding: {INSIDE}px; border-radius: {ROUND}px; min-height: 280px; }}
 .sidebar row {{ {press} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
 .sidebar row:selected {{ background: {ink}; color: {sheet}; }}
 entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: {ROUND}px; }}

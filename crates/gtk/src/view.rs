@@ -84,6 +84,16 @@ pub fn found_line(count: usize) -> (String, bool) {
     }
 }
 
+/// One of the notes that say how Erle behaves, as the list on the left shows it: what it is
+/// called, and the line under its title when it is open.
+pub fn setting(note: &str) -> (String, &'static str) {
+    match note {
+        "Style sheet" => ("Style sheet".into(), "One on each line: what is heard = how you spell it."),
+        "Erle/Editor" => ("Editor's brief".into(), "What you want from your copy editor, in plain sentences."),
+        kind => (kind.trim_start_matches("Templates/Writing/").to_string(), "The headings a new document of this kind starts with."),
+    }
+}
+
 /// Where the folder is remembered between runs.
 pub fn remembered(config: &Path) -> PathBuf {
     config.join("erle").join("folder")
@@ -152,6 +162,13 @@ mod tests {
         assert_eq!(moved.blocks().iter().map(|b| b.id).collect::<Vec<_>>(), [props, two, one]);
         assert_eq!((0..5).map(next_level).collect::<Vec<_>>(), [1, 2, 3, 0, 1]);
         assert_eq!((found_line(0), found_line(2)), (("nothing to fix".into(), true), ("2 to look at".into(), false)));
+    }
+
+    #[test]
+    fn the_notes_that_say_how_erle_behaves_are_called_what_they_are() {
+        assert_eq!(setting("Style sheet").0, "Style sheet");
+        assert_eq!(setting("Erle/Editor").0, "Editor's brief");
+        assert_eq!(setting("Templates/Writing/Board paper"), ("Board paper".into(), "The headings a new document of this kind starts with."));
     }
 
     #[test]
