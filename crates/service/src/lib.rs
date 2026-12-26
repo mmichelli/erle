@@ -35,6 +35,8 @@ pub trait Editor: Send + Sync {
     fn read(&self, brief: &str, text: &str) -> Result<Vec<editor::Raw>, String>;
 }
 
+pub mod vault;
+
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct App {
@@ -55,6 +57,10 @@ pub struct App {
     pub editor: Option<Arc<dyn Editor>>,
     /// The writer's own brief to the editor, a note in their folder. Read again each time.
     pub house: PathBuf,
+    /// The folder the documents are notes in. None until one is chosen.
+    pub folder: Option<PathBuf>,
+    /// What time it is, as the journal writes it. Handed in, so that a test can say.
+    pub now: Arc<dyn Fn() -> String + Send + Sync>,
     pub log: Log,
 }
 
@@ -92,7 +98,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     match (req.method(), path.as_str()) {
         (&Method::GET, "/app") => install(&app, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())),
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -174,6 +180,8 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             (app.log)(format!("  bobby -> {}", told(app, back)));
             json(StatusCode::OK, answer)
         }
+        // The documents in the folder, and one of them, and changes to it.
+        "/docs" | "/doc" | "/doc/new" | "/doc/change" => documents(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -246,6 +254,43 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let said = said.unwrap_or_default();
             (app.log)(format!("  {}    {} in {:.1}s", if typing { "typed" } else { "sent " }, told(app, &said), started.elapsed().as_secs_f32()));
             text(&said)
+        }
+    }
+}
+
+fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
+    use vault::Trouble;
+    let Some(root) = &app.folder else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "no folder");
+    };
+    let folder = vault::Vault { root: root.clone() };
+    if path == "/docs" {
+        return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates()}));
+    }
+    let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
+    let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
+        return refuse(StatusCode::BAD_REQUEST, "name");
+    };
+    let done = match path {
+        "/doc" => folder.open(name),
+        "/doc/new" => folder.create(name, asked.get("template").and_then(|t| t.as_str()), &(app.now)()),
+        _ => match asked.get("change").and_then(vault::op) {
+            Some(op) => folder.change(name, &op, &(app.now)()),
+            None => return refuse(StatusCode::BAD_REQUEST, "change"),
+        },
+    };
+    match done {
+        Ok(spine) => {
+            (app.log)(format!("  document {}, {} blocks", path.trim_start_matches("/doc").trim_start_matches('/'), spine.blocks().len()));
+            json(StatusCode::OK, vault::told(name.trim(), &spine))
+        }
+        Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
+        Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
+        Err(Trouble::Taken) => refuse(StatusCode::CONFLICT, "taken"),
+        Err(Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
+        Err(Trouble::Folder(why)) => {
+            (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
+            refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder")
         }
     }
 }

@@ -24,6 +24,22 @@ fn key() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// The time for a journal line, in UTC: "2026-12-26 10:55".
+fn now() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86400, secs % 86400);
+    // Days since 1970 to a date: Howard Hinnant's civil_from_days.
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rest / 3600, rest % 3600 / 60)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(1).as_deref() == Some("key") {
@@ -59,7 +75,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         key: secret,
         max_upload: setting("MAX_UPLOAD").and_then(|n| n.parse().ok()).unwrap_or(8 * 1024 * 1024),
         log_text: on("LOG_TEXT"),
-        names: setting("NAMES").map(PathBuf::from).unwrap_or_else(|| home.join(".config/erle/names.txt")),
+        // The style sheet is a note in the folder when there is a folder, so it can be changed by hand.
+        names: setting("NAMES").map(PathBuf::from).unwrap_or_else(|| match setting("FOLDER") {
+            Some(folder) => PathBuf::from(folder).join("Style sheet.md"),
+            None => home.join(".config/erle/names.txt"),
+        }),
         apk: setting("APK").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("apps/android/app/build/outputs/apk/debug/app-debug.apk")),
         here: format!("{bind}:{port}"),
         decoder: Arc::new(real::Ffmpeg),
@@ -75,6 +95,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             log: log.clone(),
         }),
         editor,
+        folder: setting("FOLDER").map(PathBuf::from),
+        now: Arc::new(now),
         house: setting("EDITOR_BRIEF").map(PathBuf::from).unwrap_or_else(|| home.join(".config/erle/editor.md")),
         assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
         log,
@@ -86,6 +108,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("erle on http://{bind}:{port}");
     println!("  asr      {asr}");
     println!("  clean    {model}");
+    match &app.folder {
+        Some(folder) => println!("  folder   {}", folder.display()),
+        None => println!("  folder   none (ERLE_FOLDER is where your documents are notes)"),
+    }
     match &app.editor {
         Some(_) => println!("  editor   {editor_model}. Text sent to /edit goes to Anthropic, and nothing else does."),
         None => println!("  editor   off (ERLE_EDITOR=1 turns it on)"),

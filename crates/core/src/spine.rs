@@ -33,6 +33,23 @@ impl Kind {
             Kind::Hand => "by hand",
         }
     }
+
+    pub fn named(name: &str) -> Option<Kind> {
+        [Kind::Said, Kind::Repaired, Kind::Edited, Kind::Hand].into_iter().find(|k| k.name() == name)
+    }
+}
+
+impl Refused {
+    /// Why not, in words a screen can show.
+    pub fn why(self) -> &'static str {
+        match self {
+            Refused::NoSuchBlock => "that is not there any more",
+            Refused::Empty => "there is nothing to put there",
+            Refused::NotYourWords => "that would bring a word you did not say",
+            Refused::ByHand => "you changed that by hand",
+            Refused::NothingToUndo => "there is nothing of Erle's to take back",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +149,53 @@ impl Spine {
     /// How many words stand in the document for each kind: whose words it is.
     pub fn whose(&self) -> [(Kind, usize); 4] {
         [Kind::Said, Kind::Repaired, Kind::Edited, Kind::Hand].map(|k| (k, self.blocks.iter().filter(|b| b.kind == k).map(|b| count(&b.text)).sum()))
+    }
+}
+
+fn block_out(b: &Block) -> serde_json::Value {
+    serde_json::json!({"id": b.id, "kind": b.kind.name(), "level": b.level, "text": b.text})
+}
+
+fn block_in(v: &serde_json::Value) -> Option<Block> {
+    Some(Block {
+        id: u32::try_from(v.get("id")?.as_u64()?).ok()?,
+        kind: Kind::named(v.get("kind")?.as_str()?)?,
+        level: u8::try_from(v.get("level")?.as_u64()?).ok().filter(|l| *l <= 3)?,
+        text: v.get("text")?.as_str()?.to_string(),
+    })
+}
+
+fn blocks_in(v: &serde_json::Value) -> Option<Vec<Block>> {
+    v.as_array()?.iter().map(block_in).collect()
+}
+
+impl Spine {
+    /// Everything needed to carry on later: the blocks, whose they are, and the journal with
+    /// what stood before each change. Kept beside the note, never in it.
+    pub fn keep(&self) -> String {
+        let journal: Vec<_> = self.journal.iter().map(|e| serde_json::json!({
+            "line": e.line,
+            "before": e.before.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
+        })).collect();
+        serde_json::json!({"blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
+    }
+
+    /// What `keep` wrote. Anything that does not read whole is not read at all.
+    pub fn kept(text: &str) -> Option<Spine> {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let blocks = blocks_in(v.get("blocks")?)?;
+        let next = u32::try_from(v.get("next")?.as_u64()?).ok()?;
+        if blocks.iter().any(|b| b.id >= next) {
+            return None;
+        }
+        let journal = v.get("journal")?.as_array()?.iter().map(|e| {
+            let before = match e.get("before")? {
+                serde_json::Value::Null => None,
+                other => Some(blocks_in(other)?),
+            };
+            Some(Entry { line: e.get("line")?.as_str()?.to_string(), before })
+        }).collect::<Option<Vec<_>>>()?;
+        Some(Spine { blocks, next, journal })
     }
 }
 
@@ -351,6 +415,18 @@ mod tests {
         assert_eq!(fresh.markdown(), s.markdown());
         let wrapped = apply(&Spine::default(), &Op::Absorb { markdown: "# Title\nfirst line\nsecond line\n\n#hashtag stays a paragraph\n".into() }).unwrap();
         assert_eq!(texts(&wrapped), ["Title", "first line second line", "#hashtag stays a paragraph"]);
+    }
+
+    #[test]
+    fn a_document_kept_and_read_back_is_the_same_and_can_still_undo() {
+        let s = apply(&three(), &Op::Cut { id: 1 }).unwrap();
+        let s = apply(&s, &Op::Absorb { markdown: s.markdown().replace("friday", "Friday") }).unwrap();
+        let s = said(&s, "and the totals");
+        let back = Spine::kept(&s.keep()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(apply(&back, &Op::Undo).unwrap().blocks().len(), 2);
+        assert_eq!(Spine::kept("{\"blocks\":[{\"id\":5,\"kind\":\"said\",\"level\":0,\"text\":\"x\"}],\"next\":1,\"journal\":[]}"), None, "a number that could be given out twice");
+        assert_eq!(Spine::kept("not it"), None);
     }
 
     #[test]
