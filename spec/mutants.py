@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break Erle.tla, Document.tla and Together.tla in one deliberate way at a time, and see that TLC notices.
+"""Break Erle.tla, Document.tla, Together.tla and Follow.tla in one deliberate way at a time, and see that TLC notices.
 
 A promise is only worth trusting when breaking it is caught.
 
@@ -60,6 +60,23 @@ TOGETHER = [
   "         THEN /\\ doc' = doc", {"NothingLost"}),
 ]
 
+FOLLOW = [
+ ("the server's words are put here over what was typed meanwhile", "    /\\ IF here = look.m THEN here' = look.o /\\ base' = Agreed(look.o) ELSE UNCHANGED <<here, base>>",
+  "    /\\ here' = look.o /\\ base' = Agreed(look.o)", {"NothingLost"}),
+ ("this side's words are put on the server over what changed there", "    /\\ IF there = look.o THEN there' = look.m /\\ base' = Agreed(look.m) ELSE UNCHANGED <<there, base>>",
+  "    /\\ there' = look.m /\\ base' = Agreed(look.m)", {"NothingLost"}),
+ ("where both changed, the server's words win", "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(look.o) /\\ pc' = \"there\"",
+  "       THEN here' = look.o /\\ base' = Agreed(look.o) /\\ pc' = \"idle\"", {"NothingLost"}),
+ ("with no memory of what they were, what only one side has is dropped", "Was(mine, other) == IF base.known THEN base.text ELSE mine \\cap other",
+  "Was(mine, other) == IF base.known THEN base.text ELSE mine \\cup other", {"NothingLost"}),
+ ("what was cut on one side comes back from the other", "    {x \\in mine \\cup other : (x \\in mine /\\ x \\in other) \\/ (x \\in mine /\\ x \\notin was) \\/ (x \\in other /\\ x \\notin was)}",
+  "    mine \\cup other", {"CutStaysCut"}),
+ ("what was written here only is taken as agreed", "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(look.o) /\\ pc' = \"there\"",
+  "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(Merge(look.was, look.m, look.o)) /\\ pc' = \"there\"", {"NothingLost", "CutStaysCut"}),
+ ("after a write the server refused, it tries the same again and never looks", "    /\\ IF there = look.o THEN there' = look.m /\\ base' = Agreed(look.m) ELSE UNCHANGED <<there, base>>\n    /\\ pc' = \"idle\"",
+  "    /\\ IF there = look.o THEN there' = look.m /\\ base' = Agreed(look.m) /\\ pc' = \"idle\" ELSE UNCHANGED <<there, base>> /\\ pc' = \"looked\"", {"Settles", "AnsweredInTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
@@ -72,7 +89,7 @@ def run(jar, d, name="Erle"):
 
 def main():
     jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
-    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER)):
+    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Follow", FOLLOW)):
         spec = open(os.path.join(HERE, name + ".tla")).read()
         for what, old, new, expect in mutants:
             if only and not any(o in what for o in only): continue
