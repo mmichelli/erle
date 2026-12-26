@@ -436,7 +436,7 @@ impl Ui {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, system::INSIDE);
             let switch = gtk::Switch::builder().active(client::setting(&env, "ERLE_EDITOR").as_deref() == Some("1")).valign(gtk::Align::Center).build();
             row.append(&switch);
-            let what = label("Sends the document to Anthropic when you press Edit", "text");
+            let what = label("Sends the document to Anthropic when you press Suggest", "text");
             what.set_hexpand(true);
             row.append(&what);
             self.page.append(&row);

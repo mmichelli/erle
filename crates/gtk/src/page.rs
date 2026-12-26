@@ -289,6 +289,7 @@ impl Page {
                 return;
             }
             on.light();
+            on.level();
             if let Some(told) = &*on.moved.borrow() {
                 told();
             };
@@ -757,6 +758,24 @@ impl Page {
                 down.set_value(top - f64::from(system::PART));
             }
             buffer.delete_mark(&mark);
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// With each part on one line the page follows the cursor along a long one. It goes back to
+    /// the left edge as soon as the cursor can be seen from there.
+    fn level(&self) {
+        if self.view.wrap_mode() != gtk::WrapMode::None {
+            return;
+        }
+        let (view, buffer) = (self.view.clone(), self.buffer.clone());
+        glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
+            let at = view.iter_location(&buffer.iter_at_mark(&buffer.get_insert()));
+            if at.x() + EDGE < view.width() {
+                if let Some(along) = view.hadjustment() {
+                    along.set_value(0.0);
+                }
+            }
             glib::ControlFlow::Break
         });
     }
