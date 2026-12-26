@@ -142,14 +142,14 @@ struct Page: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(doc.name).font(Sys.display(29)).foregroundStyle(Sys.ink).padding(.bottom, Sys.close)
+                    if desk.fresh == -1 { Fresh() }
                     ForEach(doc.blocks) { block in
                         Part(block: block).id(block.id)
+                        if desk.fresh == block.id { Fresh() }
                     }
-                    TextField("Write here", text: $desk.adding).textFieldStyle(.plain).font(Sys.text)
-                        .padding(.horizontal, Sys.close).frame(height: Sys.row)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Sys.line.opacity(0.6)))
-                        .padding(.top, Sys.apart)
-                        .onSubmit { desk.add() }
+                    // Below the text the page is still the page: a click puts the caret there.
+                    Color.clear.frame(maxWidth: .infinity, minHeight: 240).contentShape(Rectangle())
+                        .onTapGesture { desk.fresh = doc.blocks.last?.id ?? -1 }
                 }
                 .frame(maxWidth: Sys.column, alignment: .leading)
                 .padding(.horizontal, Sys.side + Sys.margin).padding(.top, Sys.part).padding(.bottom, 140)
@@ -159,6 +159,22 @@ struct Page: View {
                 if let now { withAnimation { reader.scrollTo(now, anchor: .center) } }
             }
         }
+    }
+}
+
+/// The next paragraph, where the caret is. No box, no hint.
+struct Fresh: View {
+    @EnvironmentObject var desk: Desk
+    @FocusState private var writing: Bool
+
+    var body: some View {
+        TextField("", text: $desk.adding, axis: .vertical).textFieldStyle(.plain).font(Sys.text).foregroundStyle(Sys.ink)
+            .lineSpacing(6).focused($writing).padding(.top, Sys.close).padding(.vertical, Sys.joined)
+            .onAppear { writing = true }
+            .onSubmit { desk.add(stay: true) }
+            .onChange(of: writing) { _, now in
+                if !now { desk.add(stay: false) }
+            }
     }
 }
 
@@ -186,7 +202,10 @@ struct Part: View {
                 TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).font(face).foregroundStyle(Sys.ink)
                     .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
-                    .onSubmit { writing = false }
+                    .onSubmit {
+                        writing = false
+                        desk.fresh = block.id
+                    }
             }
         }
         .onAppear { text = block.text }

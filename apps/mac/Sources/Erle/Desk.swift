@@ -38,6 +38,9 @@ final class Desk: ObservableObject {
     /// The part being typed in, if any.
     var writing: Int?
     @Published var adding = ""
+    /// Where a new paragraph is being typed: after this part, or -1 for the top of an empty page.
+    @Published var fresh: Int?
+    private var landing = false
     @Published var naming = ""
     @Published var palette = false
     @Published var said: String?
@@ -133,7 +136,7 @@ final class Desk: ObservableObject {
     /// Show a change made elsewhere: on the phone, in Obsidian, by an assistant. Not while a
     /// part is being written here.
     private func look() async {
-        guard writing == nil, let listing = await listing() else { return }
+        guard writing == nil, fresh == nil, let listing = await listing() else { return }
         if listing.documents != documents { documents = listing.documents }
         guard let name = open?.name else { return }
         guard let now = listing.changed?[name] else {
@@ -148,7 +151,7 @@ final class Desk: ObservableObject {
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
             if doc != open { open = doc }
-            if !keep { selected = nil }
+            if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil }
             seen = await listing()?.changed?[name]
         } catch {
             tell((error as? Trouble)?.why ?? "It could not be read")
@@ -221,12 +224,24 @@ final class Desk: ObservableObject {
         Task { await self.change(change, was: block.text) }
     }
 
-    func add() {
+    /// Keep the new paragraph. `stay`: Return was pressed, so the caret goes on to the next one.
+    func add(stay: Bool) {
+        guard !landing, let at = fresh else { return }
         let text = adding.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else {
+            if open?.blocks.isEmpty != true { fresh = nil }
+            return
+        }
         adding = ""
-        let after: Any = open?.blocks.last?.id ?? NSNull()
-        Task { await change(["add": ["after": after, "level": 0, "text": text, "kind": "by hand"]]) }
+        landing = true
+        let after: Any = at >= 0 ? at : NSNull()
+        Task {
+            await change(["add": ["after": after, "level": 0, "text": text, "kind": "by hand"]])
+            let blocks = open?.blocks ?? []
+            let made = blocks.firstIndex { $0.id == at }.map { $0 + 1 } ?? 0
+            fresh = stay && made < blocks.count ? blocks[made].id : nil
+            landing = false
+        }
     }
 
     func create() {
