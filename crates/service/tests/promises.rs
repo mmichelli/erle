@@ -113,6 +113,8 @@ fn desk(s: Setup) -> Desk {
         assistant: s.assistant.then(|| around.clone() as Arc<dyn Assistant>),
         editor: s.editor.then(|| around.clone() as Arc<dyn erle_service::Editor>),
         house: around.disk.path().join("editor.md"),
+        folder: Some(around.disk.path().join("Notes")),
+        now: Arc::new(|| "2026-12-26 10:55".to_string()),
         log: Arc::new(move |line| log.log.lock().unwrap().push(line)),
     });
     Desk { seen, around, app }
@@ -543,4 +545,101 @@ async fn checking_and_editing_need_the_key() {
         assert_eq!(code, StatusCode::FORBIDDEN);
     }
     assert!(!desk.log().contains("BRIEF"));
+}
+
+// ---- documents: notes in the folder, changed one line at a time ----
+
+impl Desk {
+    fn notes(&self) -> std::path::PathBuf {
+        self.around.disk.path().join("Notes")
+    }
+
+    async fn ask(&self, path: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let (code, body) = self.post(path, Some("right"), body.to_string().into_bytes()).await;
+        (code, parsed(&body))
+    }
+}
+
+fn texts(doc: &serde_json::Value) -> Vec<String> {
+    doc["blocks"].as_array().unwrap().iter().map(|b| b["text"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_document_is_a_note_and_changes_are_lines() {
+    let desk = desk(Setup::default());
+    let templates = desk.notes().join("Templates/Writing");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(templates.join("Board paper.md"), "# Ask\n\nwhat you are asking for\n\n# Numbers\n").unwrap();
+    std::fs::write(desk.notes().join("Style sheet.md"), "ingred = Ingrid\n").unwrap();
+
+    let (code, made) = desk.ask("/doc/new", serde_json::json!({"name": "Pricing", "template": "Board paper"})).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(texts(&made), ["Ask", "Numbers"], "the headings, and none of the template's other words");
+
+    let said = |after: u64, text: &str| serde_json::json!({"name": "Pricing", "change": {"add": {"after": after, "text": text, "kind": "said"}}});
+    let (_, doc) = desk.ask("/doc/change", said(0, "the list goes out friday")).await;
+    assert_eq!(texts(&doc), ["Ask", "the list goes out friday", "Numbers"]);
+    assert_eq!(std::fs::read_to_string(desk.notes().join("Pricing.md")).unwrap(), "# Ask\n\nthe list goes out friday\n\n# Numbers\n");
+
+    let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"rework": {"id": 2, "text": "The full list goes out Friday.", "kind": "repaired"}}})).await;
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would bring a word you did not say")));
+
+    let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
+    assert_eq!(listed, serde_json::json!({"documents": ["Pricing"], "templates": ["Board paper"]}), "the style sheet is not a document");
+
+    let journal = std::fs::read_to_string(desk.notes().join(".erle/journal.txt")).unwrap();
+    assert_eq!(journal.lines().last().unwrap(), "2026-12-26 10:55  Pricing: add 2 said, 5 words");
+    assert!(!journal.contains("friday"), "the journal has no words in it");
+    assert!(!desk.log().contains("friday"));
+    assert!(desk.typed().is_empty());
+}
+
+#[tokio::test]
+async fn a_note_changed_in_obsidian_is_by_hand_and_undo_stops_there() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    let add = |text: &str| serde_json::json!({"name": "Pricing", "change": {"add": {"text": text, "kind": "said"}}});
+    desk.ask("/doc/change", add("its a big list")).await;
+    std::fs::write(desk.notes().join("Pricing.md"), "It's a long list.\n").unwrap();
+
+    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Pricing"})).await;
+    assert_eq!(doc["blocks"][0]["kind"], "by hand");
+    assert_eq!(doc["whose"]["by hand"], 4);
+    let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"undo": {}}})).await;
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("there is nothing of Erle's to take back")));
+    assert_eq!(std::fs::read_to_string(desk.notes().join("Pricing.md")).unwrap(), "It's a long list.\n", "the hand edit stands");
+
+    desk.ask("/doc/change", add("and the totals")).await;
+    let (code, doc) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"undo": {}}})).await;
+    assert_eq!((code, texts(&doc)), (StatusCode::OK, vec!["It's a long list.".to_string()]));
+    let journal = std::fs::read_to_string(desk.notes().join(".erle/journal.txt")).unwrap();
+    assert!(journal.contains("Pricing: by hand, outside: 1 changed, 1 gone"), "{journal}");
+    assert!(journal.lines().last().unwrap().ends_with("took back: add 2 said, 3 words"), "{journal}");
+}
+
+#[tokio::test]
+async fn a_name_cannot_leave_the_folder() {
+    let desk = desk(Setup::default());
+    std::fs::write(desk.around.disk.path().join("secret.md"), "outside").unwrap();
+    for name in ["../secret", "/etc/passwd", ".erle/journal", "a/b", "", ".hidden"] {
+        let (code, _) = desk.ask("/doc", serde_json::json!({"name": name})).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{name}");
+        let (code, _) = desk.ask("/doc/new", serde_json::json!({"name": name})).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{name}");
+    }
+    let (code, _) = desk.ask("/doc/new", serde_json::json!({"name": "Pricing", "template": "../../secret"})).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert!(!desk.notes().join("Pricing.md").exists());
+}
+
+#[tokio::test]
+async fn a_document_is_not_made_twice_and_needs_the_key() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    let (code, _) = desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    let (code, _) = desk.ask("/doc", serde_json::json!({"name": "Nothing"})).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let (code, _) = desk.post("/docs", Some("wrong"), b"{}".to_vec()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
 }

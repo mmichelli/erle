@@ -119,8 +119,24 @@ note is rendered from it and stays plain.
 - **The journal has one line for each change and no words**: "rework 4 edited, 6 words to 5".
 - **Whose words** is a count of the words standing, by kind.
 
-Not yet done: the journal is not written to the folder, nothing on the phone or the service
-uses the document yet. `spec/Document.tla` holds its promises, checked and broken on purpose
+The service keeps documents in the folder (`crates/service/src/vault.rs`), turned on with
+`ERLE_FOLDER`:
+
+| ask | answer |
+|---|---|
+| `POST /docs` | the documents and the kinds of document (templates) |
+| `POST /doc` `{name}` | one document: its blocks, whose words, the last journal lines |
+| `POST /doc/new` `{name, template}` | a new note, starting with the template's headings only |
+| `POST /doc/change` `{name, change}` | one change, or 409 and the reason it was refused |
+
+Each document is `Name.md`. Beside it, `.erle/Name.json` holds whose words each block is and
+what undo needs, and `.erle/journal.txt` has a dated line for each change, with no words in it.
+A note changed in Obsidian is read as it stands the next time it is asked for. Files are written
+whole or not at all. A name cannot point outside the folder. With a folder, the style sheet is
+`Style sheet.md` in it.
+
+Not yet done: nothing on the phone uses this, walks are not kept, and two changes at the same
+moment to one document are not guarded against. `spec/Document.tla` holds its promises, checked and broken on purpose
 like the first.
 
 ## The editor, as built
