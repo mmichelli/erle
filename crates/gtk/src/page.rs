@@ -72,10 +72,13 @@ struct Tags {
     found: gtk::TextTag,
     offered: gtk::TextTag,
     edited: gtk::TextTag,
+    /// What is looked for, and the one the caret is at.
+    sought: gtk::TextTag,
+    here: gtk::TextTag,
 }
 
 impl Tags {
-    /// The tags that say how a line reads. The last three are put on and taken off on their own.
+    /// The tags that say how a line reads. The rest are put on and taken off on their own.
     fn dress(&self) -> Vec<&gtk::TextTag> {
         let [a, b, c] = &self.heads;
         vec![a, b, c, &self.code, &self.gap, &self.under, &self.first, &self.bold, &self.italic, &self.struck, &self.inline_code, &self.link, &self.sign, &self.hidden, &self.bullet]
@@ -168,7 +171,7 @@ impl Page {
         };
         let tags = Tags {
             heads: [tag(), tag(), tag()], code: tag(), gap: tag(), under: tag(), first: tag(), bold: tag(), italic: tag(), struck: tag(),
-            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: tag(), offered: tag(), edited: tag(),
+            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: tag(), offered: tag(), edited: tag(), sought: tag(), here: tag(),
         };
         tags.bold.set_weight(system::HEADS);
         tags.italic.set_style(pango::Style::Italic);
@@ -249,6 +252,9 @@ impl Page {
         self.colours.set(c);
         self.tags.link.set_underline_rgba(Some(&rgba(c.soft)));
         self.tags.sign.set_foreground_rgba(Some(&rgba(c.soft)));
+        self.tags.sought.set_background_rgba(Some(&rgba(c.line)));
+        self.tags.here.set_background_rgba(Some(&rgba(c.live)));
+        self.tags.here.set_foreground_rgba(Some(&rgba("#FFFFFF")));
         self.view.queue_draw();
     }
 
@@ -821,6 +827,13 @@ impl Page {
     pub fn edited(&self, all: &[(usize, usize)]) {
         self.only(&self.tags.edited, 0, self.buffer.char_count() as usize, all);
         self.view.queue_draw();
+    }
+
+    /// Every place with what is looked for in it, and the one the caret is at.
+    pub fn sought(&self, all: &[(usize, usize)], here: Option<(usize, usize)>) {
+        let end = self.buffer.char_count() as usize;
+        self.only(&self.tags.sought, 0, end, all);
+        self.only(&self.tags.here, 0, end, here.as_slice());
     }
 
     fn only(&self, tag: &gtk::TextTag, start: usize, end: usize, all: &[(usize, usize)]) {

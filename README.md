@@ -35,6 +35,11 @@ export ERLE_BIND=100.64.0.12                  # your VPN address
 target/release/erle
 ```
 
+To find documents by what they are about, in other words or another language than you type:
+`ollama pull bge-m3` (1.2 GB). Without it, names, words and regular expressions are found as well as
+ever. It reads your documents on this machine, or wherever `ERLE_OLLAMA` is, and keeps numbers about
+them, not words, in `~/.cache/erle`.
+
 To have it running whenever you are logged in, see `packaging/linux/erle.service`.
 
 **Use a VPN, not port forwarding.** It listens on `127.0.0.1` unless told otherwise, and it talks
@@ -77,6 +82,7 @@ the door as `X-Erle-Key` does.
 | `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
 | `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | the cleaner |
 | `ERLE_CLEAN_MODEL` | `hf.co/superwhisper/s1-mini-GGUF:latest` | |
+| `ERLE_FIND_MODEL` | `bge-m3` | the ollama model that finds documents by what they are about |
 | `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
 | `ERLE_TYPERS` | `wtype,xdotool` | tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |

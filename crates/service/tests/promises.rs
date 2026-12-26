@@ -115,6 +115,7 @@ fn desk(s: Setup) -> Desk {
         editor: s.editor.then(|| around.clone() as Arc<dyn erle_service::Editor>),
         house: around.disk.path().join("editor.md"),
         folder: Some(around.disk.path().join("Notes")),
+        near: None,
         now: Arc::new(|| "2026-12-26 10:55".to_string()),
         log: Arc::new(move |line| log.log.lock().unwrap().push(line)),
     });
@@ -586,6 +587,26 @@ async fn a_document_is_a_note_and_changes_are_lines() {
     assert!(!journal.contains("friday"), "the journal has no words in it");
     assert!(!desk.log().contains("friday"));
     assert!(desk.typed().is_empty());
+}
+
+#[tokio::test]
+async fn a_document_is_found_by_its_words_or_an_expression_and_the_log_does_not_say_which() {
+    let desk = desk(Setup::default());
+    for (name, text) in [("Pricing", "The list goes out Friday.\n"), ("Work/Plan", "Out before the list is, on 12 May.\n")] {
+        let path = desk.notes().join(format!("{name}.md"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let found = async |ask: serde_json::Value| desk.ask("/docs/find", ask).await.1["found"].clone();
+    assert_eq!(found(serde_json::json!({"words": "LIST goes"})).await, serde_json::json!([{"name": "Pricing", "line": "The list goes out Friday."}]));
+    assert_eq!(found(serde_json::json!({"words": "list out"})).await.as_array().unwrap().len(), 2);
+    assert_eq!(found(serde_json::json!({"words": r"/\d+ may/"})).await[0]["name"], "Work/Plan");
+    for nothing in [serde_json::json!({"words": "/(/"}), serde_json::json!({"words": " "}), serde_json::json!({}), serde_json::json!({"words": "list", "near": true})] {
+        assert_eq!(found(nothing.clone()).await, serde_json::json!([]), "{nothing}");
+    }
+    assert!(!desk.log().to_lowercase().contains("list"));
+    let (code, _) = desk.post("/docs/find", Some("wrong"), br#"{"words": "list"}"#.to_vec()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

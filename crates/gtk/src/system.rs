@@ -54,6 +54,8 @@ pub const BAR: i32 = 48;
 /// The window as it opens: the list, and the column with room around it.
 pub const WIDE: i32 = LIST + SIDE + MARGIN + COLUMN + MARGIN + SIDE + 96;
 pub const TALL: i32 = 760;
+/// Under this the list lies over the page instead of beside it.
+pub const NARROW: i32 = LIST + COLUMN + 2 * SIDE;
 
 /// Space: how far apart things are says how much they have to do with each other.
 pub const JOINED: i32 = 4; // a heading and what it heads
@@ -118,10 +120,10 @@ headerbar .title {{ {press} margin: 0; }}
 textview.note, textview.note text {{ {text} background: {ground}; color: {ink}; }}
 textview.note {{ padding: {INSIDE}px; border-radius: {ROUND}px; min-height: 280px; }}
 .sidebar row {{ {aside} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
-.sidebar row.folder {{ {press} }}
 .sidebar row.heading {{ color: {soft}; padding: {JOINED}px {INSIDE}px; }}
-.sidebar row:selected {{ background: {ink}; color: {sheet}; }}
-entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: {ROUND}px; }}
+.sidebar row:selected {{ {press} background: {line}; color: {ink}; }}
+.small {{ {aside} color: {soft}; }}
+row:selected .small {{ color: inherit; }}
 .page {{ padding: {PART}px {edge}px {SIDE}px {edge}px; }}
 .title {{ {title} margin-bottom: {GROUP}px; }}
 .meta {{ {aside} color: {soft}; }}
@@ -149,6 +151,11 @@ headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .actions {{ background: transparent; padding: 0 {CLOSE}px {CLOSE}px {CLOSE}px; }}
 .actions row {{ {press} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
 .actions row:selected {{ background: {ink}; color: {sheet}; }}
+.files {{ background: transparent; padding: 0 {CLOSE}px {CLOSE}px {CLOSE}px; }}
+.files row {{ {aside} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
+.files row:selected {{ background: {ink}; color: {sheet}; }}
+.seek {{ padding: {JOINED}px {APART}px; }}
+.seek entry {{ {aside} min-height: {BUTTON}px; background: none; outline: none; }}
 .keys {{ {aside} font-family: monospace; opacity: 0.7; }}
 .fill {{ {press} background: {ink}; color: {sheet}; min-height: {line20}px; padding: {row}px {GROUP}px; border-radius: {ROUND}px; }}
 "#,
@@ -202,7 +209,7 @@ mod tests {
     fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
         for dark in [false, true] {
             let css = css(dark);
-            for class in ["title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "folder", "heading", "bar", "footband", "palette", "actions", "keys"] {
+            for class in ["title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "heading", "bar", "footband", "palette", "actions", "files", "seek", "small", "keys"] {
                 assert!(css.contains(&format!(".{class}")), "{class}");
             }
             let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();

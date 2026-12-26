@@ -5,9 +5,11 @@
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
 mod client;
+mod files;
 mod keys;
 mod marks;
 mod page;
+mod seek;
 mod system;
 mod tree;
 mod view;
@@ -19,7 +21,7 @@ use erle_core::check::{self, Found};
 use erle_core::names::Table;
 use erle_core::spine::{Block, BlockId, Kind, Op, Spine};
 use gtk::{gdk, glib};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use erle_vault::{Trouble, Vault};
 use keys::{Act, Habit, Heard, Writing};
 use page::Page;
@@ -33,6 +35,7 @@ struct Ui {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
     list: gtk::ListBox,
+    scroll: gtk::ScrolledWindow,
     /// What is shown: `writing`, the page a document is written on, or `page`, everything else.
     stack: gtk::Stack,
     sheet: Rc<Page>,
@@ -74,13 +77,18 @@ struct Ui {
     /// The recorder, while the microphone is open, and the file it writes.
     recording: RefCell<Option<(std::process::Child, tempfile::TempPath)>>,
     speak: gtk::Button,
-    /// The field a new document is named in.
-    new: gtk::Entry,
+    split: adw::OverlaySplitView,
+    seek: seek::Seek,
     /// What the list on the left shows, row by row, the documents it is made from, the folders
     /// in it that are open, and the one a new document goes in.
     items: RefCell<Vec<tree::Item>>,
     documents: RefCell<Vec<String>>,
+    /// When each last changed, as the list was last laid out, and how many of a folder it shows.
+    changed_at: RefCell<BTreeMap<String, u64>>,
+    most: RefCell<HashMap<String, usize>>,
     unfolded: RefCell<HashSet<String>>,
+    /// The documents that were open, the last one last.
+    been: RefCell<Vec<String>>,
     here: RefCell<String>,
     /// The headings of the open document: place, level and words.
     outlined: RefCell<Vec<(usize, u8, String)>>,
@@ -97,15 +105,13 @@ struct Ui {
     /// The running service still has settings from before a change: a restart did not work.
     stale: Cell<bool>,
     notes: RefCell<Vec<String>>,
-    /// What the name being typed on the left is for.
-    naming: RefCell<Naming>,
     order: gtk::Button,
     editor: gtk::Button,
     /// When the open note was last changed on disk, as last shown.
     seen: Cell<Option<SystemTime>>,
 }
 
-/// What a name typed in the field on the left makes.
+/// What a name that is typed makes.
 #[derive(Clone, PartialEq)]
 enum Naming {
     Document,
@@ -482,30 +488,16 @@ impl Ui {
         }
     }
 
-    /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
-    fn name(&self, naming: Naming) {
-        match &naming {
-            Naming::Document => self.ask_name("document"),
-            Naming::From(kind) => self.ask_name(&kind.to_lowercase()),
-            Naming::Kind => self.new.set_placeholder_text(Some("New kind of document")),
-        }
-        self.naming.replace(naming);
-        self.new.grab_focus();
-    }
-
     /// The name was typed: make what it is for, and open it.
-    fn named(self: &Rc<Self>, name: &str) {
-        let naming = self.naming.replace(Naming::Document);
-        self.ask_name("document");
-        let name = &if naming == Naming::Kind { name.to_string() } else { tree::placed(name, &self.here.borrow()) };
+    fn named(self: &Rc<Self>, name: &str, naming: &Naming) {
         let when = erle_vault::clock();
-        let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };
+        let template = if let Naming::From(kind) = naming { Some(kind.clone()) } else { None };
         // The service makes it, if it keeps this folder and is there.
-        let asked = self.server().filter(|_| naming != Naming::Kind).and_then(|s| s.change("/doc/new", &serde_json::json!({"name": name, "template": template})));
+        let asked = self.server().filter(|_| *naming != Naming::Kind).and_then(|s| s.change("/doc/new", &serde_json::json!({"name": name, "template": template})));
         if let Some(Err(trouble)) = &asked {
             return self.say(trouble);
         }
-        let made = match &naming {
+        let made = match naming {
             _ if asked.is_some() => Some(Ok(())),
             Naming::Kind => match self.adjust(&format!("Templates/Writing/{name}"), "# \n") {
                 Ok(()) => Some(Ok(())),
@@ -516,9 +508,8 @@ impl Ui {
         };
         match made {
             Some(Ok(())) => {
-                self.new.set_text("");
                 self.list();
-                if naming == Naming::Kind {
+                if *naming == Naming::Kind {
                     self.list.unselect_all();
                     self.setting(&format!("Templates/Writing/{name}"));
                 } else {
@@ -596,8 +587,12 @@ impl Ui {
                     None => self.say("Nothing is offered"),
                 }
             }
-            Act::NewDocument => self.name(Naming::Document),
-            Act::NewKind => self.name(Naming::Kind),
+            Act::Files | Act::NewDocument => self.files(Naming::Document),
+            Act::NewKind => self.files(Naming::Kind),
+            Act::Seek => self.seek(),
+            Act::SeekNext => self.seek_by(1),
+            Act::SeekPrevious => self.seek_by(-1),
+            Act::Side => self.split.set_show_sidebar(!self.split.shows_sidebar()),
             Act::Whose => {
                 self.save();
                 let doc = self.open.borrow().as_ref().map(|_| self.note.borrow().doc.clone());
@@ -619,23 +614,13 @@ impl Ui {
 
     /// The actions bar, open: type a few words of what you want, Enter does the first.
     fn actions(self: &Rc<Self>) {
-        let search = gtk::SearchEntry::builder().placeholder_text("What do you want to do?").build();
-        search.add_css_class("ask");
-        let found = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
-        found.add_css_class("actions");
-        let scroll = gtk::ScrolledWindow::builder().child(&found).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(system::ROW * 9).build();
-        let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        all.append(&search);
-        all.append(&scroll);
-        let dialog = adw::Dialog::builder().child(&all).content_width(system::COLUMN - system::PART * 2).build();
-        dialog.add_css_class("palette");
-
+        let palette = files::Palette::new("What do you want to do?", "actions");
         let shown: Rc<RefCell<Vec<Pick>>> = Rc::default();
         let habit = self.habit.get();
         let kinds = self.vault.borrow().as_ref().map(Vault::templates).unwrap_or_default();
         let notes = self.notes.borrow().clone();
         let fill = {
-            let (found, shown) = (found.clone(), shown.clone());
+            let (found, shown) = (palette.list.clone(), shown.clone());
             move |typed: &str| {
                 while let Some(row) = found.row_at_index(0) {
                     found.remove(&row);
@@ -672,42 +657,21 @@ impl Ui {
             }
         };
         fill("");
-        search.connect_search_changed(move |search| fill(&search.text()));
-
-        let run = {
-            let (on, dialog, shown) = (self.clone(), dialog.clone(), shown.clone());
-            move |at: i32| {
-                let pick = usize::try_from(at).ok().and_then(|at| shown.borrow().get(at).cloned());
-                dialog.close();
-                match pick {
-                    Some(Pick::Act(act)) => on.run(act),
-                    Some(Pick::From(kind)) => on.name(Naming::From(kind)),
-                    Some(Pick::Note(note)) => {
-                        on.list.unselect_all();
-                        on.setting(&note);
-                    }
-                    None => {}
+        palette.field.connect_search_changed(move |field| fill(&field.text()));
+        let on = self.clone();
+        palette.on_pick(move |at| {
+            let pick = shown.borrow().get(at).cloned();
+            match pick {
+                Some(Pick::Act(act)) => on.run(act),
+                Some(Pick::From(kind)) => on.files(Naming::From(kind)),
+                Some(Pick::Note(note)) => {
+                    on.list.unselect_all();
+                    on.setting(&note);
                 }
+                None => {}
             }
-        };
-        let (pick, list) = (run.clone(), found.clone());
-        search.connect_activate(move |_| pick(list.selected_row().map_or(0, |r| r.index())));
-        found.connect_row_activated(move |_, row| run(row.index()));
-        // Down and Up walk the list while the words are still being typed.
-        let arrows = gtk::EventControllerKey::new();
-        arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let list = found.clone();
-        arrows.connect_key_pressed(move |_, key, _, _| {
-            let by = match key { gdk::Key::Down => 1, gdk::Key::Up => -1, _ => return glib::Propagation::Proceed };
-            let at = list.selected_row().map_or(0, |r| r.index() + by);
-            if let Some(row) = list.row_at_index(at) {
-                list.select_row(Some(&row));
-            }
-            glib::Propagation::Stop
         });
-        search.add_controller(arrows);
-        dialog.present(Some(&self.window));
-        search.grab_focus();
+        palette.open(&self.window);
     }
 
     fn welcome(self: &Rc<Self>) {
@@ -746,10 +710,14 @@ impl Ui {
         self.clear();
         self.empty();
         self.unfolded.borrow_mut().clear();
+        self.been.borrow_mut().clear();
+        self.most.borrow_mut().clear();
         self.stand("");
         self.list();
         if !self.pick_first() {
-            self.new.grab_focus();
+            // An empty folder: the first thing to do is to name a document.
+            let on = self.clone();
+            glib::idle_add_local_once(move || on.files(Naming::Document));
         }
     }
 }
@@ -762,12 +730,10 @@ fn build(app: &adw::Application) {
     style.connect_dark_notify(move |style| css.load_from_string(&system::css(style.is_dark())));
 
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
-    let new = gtk::Entry::builder().placeholder_text("New document").build();
-    new.add_css_class("new");
     let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side.add_css_class("sidebar");
-    side.append(&gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
-    side.append(&new);
+    let side_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    side.append(&side_scroll);
     let side_bar = adw::ToolbarView::new();
     side_bar.add_top_bar(&adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("Erle", "")).build());
     side_bar.set_content(Some(&side));
@@ -786,6 +752,9 @@ fn build(app: &adw::Application) {
     // The bar: the three steps and everything else, each with its keys. It floats over the page.
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
     tools.set_sensitive(false);
+    let float = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
+    float.add_css_class("floatbar");
+    float.set_halign(gtk::Align::Center);
     let mut shown_keys = Vec::new();
     let mut tool = |into: &gtk::Box, name: &str, act: Act| {
         let inside = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
@@ -798,18 +767,18 @@ fn build(app: &adw::Application) {
         shown_keys.push((keys, act));
         button
     };
+    let files = tool(&float, "Files", Act::Files);
     let speak = tool(&tools, "Speak", Act::Speak);
     let order = tool(&tools, "Order", Act::Order);
     let editor = tool(&tools, "Suggest", Act::Editor);
-    let float = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
-    float.add_css_class("floatbar");
-    float.set_halign(gtk::Align::Center);
     float.append(&tools);
     let bar = tool(&float, "Actions", Act::Actions);
     let low = gtk::Box::new(gtk::Orientation::Vertical, system::CLOSE);
     low.set_valign(gtk::Align::End);
     low.set_halign(gtk::Align::Center);
     low.set_margin_bottom(system::GROUP);
+    let seek = seek::Seek::new();
+    low.append(&seek.bar);
     low.append(&foot);
     low.append(&float);
     let body = gtk::Overlay::new();
@@ -826,16 +795,26 @@ fn build(app: &adw::Application) {
     main.add_top_bar(&head);
     main.set_content(Some(&body));
 
-    let split = adw::NavigationSplitView::new();
-    split.set_sidebar(Some(&adw::NavigationPage::new(&side_bar, "Documents")));
-    split.set_content(Some(&adw::NavigationPage::new(&main, "Document")));
-    split.set_min_sidebar_width(f64::from(system::LIST));
-    split.set_max_sidebar_width(f64::from(system::LIST));
+    let split = adw::OverlaySplitView::builder().sidebar(&side_bar).content(&main).min_sidebar_width(f64::from(system::LIST)).max_sidebar_width(f64::from(system::LIST)).build();
+    let hidden = config().join("erle").join("sidebar-hidden");
+    split.set_show_sidebar(!hidden.exists());
+    let show = gtk::Button::builder().icon_name("sidebar-show-symbolic").tooltip_text("Sidebar").build();
+    head.pack_start(&show);
+    // It is as it was left. In a narrow window it lies over the page, and that is not kept.
+    split.connect_show_sidebar_notify(move |split| {
+        if split.is_collapsed() {
+            return;
+        }
+        let _ = if split.shows_sidebar() { std::fs::remove_file(&hidden) } else { std::fs::create_dir_all(hidden.parent().expect("it is in a folder")).and_then(|()| std::fs::write(&hidden, "")) };
+    });
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(system::NARROW), adw::LengthUnit::Px));
+    narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+    window.add_breakpoint(narrow);
 
-    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), items: RefCell::default(), documents: RefCell::default(), unfolded: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -881,15 +860,18 @@ fn build(app: &adw::Application) {
     ui.window.connect_close_request(move |_| {
         if on.leave() || warned.replace(true) { glib::Propagation::Proceed } else { glib::Propagation::Stop }
     });
-    let on = ui.clone();
-    new.connect_activate(move |entry| {
-        let name = entry.text().trim().to_string();
-        if !name.is_empty() {
-            on.named(&name);
+    ui.listen_seek();
+    let on = Rc::downgrade(&ui);
+    let near = move |_: &gtk::Adjustment| {
+        if let Some(on) = on.upgrade() {
+            // Not while the list is being laid out.
+            glib::idle_add_local_once(move || on.more());
         }
-    });
+    };
+    ui.scroll.vadjustment().connect_value_changed(near.clone());
+    ui.scroll.vadjustment().connect_changed(near);
 
-    for (button, act) in [(&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.bar, Act::Actions)] {
+    for (button, act) in [(&show, Act::Side), (&files, Act::Files), (&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.bar, Act::Actions)] {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }
@@ -955,6 +937,9 @@ fn build(app: &adw::Application) {
     match view::folder(asked, &config()) {
         Some(root) => ui.folder(root),
         None => ui.welcome(),
+    }
+    if ui.open.borrow().is_some() {
+        ui.sheet.view.grab_focus();
     }
     ui.window.present();
 }

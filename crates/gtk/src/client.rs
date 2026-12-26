@@ -122,6 +122,15 @@ impl Service {
         }
     }
 
+    /// The documents that are about this, whatever words they say it in, each with the line that
+    /// says so. None from a service that cannot tell.
+    pub fn near(&self, words: &str) -> Vec<(String, String)> {
+        let body = serde_json::json!({"words": words, "near": true}).to_string();
+        let Ok((200, answer)) = self.answer("/docs/find", "application/json", body.as_bytes(), 10) else { return Vec::new() };
+        let text = |f: &Value, what: &str| f[what].as_str().map(String::from);
+        answer["found"].as_array().into_iter().flatten().filter_map(|f| Some((text(f, "name")?, text(f, "line")?))).collect()
+    }
+
     /// Ask with a JSON body. The editor can take a while.
     pub fn ask(&self, path: &str, body: &Value) -> Result<Value, String> {
         self.send(path, "application/json", body.to_string().as_bytes(), 120)

@@ -23,7 +23,12 @@ pub enum Act {
     Redo,
     Accept,
     KeepMine,
+    Files,
     NewDocument,
+    Seek,
+    SeekNext,
+    SeekPrevious,
+    Side,
     NextDocument,
     PreviousDocument,
     NewKind,
@@ -64,7 +69,8 @@ pub struct Action {
     /// What it is called in the actions bar. A group, a colon, and what it does.
     pub name: &'static str,
     /// Its keys in VS Code's, Vim's and Emacs's habit: presses apart by a space, each press
-    /// its modifiers and a key. Empty where a habit has none.
+    /// its modifiers and a key. A line stands between two ways to ask, the first of which is
+    /// shown. Empty where a habit has none.
     keys: [&'static str; 3],
     /// Whether it runs while words are being written in a field that is not the document.
     pub anywhere: bool,
@@ -77,6 +83,11 @@ const fn action(act: Act, name: &'static str, keys: [&'static str; 3], anywhere:
 pub const ACTIONS: &[Action] = &[
     action(Act::Actions, "Show all actions", ["Ctrl+Shift+p", ":", "Alt+x"], true),
     action(Act::Speak, "Document: Speak into it, or stop", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
+    action(Act::Files, "Files: Jump to one, or find what is in them", ["Ctrl+p | Ctrl+Shift+f", "Ctrl+p | g /", "Ctrl+x Ctrl+f | Ctrl+x b | Ctrl+x p f | Ctrl+x p g"], false),
+    action(Act::Seek, "Find: In this document", ["Ctrl+f", "/", "Ctrl+s"], false),
+    action(Act::SeekNext, "Find: Next", ["F3", "n", "F3"], false),
+    action(Act::SeekPrevious, "Find: The one before", ["Shift+F3", "Shift+n", "Ctrl+r | Shift+F3"], false),
+    action(Act::Side, "Sidebar: Hide or show", ["Ctrl+b | F9", "g b | F9", "Ctrl+x d | F9"], false),
     action(Act::Order, "Document: Order it, each part on one line, or read it again", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
     action(Act::Editor, "Document: Suggest changes", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
     action(Act::Next, "Go: Next line", ["", "j", "Ctrl+n"], false),
@@ -93,7 +104,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Redo, "Redo", ["Ctrl+Shift+z", "Ctrl+r", "Ctrl+?"], false),
     action(Act::Accept, "Finding: Take the first offer", ["Ctrl+.", "z =", "Alt+$"], false),
     action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+.", "z g", "Ctrl+c Ctrl+k"], false),
-    action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+f"], false),
+    action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
     action(Act::NewKind, "New kind of document (a template)", ["", "", ""], false),
     action(Act::Whose, "Document: Whose words", ["", "", ""], true),
     action(Act::Setup, "Erle: Setup", ["Ctrl+,", "g ,", "Ctrl+c ,"], false),
@@ -104,8 +115,12 @@ pub const ACTIONS: &[Action] = &[
 ];
 
 impl Action {
+    fn ways(&self, habit: Habit) -> impl Iterator<Item = Vec<&'static str>> {
+        self.keys[habit as usize].split(" | ").map(|way| way.split_whitespace().collect::<Vec<_>>()).filter(|way| !way.is_empty())
+    }
+
     fn presses(&self, habit: Habit) -> Vec<&'static str> {
-        self.keys[habit as usize].split_whitespace().collect()
+        self.ways(habit).next().unwrap_or_default()
     }
 
     /// Its keys as that habit writes them: `Ctrl+Shift+P`, `dd`, `C-x C-f`.
@@ -187,10 +202,11 @@ pub enum Heard {
 /// emptied when they run something or turn out to be nothing.
 pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: Writing) -> Heard {
     so_far.push(pressed);
-    // While words are being written a bare key is a letter. Only keys held with Ctrl or Alt run.
-    let held = |a: &Action| a.presses(habit).first().is_some_and(|p| p.starts_with("Ctrl+") || p.starts_with("Alt+"));
-    let fits = |a: &&Action| (writing == Writing::Nothing || (held(a) && (a.anywhere || writing == Writing::Page))) && a.presses(habit).len() >= so_far.len() && a.presses(habit).iter().zip(so_far.iter()).all(|(want, got)| want == got);
-    let mut begun = ACTIONS.iter().filter(fits).peekable();
+    // While words are being written a bare key is a letter. Only keys held with Ctrl or Alt run,
+    // and those that write nothing.
+    let held = |way: &[&str]| way.first().is_some_and(|p| p.starts_with("Ctrl+") || p.starts_with("Alt+") || p.ends_with("F3") || p.ends_with("F9"));
+    let fits = |(a, way): &(&Action, Vec<&str>)| (writing == Writing::Nothing || (held(way) && (a.anywhere || writing == Writing::Page))) && way.len() >= so_far.len() && way.iter().zip(so_far.iter()).all(|(want, got)| want == got);
+    let mut begun = ACTIONS.iter().flat_map(|a| a.ways(habit).map(move |way| (a, way))).filter(fits).peekable();
     if begun.peek().is_none() {
         // A press that finishes nothing may still begin something.
         let last = so_far.pop().expect("just pushed");
@@ -198,9 +214,9 @@ pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: Wr
         so_far.clear();
         return if alone { Heard::Nothing } else { hear(habit, so_far, last, writing) };
     }
-    if let Some(done) = begun.find(|a| a.presses(habit).len() == so_far.len()) {
+    if let Some(done) = begun.find(|(_, way)| way.len() == so_far.len()) {
         so_far.clear();
-        return Heard::Run(done.act);
+        return Heard::Run(done.0.act);
     }
     Heard::More
 }
@@ -228,7 +244,7 @@ mod tests {
     #[test]
     fn no_two_actions_share_keys_and_none_hides_behind_another() {
         for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
-            let all: Vec<Vec<&str>> = ACTIONS.iter().map(|a| a.presses(habit)).filter(|p| !p.is_empty()).collect();
+            let all: Vec<Vec<&str>> = ACTIONS.iter().flat_map(|a| a.ways(habit)).collect();
             for (i, a) in all.iter().enumerate() {
                 for (j, b) in all.iter().enumerate() {
                     assert!(i == j || !b.starts_with(a), "{habit:?}: {a:?} would run before {b:?} could be typed");
@@ -255,8 +271,12 @@ mod tests {
             Heard::Run(Act::Next), Heard::More, Heard::Run(Act::Cut), Heard::Run(Act::MoveDown), Heard::More, Heard::Run(Act::PreviousDocument), Heard::Run(Act::Actions),
         ]);
         assert_eq!(run(Habit::Emacs, &["Ctrl+n", "Ctrl+x", "Ctrl+f", "Alt+x", "Ctrl+c", "Ctrl+c"]), [
-            Heard::Run(Act::Next), Heard::More, Heard::Run(Act::NewDocument), Heard::Run(Act::Actions), Heard::More, Heard::Run(Act::Rewrite),
+            Heard::Run(Act::Next), Heard::More, Heard::Run(Act::Files), Heard::Run(Act::Actions), Heard::More, Heard::Run(Act::Rewrite),
         ]);
+        // Each finds with what the hand knows, and there can be more than one way.
+        assert_eq!(run(Habit::VsCode, &["Ctrl+p", "Ctrl+Shift+f", "Ctrl+f", "F3", "Shift+F3", "Ctrl+b"]), [Act::Files, Act::Files, Act::Seek, Act::SeekNext, Act::SeekPrevious, Act::Side].map(Heard::Run));
+        assert_eq!(run(Habit::Vim, &["Ctrl+p", "/", "n", "Shift+n", "F9"]), [Act::Files, Act::Seek, Act::SeekNext, Act::SeekPrevious, Act::Side].map(Heard::Run));
+        assert_eq!(run(Habit::Emacs, &["Ctrl+x", "p", "g", "Ctrl+s", "Ctrl+r"]), [Heard::More, Heard::More, Heard::Run(Act::Files), Heard::Run(Act::Seek), Heard::Run(Act::SeekPrevious)]);
         // Vim's keys mean nothing in VS Code's habit.
         assert_eq!(run(Habit::VsCode, &["j", "d", "d"]), [Heard::Nothing, Heard::Nothing, Heard::Nothing]);
     }
@@ -277,7 +297,7 @@ mod tests {
         assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+p".into(), Writing::Field), Heard::Run(Act::Actions));
         assert_eq!(hear(Habit::VsCode, &mut so_far, "Ctrl+Shift+e".into(), Writing::Field), Heard::Run(Act::Editor));
         // In the document itself every held key is Erle's, and a bare one is still a letter.
-        for (habit, key, heard) in [(Habit::VsCode, "Ctrl+z", Heard::Run(Act::Undo)), (Habit::VsCode, "Alt+Up", Heard::Run(Act::MoveUp)), (Habit::Emacs, "Ctrl+n", Heard::Run(Act::Next)), (Habit::Vim, "j", Heard::Nothing), (Habit::VsCode, "Down", Heard::Nothing)] {
+        for (habit, key, heard) in [(Habit::VsCode, "Ctrl+z", Heard::Run(Act::Undo)), (Habit::VsCode, "Alt+Up", Heard::Run(Act::MoveUp)), (Habit::Emacs, "Ctrl+n", Heard::Run(Act::Next)), (Habit::Vim, "j", Heard::Nothing), (Habit::VsCode, "Down", Heard::Nothing), (Habit::VsCode, "F3", Heard::Run(Act::SeekNext)), (Habit::Vim, "n", Heard::Nothing)] {
             assert_eq!(hear(habit, &mut so_far, key.into(), Writing::Page), heard, "{key}");
         }
     }
@@ -302,7 +322,7 @@ mod tests {
         assert_eq!(of(Act::MoveDown).shown(Habit::Vim), "J");
         assert_eq!(of(Act::PreviousDocument).shown(Habit::Vim), "gT");
         assert_eq!(of(Act::NewDocument).shown(Habit::Vim), "<C-n>");
-        assert_eq!(of(Act::NewDocument).shown(Habit::Emacs), "C-x C-f");
+        assert_eq!(of(Act::NewDocument).shown(Habit::Emacs), "C-x C-n");
         assert_eq!(of(Act::Actions).shown(Habit::Emacs), "M-x");
         assert_eq!(of(Act::MoveUp).shown(Habit::Emacs), "M-<up>");
         assert_eq!(of(Act::Write).shown(Habit::Emacs), "M-RET");

@@ -24,6 +24,7 @@ Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
 | ask | body | answer |
 |---|---|---|
 | `/docs` | `{}` | `{"documents": [names], "templates": [names]}` |
+| `/docs/find` | `{"words", "near"?}` | `{"found": [{"name", "line"}]}`: the documents with those words in them in any order, or with what the regular expression between slashes finds, each with the line. The best first, 50 at most. With `"near": true`, those that are about it whatever words they use, 10 at most; none if the model is not there. Ask for both, and show the second under the first |
 | `/doc` | `{"name"}` | the document |
 | `/doc/new` | `{"name", "template"?}` | the new document; 409 `taken` if the name is |
 | `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |

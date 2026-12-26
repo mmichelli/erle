@@ -6,6 +6,7 @@
 //!
 //! A file is written whole or not at all: to a new file beside it, then moved into its place.
 
+use erle_core::find::Looking;
 use erle_core::merge::merge;
 use erle_core::spine::{apply, Block, Kind, Op, Refused, Spine};
 use std::io::Write;
@@ -213,6 +214,34 @@ impl Vault {
     /// phone or a window which documents to read again.
     pub fn stamps(&self) -> std::collections::BTreeMap<String, u64> {
         self.documents().into_iter().filter_map(|name| self.stamp(&name).map(|at| (name, at))).collect()
+    }
+
+    /// The documents, the one that changed last first.
+    pub fn newest(&self) -> Vec<String> {
+        let mut all: Vec<(String, u64)> = self.stamps().into_iter().collect();
+        all.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+        all.into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// The documents with what is looked for in them, no more than `most`, each with the line it
+    /// is in: those that answer best first, and of those the newest.
+    pub fn find(&self, looking: &Looking, most: usize) -> Vec<(String, String)> {
+        /// How many are read before it is seen whether that is enough.
+        const AT_ONCE: usize = 1024;
+        let look = |name: &String| looking.line(&read(&self.root, &self.note(name))?).map(|(how, line)| (how, name.clone(), line));
+        let hands = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let mut found = Vec::new();
+        for some in self.newest().chunks(AT_ONCE) {
+            std::thread::scope(|work| {
+                let parts: Vec<_> = some.chunks(some.len().div_ceil(hands)).map(|part| work.spawn(move || part.iter().filter_map(look).collect::<Vec<_>>())).collect();
+                found.extend(parts.into_iter().flat_map(|part| part.join().unwrap_or_default()));
+            });
+            if found.iter().filter(|(how, ..)| *how == 0).count() >= most {
+                break;
+            }
+        }
+        found.sort_by_key(|(how, ..)| *how);
+        found.into_iter().take(most).map(|(_, name, line)| (name, line)).collect()
     }
 
     /// The same, of one document.
@@ -625,5 +654,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(outside.path().join("secret.md")).unwrap(), "a secret");
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1, "and nothing new is out there");
         assert!(disk.path().join("Link.md").symlink_metadata().unwrap().file_type().is_symlink(), "the link is left as it was");
+    }
+
+    #[test]
+    fn words_are_found_inside_documents_newest_first_with_their_line() {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        std::fs::create_dir_all(disk.path().join("Work")).unwrap();
+        std::fs::create_dir_all(disk.path().join("Walks")).unwrap();
+        for (n, (name, text)) in [("Old", "# Ærlige Priser\n"), ("Work/Board", "One.\n\nThere is quite a lot to say before anybody gets to the prices in April.\n"), ("Other", "Nothing.\n"), ("Walks/2026-12-26", "prices\n")].into_iter().enumerate() {
+            let path = disk.path().join(format!("{name}.md"));
+            std::fs::write(&path, text).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000 + n as u64);
+            std::fs::File::options().append(true).open(path).unwrap().set_modified(at).unwrap();
+        }
+        assert_eq!(vault.newest(), ["Other", "Work/Board", "Old"]);
+        let find = |typed: &str, most| vault.find(&Looking::of(typed).unwrap(), most);
+        assert_eq!(find("PRI", 9), [("Work/Board".into(), "…before anybody gets to the prices in April.".into()), ("Old".to_string(), "Ærlige Priser".to_string())]);
+        assert_eq!(find("april prices", 9).len(), 1);
+        assert_eq!((find("pri", 1).len(), find("zebra", 9).len()), (1, 0));
     }
 }

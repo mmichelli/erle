@@ -3,6 +3,7 @@
 //! and `tests/promises.rs` tries each promise on this code.
 
 pub mod follow;
+pub mod near;
 pub mod real;
 
 use axum::body::Body;
@@ -12,6 +13,7 @@ use axum::response::Response;
 use axum::Router;
 use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
+use erle_core::find::Looking;
 use erle_core::{check, editor};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
@@ -60,6 +62,8 @@ pub struct App {
     pub house: PathBuf,
     /// The folder the documents are notes in. None until one is chosen.
     pub folder: Option<PathBuf>,
+    /// Finds documents by what they are about. None without a folder.
+    pub near: Option<Arc<near::Near>>,
     /// What time it is, as the journal writes it. Handed in, so that a test can say.
     pub now: Arc<dyn Fn() -> String + Send + Sync>,
     pub log: Log,
@@ -98,7 +102,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -200,7 +204,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             json(StatusCode::OK, answer)
         }
         // The documents in the folder, and one of them, and changes to it.
-        "/docs" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
+        "/docs" | "/docs/find" | "/doc" | "/doc/text" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
         "/follow" | "/follow/ask" | "/follow/set" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
@@ -489,6 +493,9 @@ fn patch(app: &App, folder: &vault::Vault, name: &str, patch: &serde_json::Value
     }
 }
 
+/// As many as anybody reads through. More words find fewer.
+const FOUND: usize = 50;
+
 fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let Some(root) = &app.folder else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "no folder");
@@ -498,6 +505,18 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
     if path == "/docs" {
         return list(&folder, asked.get("state").and_then(|s| s.as_str()));
+    }
+    if path == "/docs/find" {
+        // Nothing is written, so nobody has to wait while every document is read.
+        drop(one);
+        let words = asked.get("words").and_then(|w| w.as_str()).unwrap_or_default();
+        let found = if asked["near"] == true {
+            app.near.as_ref().map(|n| n.find(words)).unwrap_or_default()
+        } else {
+            Looking::of(words).map(|l| folder.find(&l, FOUND)).unwrap_or_default()
+        };
+        let found: Vec<_> = found.into_iter().map(|(name, line)| serde_json::json!({"name": name, "line": line})).collect();
+        return json(StatusCode::OK, serde_json::json!({"found": found}));
     }
     let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
         return refuse(StatusCode::BAD_REQUEST, "name");

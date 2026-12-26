@@ -1,7 +1,7 @@
 //! `erle` starts the laptop end. `erle key` prints a key to give it.
 
 use base64::Engine;
-use erle_service::{real, App, Log};
+use erle_service::{near, real, App, Log};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -41,6 +41,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let log: Log = Arc::new(|line| println!("{line}"));
     let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
     let model = setting("CLEAN_MODEL").unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());
+    let ollama = setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string());
+    let find_model = setting("FIND_MODEL").unwrap_or_else(|| "bge-m3".to_string());
+    let near = setting("FOLDER").zip(near::cache()).map(|(folder, cache)| {
+        let meaning = Box::new(real::OllamaMeaning { url: ollama.clone(), model: find_model.clone() });
+        near::start(near::Near::new(folder.into(), meaning, &find_model, &cache, log.clone()))
+    });
     let assistant = setting("ASSISTANT");
     // The editor sends the text it is given to Anthropic. It is off unless it is turned on.
     let editor_model = setting("EDITOR_MODEL").unwrap_or_else(|| "claude-sonnet-5-6".to_string());
@@ -69,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: asr.clone(), log: log.clone() }),
         cleaner: Arc::new(real::Ollama {
-            url: setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string()),
+            url: ollama,
             model: model.clone(),
             style: setting("STYLE").unwrap_or_else(|| "semi-formal".to_string()),
             log: log.clone(),
@@ -80,6 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
         editor,
         folder: setting("FOLDER").map(PathBuf::from),
+        near,
         now: Arc::new(erle_service::vault::clock),
         house: setting("EDITOR_BRIEF").map(PathBuf::from).unwrap_or_else(|| match setting("FOLDER") {
             Some(folder) => PathBuf::from(folder).join("Erle/Editor.md"),
@@ -101,6 +108,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("erle on http://{bind}:{port}");
     println!("  asr      {asr}");
     println!("  clean    {model}");
+    println!("  find     {find_model}. It keeps numbers about your documents, not words, among your caches");
     match &app.folder {
         Some(folder) => println!("  folder   {}", folder.display()),
         None => println!("  folder   none (ERLE_FOLDER is where your documents are notes)"),

@@ -154,6 +154,37 @@ What is said into a document is also kept as it was heard, in the day's note und
 Not yet done: nothing on the phone uses this. `spec/Document.tla` holds its promises, checked and broken on purpose
 like the first.
 
+## Finding, as built
+
+One place to find, and it is the same for a name, a word, a pattern and a subject: **Files**, a field
+in the middle of the window with a list under it. There is nothing to choose between.
+
+- **Before anything is typed** it shows where you have been, the last document first, then the
+  newest. So its key and Enter go back and forth between two documents.
+- **What is typed** finds names at once. Under them comes a new document of that name, then the
+  documents with those words in them, in any order, then those that are about it in other words.
+  Each comes under what is there already, so nothing moves under your hand.
+- **Between slashes** is a regular expression: `/^\d+ kr/`.
+- **By meaning** is a small model in ollama on the laptop (`bge-m3`). Of three that know Norwegian
+  and English it was the best on twenty made-up notes: 32 of 33 questions found their note, 30 first.
+  It was also the only one whose numbers told an answer from no answer, so that a question about
+  nothing in the folder finds nothing. A question takes 40 ms on this laptop's processor; reading a
+  new folder goes at about three passages a second there, in the background, half of it rests.
+- **In the open document** a line over the bar finds the same way, and says which of how many.
+
+| | VS Code | Vim | Emacs |
+|---|---|---|---|
+| Files | Ctrl+P, Ctrl+Shift+F | Ctrl+P, g/ | C-x C-f, C-x b, C-x p f, C-x p g |
+| in the document | Ctrl+F | / (always an expression) | C-s |
+| next, the one before | F3, Shift+F3 | n, N | C-s, C-r |
+| the list, up and down | arrows | C-n, C-p, C-j, C-k | C-n, C-p |
+| the sidebar | Ctrl+B, F9 | gb, F9 | C-x d, F9 |
+
+The sidebar is the folders and nothing else. It hides, stays as it was left, and in a narrow window
+lies over the page. A folder shows its fifty newest, and more as you come near the end of them.
+
+Not there: finding in several documents and changing them all, and replacing.
+
 ## The editor, as built
 
 `crates/core/src/editor.rs` holds the rules and calls nothing. `POST /edit` on the service sends

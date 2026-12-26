@@ -1,6 +1,7 @@
 //! The real things around the service: a recogniser and a cleaner over HTTP on this machine,
 //! ffmpeg, and the programs that press keys.
 
+use crate::near::Meaning;
 use crate::{Assistant, Decoder, Editor, Log};
 use erle_core::editor::Raw;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
@@ -72,6 +73,27 @@ impl Cleaner for Ollama {
                 None
             }
         }
+    }
+}
+
+/// A model in ollama that turns texts into numbers.
+pub struct OllamaMeaning {
+    /// Where ollama writes: the numbers are asked for beside it.
+    pub url: String,
+    pub model: String,
+}
+
+impl Meaning for OllamaMeaning {
+    fn of(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        let url = format!("{}/embed", self.url.trim_end_matches("/generate"));
+        // It is kept at hand between questions: loading it again is what takes time.
+        let ask = serde_json::json!({"model": self.model, "input": texts, "truncate": true, "keep_alive": "15m"});
+        let mut answer = agent(120).post(&url).send_json(&ask).map_err(|e| match e {
+            ureq::Error::StatusCode(404) => format!("ollama does not have it: ollama pull {}", self.model),
+            other => short(other),
+        })?;
+        let answer: serde_json::Value = answer.body_mut().read_json().map_err(short)?;
+        serde_json::from_value(answer["embeddings"].clone()).map_err(short)
     }
 }
 

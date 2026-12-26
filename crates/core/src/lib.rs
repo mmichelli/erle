@@ -5,6 +5,7 @@ pub mod address;
 pub mod check;
 pub mod door;
 pub mod editor;
+pub mod find;
 pub mod merge;
 pub mod names;
 pub mod pipe;

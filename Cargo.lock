@@ -2000,6 +2000,7 @@ name = "erle-core"
 version = "0.1.0"
 dependencies = [
  "harper-core",
+ "regex",
  "serde_json",
  "subtle",
 ]
