@@ -155,6 +155,7 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 /* The rule, shown rather than told. */
 .rule { background: var(--fill); color: var(--on-fill); }
 .rule .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--section); align-items: center; }
+.rule .kicker { color: inherit; opacity: .6; margin: 0 0 var(--close); }
 .rule p { margin: 0; opacity: .78; max-width: 30rem; }
 .proof { display: grid; gap: var(--apart); font: var(--said); }
 .proof div { border-radius: var(--corner); padding: var(--apart) var(--group); background: rgb(255 255 255 / .07); }
@@ -252,6 +253,7 @@ html = f"""<!doctype html>
 
 <section class="part rule"><div class="wrap">
   <div>
+    <p class="kicker">Don’t sound like a meat proxy</p>
     <h2>No word lands that you did not say.</h2>
     <p>Erle may take words out, and put in a capital and a full stop. It may not put a word in. A program checks this each time you speak, with no model in it, and what fails the check is thrown away.</p>
   </div>
