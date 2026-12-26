@@ -21,6 +21,15 @@ struct Listing: Decodable {
     let changed: [String: UInt64]?
 }
 
+/// One thing the checker found in a part. Places count characters, as the service does.
+struct Found: Decodable, Equatable {
+    let start: Int
+    let end: Int
+    let kind: String
+    let why: String
+    let offers: [String]
+}
+
 struct Trouble: Error {
     let why: String
 }
@@ -54,6 +63,13 @@ struct Service {
         }
         let said = (try? JSONSerialization.jsonObject(with: answered.0) as? [String: Any])?["error"] as? String
         throw Trouble(why: Service.words(said ?? "", status))
+    }
+
+    /// Spelling and grammar in these words, by rules, on this Mac. Nothing found if it cannot be asked.
+    func check(_ text: String) async -> [Found] {
+        struct Checked: Decodable { let found: [Found] }
+        guard let answer = try? await ask("/check", recording: Data(text.utf8)) else { return [] }
+        return (try? JSONDecoder().decode(Checked.self, from: answer))?.found ?? []
     }
 
     /// What went wrong, in words for the writer.

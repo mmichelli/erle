@@ -67,7 +67,7 @@ nothing of Erle's to take back", "there is nothing to put there".
 
 | ask | body | answer |
 |---|---|---|
-| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop |
+| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
 | `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
 | `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |

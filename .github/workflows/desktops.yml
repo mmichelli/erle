@@ -23,7 +23,7 @@ jobs:
           }
           "$APP/Erle" & sleep 10; pgrep -x Erle; shot welcome; pkill Erle || true; sleep 2
           mkdir -p /tmp/vault
-          printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board knows yet.\n' > "/tmp/vault/Board paper.md"
+          printf '# Pricing\n\nThe lira dropped twenty per cent in March and we ate all of it.\n\nI do not want to touch prices before April.\n\n# Go-live\n\nIstanbul goes live on the ninth. Nobody on the board has recieved it yet.\n' > "/tmp/vault/Board paper.md"
           defaults write no.michelli.Erle folder /tmp/vault
           "$APP/Erle" & sleep 14; pgrep -x Erle; pgrep -x erle-service; shot document
           # The service is truth: ask it for a change, and the window shows it by itself.
@@ -40,6 +40,12 @@ jobs:
           grep -q "before April. Typed on the Mac." "/tmp/vault/Board paper.md"
           grep -q "^A new paragraph.$" "/tmp/vault/Board paper.md"
           test ! -e "/tmp/vault/A new paragraph..md"
+          # A word the checker found: the caret in its part, and the first fix is taken.
+          osascript -l JavaScript scripts/ci-type.js "Istanbul goes live on the ninth. Nobody on the board has recieved it yet."
+          sleep 3; shot offered
+          osascript -l JavaScript scripts/ci-press.js "received"
+          sleep 4; shot fixed
+          grep -q "has received it yet" "/tmp/vault/Board paper.md"
           pkill Erle || true
   windows:
     runs-on: windows-latest

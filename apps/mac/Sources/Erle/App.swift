@@ -32,6 +32,9 @@ struct ErleApp: App {
                 Button("Move Part Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
                 Button("Heading") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Cut Part") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
+                Divider()
+                Button("Take the First Offer") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
+                Button("Keep Mine") { desk.run(.keepMine) }.keyboardShortcut(".", modifiers: [.command, .shift])
             }
         }
     }
@@ -65,6 +68,7 @@ struct Window: View {
                             .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
                             .overlay(Capsule().stroke(Sys.line))
                     }
+                    if let offer = desk.offer { Offers(offer: offer) }
                     Bar()
                 }
                 .padding(.bottom, Sys.group)
@@ -191,17 +195,41 @@ struct Part: View {
     @State private var text = ""
     @FocusState private var writing: Bool
 
+    /// The field reads as the part does, give or take a space typed after it.
+    private var settled: Bool {
+        text.hasPrefix(block.text) && text.dropFirst(block.text.count).allSatisfy(\.isWhitespace)
+    }
+
     var body: some View {
         let (face, above) = Sys.face(block.level)
         // Order is the same page with each part cut to one line. The caret is the only mark.
         TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).font(face).foregroundStyle(Sys.ink)
             .lineLimit(desk.ordering ? 1 : 1000)
             .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .topLeading) {
+                // What was found stands under the words as they were checked: not while they
+                // are being typed over.
+                if #available(macOS 15, *) {
+                    if settled, let found = desk.found[block.id] {
+                        Marks(text: block.text, found: found, offered: desk.offer?.block.id == block.id ? desk.offer?.found : nil)
+                            .font(face).lineLimit(desk.ordering ? 1 : 1000).lineSpacing(block.level == 0 ? 6 : 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.top, above).padding(.vertical, Sys.joined)
             .onSubmit { desk.fresh = block.id }
         .onAppear { text = block.text }
-        .onChange(of: block.text) { _, now in
-            if !writing { text = now }
+        .onChange(of: block.text) { old, now in
+            // A fix taken while the caret is here shows here; what is being typed is left alone.
+            if !writing || text.trimmingCharacters(in: .whitespacesAndNewlines) == old { text = now }
+        }
+        // What is typed is kept when the typing pauses, so that it is checked while the caret
+        // is still in it. An emptied part is cut only when the caret leaves.
+        .task(id: text) {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !Task.isCancelled, writing, !settled, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { desk.rewrite(block, text) }
         }
         .onChange(of: writing) { _, now in
             if now {
@@ -212,6 +240,79 @@ struct Part: View {
                 desk.rewrite(block, text)
             }
         }
+    }
+}
+
+/// Under a word something was found in: a thin wave in soft ink, in full ink for the one on offer.
+@available(macOS 15, *)
+struct Wave: TextAttribute {
+    let offered: Bool
+}
+
+@available(macOS 15, *)
+struct Waves: TextRenderer {
+    var displayPadding: EdgeInsets { EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                guard let wave = run[Wave.self] else { continue }
+                let box = run.typographicBounds
+                let (from, to, y) = (box.rect.minX, box.rect.maxX, box.origin.y + 3.5)
+                var path = Path()
+                path.move(to: CGPoint(x: from, y: y))
+                var (x, up) = (from, true)
+                while x < to {
+                    let next = min(x + 3, to)
+                    path.addQuadCurve(to: CGPoint(x: next, y: y), control: CGPoint(x: (x + next) / 2, y: y + (up ? -2.5 : 2.5)))
+                    (x, up) = (next, !up)
+                }
+                context.stroke(path, with: .color(wave.offered ? Sys.ink : Sys.soft), lineWidth: wave.offered ? 1.25 : 1)
+            }
+        }
+    }
+}
+
+/// The part's words set as the field sets them, drawn as waves only.
+@available(macOS 15, *)
+struct Marks: View {
+    let text: String
+    let found: [Found]
+    let offered: Found?
+
+    var body: some View {
+        marked.textRenderer(Waves()).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var marked: Text {
+        var (whole, at) = (Text(verbatim: ""), 0)
+        for one in found where one.start >= at {
+            whole = whole + Text(verbatim: Desk.words(text, at, one.start))
+                + Text(verbatim: Desk.words(text, one.start, one.end)).customAttribute(Wave(offered: one == offered))
+            at = one.end
+        }
+        return whole + Text(verbatim: Desk.words(text, at, text.unicodeScalars.count))
+    }
+}
+
+/// What is offered now, on a line above the bar: the words, what could stand there, "Keep mine".
+struct Offers: View {
+    @EnvironmentObject var desk: Desk
+    let offer: Offer
+
+    var body: some View {
+        var seen = Set<String>()
+        let fixes = offer.found.offers.filter { seen.insert($0.trimmingCharacters(in: .whitespaces)).inserted }.prefix(3)
+        return HStack(spacing: Sys.apart) {
+            Text(offer.was).font(Sys.aside).foregroundStyle(Sys.soft)
+            ForEach(Array(fixes), id: \.self) { fix in
+                Button(fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+            }
+            Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink)
+        }
+        .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
+        .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
+        .overlay(Capsule().stroke(Sys.line))
     }
 }
 

@@ -10,6 +10,8 @@ enum Act: String, CaseIterable, Identifiable {
     case moveDown = "Part: Move down"
     case heading = "Part: Heading, a level deeper, or text again"
     case cut = "Part: Cut"
+    case accept = "Finding: Take the first offer"
+    case keepMine = "Finding: Keep mine"
     case undo = "Undo Erle's last change"
     case new = "New document"
     case folder = "Choose the folder your notes are in"
@@ -22,6 +24,8 @@ enum Act: String, CaseIterable, Identifiable {
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
         case .cut: return "⇧⌘K"
+        case .accept: return "⌘."
+        case .keepMine: return "⇧⌘."
         case .undo: return "⌘Z"
         case .new: return "⌘N"
         case .folder: return ""
@@ -29,14 +33,32 @@ enum Act: String, CaseIterable, Identifiable {
     }
 }
 
+/// What is offered now: the part, what was found in it, and the words it is about.
+struct Offer: Equatable {
+    let block: Block
+    let found: Found
+    let was: String
+}
+
 @MainActor
 final class Desk: ObservableObject {
     @Published var documents: [String] = []
-    @Published var open: Doc?
+    @Published var open: Doc? {
+        didSet {
+            if oldValue?.name != open?.name { found = [:]; checked = [:] }
+            Task { await check() }
+        }
+    }
     @Published var selected: Int?
     @Published var ordering = false
-    /// The part being typed in, if any.
-    var writing: Int?
+    /// The part the caret is in, if any.
+    @Published var writing: Int?
+    /// What the checker found in each part, and the words of the part it was found in.
+    @Published var found: [Int: [Found]] = [:]
+    private var checked: [Int: String] = [:]
+    private var checking = false, again = false
+    /// Words the writer said to keep as they are, for as long as the window is open.
+    private var mine: Set<String> = []
     @Published var adding = ""
     /// Where a new paragraph is being typed: after this part, or -1 for the top of an empty page.
     @Published var fresh: Int?
@@ -178,6 +200,56 @@ final class Desk: ObservableObject {
 
     var part: Block? { open?.blocks.first { $0.id == selected } }
 
+    static func words(_ text: String, _ from: Int, _ to: Int) -> String {
+        let all = Array(text.unicodeScalars)
+        guard from >= 0, from <= to, to <= all.count else { return "" }
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: all[from..<to])
+        return String(out)
+    }
+
+    /// Check every part that reads otherwise than when it was last checked.
+    private func check() async {
+        guard !checking else { again = true; return }
+        checking = true
+        defer { checking = false }
+        repeat {
+            again = false
+            guard let service, let doc = open else { return }
+            for block in doc.blocks where checked[block.id] != block.text {
+                let all = await service.check(block.text)
+                guard open?.name == doc.name else { break }
+                checked[block.id] = block.text
+                let shown = all.filter { !mine.contains(Desk.words(block.text, $0.start, $0.end)) && !Desk.words(block.text, $0.start, $0.end).isEmpty }
+                if found[block.id] != shown { found[block.id] = shown.isEmpty ? nil : shown }
+            }
+            let here = Set(open?.blocks.map(\.id) ?? [])
+            for id in found.keys where !here.contains(id) { found[id] = nil }
+        } while again
+    }
+
+    /// The first thing found in the part the caret is in. One at a time.
+    var offer: Offer? {
+        guard let id = writing, let block = open?.blocks.first(where: { $0.id == id }), checked[id] == block.text, let first = found[id]?.first else { return nil }
+        return Offer(block: block, found: first, was: Desk.words(block.text, first.start, first.end))
+    }
+
+    func take(_ fix: String) {
+        guard let offer else { return }
+        let text = Desk.words(offer.block.text, 0, offer.found.start) + fix + Desk.words(offer.block.text, offer.found.end, offer.block.text.unicodeScalars.count)
+        Task { await change(["rework": ["id": offer.block.id, "text": text, "kind": "by hand"]], was: offer.block.text) }
+    }
+
+    func keep() {
+        guard let offer else { return }
+        mine.insert(offer.was)
+        for (id, all) in found {
+            guard let text = checked[id] else { continue }
+            let left = all.filter { Desk.words(text, $0.start, $0.end) != offer.was }
+            found[id] = left.isEmpty ? nil : left
+        }
+    }
+
     func go(_ by: Int) {
         guard let blocks = open?.blocks, !blocks.isEmpty else { return }
         let at = blocks.firstIndex { $0.id == selected }.map { min(max($0 + by, 0), blocks.count - 1) } ?? (by > 0 ? 0 : blocks.count - 1)
@@ -194,6 +266,12 @@ final class Desk: ObservableObject {
         case .order: ordering.toggle()
         case .new: break
         case .folder: choose()
+        case .accept:
+            guard let first = offer?.found.offers.first else { return tell("Nothing is offered") }
+            take(first)
+        case .keepMine:
+            guard offer != nil else { return tell("Nothing is offered") }
+            keep()
         case .undo: await change(["undo": [String: Any]()])
         case .moveUp, .moveDown:
             guard let blocks = open?.blocks, let part, let at = blocks.firstIndex(of: part) else { return tell("Select a part first") }
