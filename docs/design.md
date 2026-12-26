@@ -568,9 +568,9 @@ style sheet, and setup of the service itself.
 | speak into another app | the overlay | types into the focused window | no (the service does it from the phone) |
 | read documents, whose words | yes | yes | yes |
 | new document, from a template | yes | yes | new: yes. From a template: no |
-| change the order, headings | yes | yes | no |
-| write and correct by hand | a little | yes | no |
-| spelling and grammar | yes | yes | no |
+| change the order, headings | yes | yes | yes |
+| write and correct by hand | a little | yes | yes |
+| spelling and grammar | yes | yes | yes, one finding at a time, with Keep mine |
 | the editor, one suggestion at a time | yes | yes | no |
 | undo | yes | yes | yes |
 | templates, style sheet, editor's brief | no | yes | no |
@@ -581,8 +581,11 @@ words they are, the editor's suggestions one at a time, setup (the key, the fold
 on or off) and whether the service is running. It uses `erle-core` and `erle-vault` directly for
 documents, so they work with the service stopped.
 
-The first version (`design/linux-app.png`) does not yet show the editor's suggestions, setup
-for the key and editor, or whether the service is running. It needs `libgtk-4-dev` and
+As built (`design/linux-app.png`): select a part and move it, make it a heading or cut it;
+Enter or a double click writes it again by hand in place; "Write here" adds a part; what the
+checks find is underlined and offered one at a time under the document. Tried by driving the
+real window with clicks in a virtual display. Not yet: speaking, the editor, templates and the
+style sheet, setup of the key and editor, whether the service is running. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
 The service used to serve one page, for installing the phone app. It is gone; `/erle.apk` hands

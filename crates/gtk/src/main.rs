@@ -7,7 +7,11 @@
 mod view;
 
 use adw::prelude::*;
-use erle_core::spine::Op;
+use erle_core::check::{self, Found};
+use erle_core::names::Table;
+use erle_core::spine::{BlockId, Kind, Op, Spine};
+use gtk::{gdk, glib};
+use std::collections::HashSet;
 use erle_vault::{Trouble, Vault};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -18,10 +22,16 @@ struct Ui {
     toasts: adw::ToastOverlay,
     list: gtk::ListBox,
     page: gtk::Box,
-    foot: gtk::Label,
-    undo: gtk::Button,
+    /// The document's blocks, one row each. Made anew for each document shown.
+    blocks: RefCell<Option<gtk::ListBox>>,
+    /// The block each row shows, in order.
+    ids: RefCell<Vec<BlockId>>,
+    foot: gtk::Box,
+    tools: gtk::Box,
     vault: RefCell<Option<Vault>>,
     open: RefCell<Option<String>>,
+    /// Words the writer said to keep as they are, for as long as the window is open.
+    kept: RefCell<HashSet<String>>,
 }
 
 fn config() -> PathBuf {
@@ -69,29 +79,160 @@ impl Ui {
         }
     }
 
-    /// One document, as it stands in the folder now.
-    fn show(&self, name: &str) {
-        self.clear();
-        let opened = self.vault.borrow().as_ref().map(|v| v.open(name));
-        let Some(Ok(doc)) = opened else {
-            self.open.replace(None);
-            self.foot.set_label("");
-            self.undo.set_sensitive(false);
-            return;
-        };
-        self.page.append(&label(name, "title"));
-        for block in doc.blocks().iter().filter(|b| doc.properties() != Some(b.id)) {
-            self.page.append(&label(&block.text, view::style(block)));
+    fn empty(&self) {
+        self.open.replace(None);
+        self.blocks.replace(None);
+        self.ids.borrow_mut().clear();
+        self.tools.set_sensitive(false);
+        while let Some(child) = self.foot.first_child() {
+            self.foot.remove(&child);
         }
-        self.foot.set_label(&view::whose(&doc));
-        self.undo.set_sensitive(true);
+    }
+
+    /// What the checks find in a block, less what the writer said to keep.
+    fn found(&self, names: &Table, text: &str) -> Vec<Found> {
+        check::check(text, names).into_iter().filter(|f| !self.kept.borrow().contains(&view::about(text, f))).collect()
+    }
+
+    /// The block that is selected, if one is.
+    fn selected(&self) -> Option<BlockId> {
+        let row = self.blocks.borrow().as_ref()?.selected_row()?;
+        self.ids.borrow().get(usize::try_from(row.index()).ok()?).copied()
+    }
+
+    /// Ask for one change to the open document, say why if it is refused, and show what stands.
+    fn change(self: &Rc<Self>, op: &Op, then: Option<BlockId>) {
+        let Some(name) = self.open.borrow().clone() else { return };
+        let done = self.vault.borrow().as_ref().map(|v| v.change(&name, op, &erle_vault::clock()));
+        if let Some(Err(trouble)) = done {
+            self.say(&why(trouble));
+        }
+        self.show(&name, then);
+    }
+
+    /// One document, as it stands in the folder now, with `select` selected if it is still there.
+    fn show(self: &Rc<Self>, name: &str, select: Option<BlockId>) {
+        self.clear();
+        self.empty();
+        let opened = self.vault.borrow().as_ref().map(|v| (v.open(name), Table::load(&v.root.join("Style sheet.md"))));
+        let Some((Ok(doc), names)) = opened else { return };
         self.open.replace(Some(name.to_string()));
+        self.tools.set_sensitive(true);
+        self.page.append(&label(name, "title"));
+
+        let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).activate_on_single_click(false).build();
+        rows.add_css_class("blocks");
+        let mut all: Vec<(BlockId, Found)> = Vec::new();
+        for block in doc.blocks().iter().filter(|b| doc.properties() != Some(b.id)) {
+            let found = if block.prose() { self.found(&names, &block.text) } else { Vec::new() };
+            let text = label("", view::style(block));
+            text.set_selectable(false);
+            text.set_markup(&view::marked(&block.text, &found));
+            rows.append(&text);
+            self.ids.borrow_mut().push(block.id);
+            all.extend(found.into_iter().map(|f| (block.id, f)));
+        }
+        self.page.append(&rows);
+
+        let write = gtk::Entry::builder().placeholder_text("Write here").build();
+        write.add_css_class("write");
+        let on = self.clone();
+        write.connect_activate(move |entry| {
+            let text = entry.text().trim().to_string();
+            if !text.is_empty() {
+                let after = on.selected().or_else(|| on.ids.borrow().last().copied());
+                on.change(&Op::Add { after, level: 0, text, kind: Kind::Hand }, None);
+            }
+        });
+        self.page.append(&write);
+
+        // Enter or a double click on a block: write it again by hand, in place.
+        let on = self.clone();
+        let from = doc.clone();
+        rows.connect_row_activated(move |_, row| on.rewrite(row, &from));
+        if let Some(at) = select.and_then(|id| self.ids.borrow().iter().position(|b| *b == id)) {
+            rows.select_row(rows.row_at_index(at as i32).as_ref());
+        }
+        self.blocks.replace(Some(rows));
+        self.footer(&doc, all);
+    }
+
+    /// The line under the document: whose it is, how the checks stand, and the first thing
+    /// found with what could stand there instead. One at a time.
+    fn footer(self: &Rc<Self>, doc: &Spine, found: Vec<(BlockId, Found)>) {
+        let label = |text: &str, class: &str| {
+            let label = label(text, class);
+            label.set_wrap(false);
+            label
+        };
+        self.foot.append(&label(&view::whose(doc), "meta"));
+        let (line, good) = view::found_line(found.len());
+        let checks = label(&format!("·  {line}"), "meta");
+        if good {
+            checks.add_css_class("good");
+        }
+        self.foot.append(&checks);
+        let Some((id, first)) = found.into_iter().next() else { return };
+        let Some(text) = doc.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone()) else { return };
+        let about = view::about(&text, &first);
+        let gap = gtk::Box::builder().hexpand(true).build();
+        self.foot.append(&gap);
+        self.foot.append(&label(&format!("“{about}”"), "meta"));
+        for (pick, offer) in first.offers.iter().take(3).enumerate() {
+            let button = gtk::Button::builder().label(offer).build();
+            button.add_css_class("offer");
+            let (on, text, first) = (self.clone(), text.clone(), first.clone());
+            // The writer chose it, so it is the writer's: by hand.
+            button.connect_clicked(move |_| on.change(&Op::Rework { id, text: check::accept(&text, &first, pick), kind: Kind::Hand }, Some(id)));
+            self.foot.append(&button);
+        }
+        let keep = gtk::Button::builder().label("Keep mine").build();
+        keep.add_css_class("offer");
+        let on = self.clone();
+        keep.connect_clicked(move |_| {
+            on.kept.borrow_mut().insert(about.clone());
+            let open = on.open.borrow().clone();
+            if let Some(name) = open {
+                on.show(&name, Some(id));
+            }
+        });
+        self.foot.append(&keep);
+    }
+
+    /// Put a block's words in a field where it stands. Ctrl+Enter keeps what is written, as
+    /// written by hand. Escape leaves it as it was.
+    fn rewrite(self: &Rc<Self>, row: &gtk::ListBoxRow, doc: &Spine) {
+        let Some(id) = usize::try_from(row.index()).ok().and_then(|at| self.ids.borrow().get(at).copied()) else { return };
+        let Some(block) = doc.blocks().iter().find(|b| b.id == id) else { return };
+        let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
+        field.buffer().set_text(&block.text);
+        let keys = gtk::EventControllerKey::new();
+        let (on, of) = (self.clone(), field.clone());
+        keys.connect_key_pressed(move |_, key, _, held| {
+            if key == gdk::Key::Escape {
+                let open = on.open.borrow().clone();
+                if let Some(name) = open {
+                    on.show(&name, Some(id));
+                }
+                return glib::Propagation::Stop;
+            }
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && held.contains(gdk::ModifierType::CONTROL_MASK) {
+                let buffer = of.buffer();
+                let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_string();
+                on.change(&Op::Rework { id, text, kind: Kind::Hand }, Some(id));
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        field.add_controller(keys);
+        row.set_child(Some(&field));
+        field.grab_focus();
+        self.say("Ctrl+Enter keeps it. Escape leaves it as it was.");
     }
 
     fn welcome(self: &Rc<Self>) {
         self.clear();
-        self.foot.set_label("");
-        self.undo.set_sensitive(false);
+        self.empty();
         let hello = label("Where are your notes?", "welcome");
         hello.set_margin_top(96);
         self.page.append(&hello);
@@ -125,6 +266,7 @@ impl Ui {
             Some(first) => self.list.select_row(Some(&first)),
             None => {
                 self.clear();
+                self.empty();
                 self.page.append(&label("Nothing here yet", "title"));
                 self.page.append(&label("Name a document on the left, or speak into one from your phone.", "meta"));
             }
@@ -155,12 +297,21 @@ fn build(app: &adw::Application) {
     let column = adw::Clamp::builder().maximum_size(720).child(&page).build();
     let scroll = gtk::ScrolledWindow::builder().child(&column).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     scroll.add_css_class("sheet");
-    let foot = gtk::Label::builder().xalign(0.0).build();
-    foot.add_css_class("meta");
+    let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     foot.add_css_class("foot");
-    let undo = gtk::Button::builder().label("Undo").sensitive(false).tooltip_text("Take back Erle's last change").build();
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tools.set_sensitive(false);
+    let tool = |name: &str, tip: &str| {
+        let button = gtk::Button::builder().label(name).tooltip_text(tip).build();
+        tools.append(&button);
+        button
+    };
+    let (up, down) = (tool("Up", "Move the selected part up"), tool("Down", "Move the selected part down"));
+    let heading = tool("Heading", "Make the selected part a heading, a smaller one, or text again");
+    let cut = tool("Cut", "Take the selected part out");
+    let undo = tool("Undo", "Take back Erle's last change");
     let head = adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("", "")).build();
-    head.pack_end(&undo);
+    head.pack_end(&tools);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     body.add_css_class("sheet");
     body.append(&scroll);
@@ -178,12 +329,12 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(1100).default_height(760).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, foot, undo, vault: RefCell::new(None), open: RefCell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()) });
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
         if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
-            on.show(&name);
+            on.show(&name, None);
         }
     });
 
@@ -206,21 +357,39 @@ fn build(app: &adw::Application) {
     });
 
     let on = ui.clone();
-    ui.undo.connect_clicked(move |_| {
-        let Some(name) = on.open.borrow().clone() else { return };
-        let done = on.vault.borrow().as_ref().map(|v| v.change(&name, &Op::Undo, &erle_vault::clock()));
-        if let Some(Err(trouble)) = done {
-            on.say(&why(trouble));
-        }
-        on.show(&name);
+    undo.connect_clicked(move |_| on.change(&Op::Undo, on.selected()));
+    let on = ui.clone();
+    cut.connect_clicked(move |_| match on.selected() {
+        Some(id) => on.change(&Op::Cut { id }, None),
+        None => on.say("Select a part first"),
     });
+    let on = ui.clone();
+    heading.connect_clicked(move |_| {
+        let (Some(id), Some(name)) = (on.selected(), on.open.borrow().clone()) else { return on.say("Select a part first") };
+        let level = on.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()).and_then(|d| d.blocks().iter().find(|b| b.id == id).map(|b| b.level));
+        if let Some(level) = level {
+            on.change(&Op::Promote { id, level: view::next_level(level) }, Some(id));
+        }
+    });
+    for (button, is_up) in [(up, true), (down, false)] {
+        let on = ui.clone();
+        button.connect_clicked(move |_| {
+            let (Some(id), Some(name)) = (on.selected(), on.open.borrow().clone()) else { return on.say("Select a part first") };
+            let op = on.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()).and_then(|d| view::step(&d, id, is_up));
+            if let Some(op) = op {
+                on.change(&op, Some(id));
+            }
+        });
+    }
 
-    // What was changed in Obsidian, or said from the phone, is there when the window is looked at again.
+    // What was changed in Obsidian, or said from the phone, is there when the window is looked
+    // at again. Not while a part is being written, which would throw the writing away.
     let on = ui.clone();
     ui.window.connect_is_active_notify(move |window| {
         let open = on.open.borrow().clone();
-        if let (true, Some(name)) = (window.is_active(), open) {
-            on.show(&name);
+        let writing = gtk::prelude::RootExt::focus(window).is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
+        if let (true, false, Some(name)) = (window.is_active(), writing, open) {
+            on.show(&name, on.selected());
         }
     });
 
