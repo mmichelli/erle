@@ -138,7 +138,7 @@ impl Desk {
 
     /// Recordings on disk right now. The names table is not one.
     fn recordings(&self) -> usize {
-        std::fs::read_dir(self.around.disk.path()).unwrap().filter(|f| f.as_ref().unwrap().file_name() != "names.txt").count()
+        std::fs::read_dir(self.around.disk.path()).unwrap().filter(|f| !["names.txt", "Notes"].contains(&f.as_ref().unwrap().file_name().to_str().unwrap())).count()
     }
 
     fn typed(&self) -> Vec<String> {
@@ -657,4 +657,32 @@ async fn changes_at_the_same_moment_all_land() {
     }
     let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Pricing"})).await;
     assert_eq!(doc["blocks"].as_array().unwrap().len(), 12);
+}
+
+#[tokio::test]
+async fn speaking_into_a_document_adds_it_and_types_nothing() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Board paper"})).await;
+    let (code, body) = desk.post("/doc/say?name=Board%20paper", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let doc = parsed(&body);
+    assert_eq!(doc["blocks"].as_array().unwrap().len(), 1);
+    let kind = doc["blocks"][0]["kind"].as_str().unwrap();
+    assert!(kind == "said" || kind == "repaired", "{kind}");
+    assert!(desk.typed().is_empty(), "words for a document are not typed here");
+    assert_eq!(desk.recordings(), 0, "and the recording is gone");
+
+    let (code, _) = desk.post("/doc/say?name=Board%20paper", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::OK);
+    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Board paper"})).await;
+    assert_eq!(doc["blocks"].as_array().unwrap().len(), 2, "the next thing said goes after the last");
+
+    let (code, _) = desk.post("/doc/say?name=Nothing", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let (code, _) = desk.post("/doc/say", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, _) = desk.post("/doc/say?name=..%2Fsecret", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, _) = desk.post("/doc/say?name=Board%20paper", Some("wrong"), clip()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
 }
