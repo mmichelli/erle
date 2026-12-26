@@ -32,7 +32,7 @@
   <div>
     <h1>Say it. It is written in your&nbsp;words.</h1>
     <p class="lede">Erle turns what you say on a walk into writing that sounds like you. Every word that lands is one you said.</p>
-    <p><span class="state">Being built. Nothing to download yet.</span></p>
+    <p><span class="state">Being built in the open. Nothing to download yet; it runs from the source.</span></p>
   </div>
   <div class="shot"><div class="phone">
       <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
@@ -74,11 +74,26 @@
 
 
 <section class="part"><div class="wrap">
+  <p class="kicker">At the desk</p>
+  <h2 id="laptop">The same document, with a keyboard</h2>
+  <p class="lead">On the laptop Erle is a native app. What you said on the walk is there as a document: move a part, make it a heading, write a line by hand. Spelling and grammar are checked on your own machine and offered one at a time; “Keep mine” is always one of the answers.</p>
+  <picture class="window">
+    <source srcset="linux-app-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="linux-app.png" width="1120" height="760" alt="Erle on a laptop: a list of documents on the left, a board paper in the middle with one misspelled word underlined, and under it three spellings to choose from beside a button that says Keep mine.">
+  </picture>
+  <div class="three">
+    <div><b>Everything by name</b><p>One bar finds anything Erle can do from a few words of its name, and shows its keys.</p></div>
+    <div><b>Keys you already know</b><p>Choose VS Code’s, Vim’s or Emacs’s. Cutting a part is Ctrl+Shift+K, <code>dd</code> or C-k.</p></div>
+    <div><b>Yours to shape</b><p>The kinds of document, your spellings and your brief to the editor are notes in your folder. You can change them, and so can an assistant you allow. It cannot write into a document.</p></div>
+  </div>
+</div></section>
+
+<section class="part"><div class="wrap">
   <h2>Yours, on your machines</h2>
   <div class="three">
     <div><b>A folder of notes</b><p>Every document is a plain Markdown note in a folder you choose. It opens in Obsidian, or anything else.</p></div>
-    <div><b>Your laptop does the work</b><p>The phone is a microphone and a screen. Hearing and writing happen on your own laptop.</p></div>
-    <div><b>Asked, not assumed</b><p>The editor is a large model elsewhere. It sees your words only when you press Review, and the screen says so.</p></div>
+    <div><b>Your laptop does the work</b><p>The phone is a microphone and a screen. Hearing, writing and checking happen on your own laptop.</p></div>
+    <div><b>Asked, not assumed</b><p>The editor is a large model elsewhere. It is off until you turn it on, and sees a document only when you ask it to read one.</p></div>
   </div>
 </div></section>
 </main>

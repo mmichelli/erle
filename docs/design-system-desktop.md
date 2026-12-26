@@ -90,8 +90,8 @@ ink.
 ## The actions bar and the keyboard
 
 Everything Erle can do has a name, and the bar in the middle of the title bar finds it by any
-words of that name, as VS Code's does. Each action shows its keys beside it. The two pressed
-most, Speak and Editor, are also buttons.
+words of that name, as VS Code's does. Each action shows its keys beside it. The three
+steps of the phone, Speak, Order and Edit, are also buttons, in that order.
 
 ![The actions bar](../design/linux-app-actions.png)
 
@@ -111,6 +111,7 @@ here is a list of parts, so each habit's keys for lines are used for parts.
 | take the first offer | Ctrl+. | `z=` | M-$ |
 | keep mine | Ctrl+Shift+. | `zg` | C-c C-k |
 | speak | Ctrl+Shift+Space | Space | C-c C-SPC |
+| order: each part on one line | Ctrl+Shift+O | `go` | C-c C-o |
 | the editor | Ctrl+Shift+E | `ge` | C-c C-e |
 | new document | Ctrl+N | Ctrl+N | C-x C-f |
 | next, previous document | Ctrl+PgDn, Ctrl+PgUp | `gt`, `gT` | C-x &lt;right&gt;, C-x &lt;left&gt; |

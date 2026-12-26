@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # One set of tokens and fonts, kept in design/, so the site and the app cannot drift apart.
-      - run: cp design/tokens.css site/ && cp -r design/fonts site/
+      - run: cp design/tokens.css site/ && cp -r design/fonts site/ && cp design/linux-app.png design/linux-app-dark.png site/
       - uses: actions/configure-pages@v5
         with:
           # Switches Pages on the first time, if the token is allowed to.

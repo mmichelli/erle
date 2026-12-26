@@ -60,6 +60,11 @@ struct Ui {
     notes: RefCell<Vec<String>>,
     /// What the name being typed on the left is for.
     naming: RefCell<Naming>,
+    /// Whether the document is shown for ordering: each part on one line.
+    ordering: Cell<bool>,
+    order: gtk::Button,
+    /// When the open note was last changed on disk, as last shown.
+    seen: Cell<Option<std::time::SystemTime>>,
 }
 
 /// What a name typed in the field on the left makes.
@@ -184,6 +189,7 @@ impl Ui {
         let Some((Ok(doc), names)) = opened else { return };
         self.open.replace(Some(name.to_string()));
         self.tools.set_sensitive(true);
+        self.seen.set(self.changed(name));
         self.page.append(&label(name, "title"));
 
         let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).activate_on_single_click(false).build();
@@ -198,6 +204,14 @@ impl Ui {
                 None => found.iter().map(|f| (f.start, f.end)).collect(),
             };
             text.set_markup(&view::marked(&block.text, &spans));
+            if self.ordering.get() {
+                // For ordering, a part is its first line and no more.
+                text.set_wrap(false);
+                text.set_lines(1);
+                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                text.set_markup(&view::marked(block.text.lines().next().unwrap_or(""), &[]));
+                text.add_css_class("ordered");
+            }
             rows.append(&text);
             self.ids.borrow_mut().push(block.id);
             if block.level > 0 {
@@ -599,6 +613,22 @@ impl Ui {
         }
     }
 
+    /// When the note of that name was last changed on disk.
+    fn changed(&self, name: &str) -> Option<std::time::SystemTime> {
+        let root = self.vault.borrow().as_ref().map(|v| v.root.clone())?;
+        std::fs::metadata(root.join(format!("{name}.md"))).and_then(|m| m.modified()).ok()
+    }
+
+    /// Show the open document again if it was changed elsewhere: said into from the phone,
+    /// or written in Obsidian. Not while a part is being written here.
+    fn follow(self: &Rc<Self>) {
+        let Some(name) = self.open.borrow().clone() else { return };
+        let writing = gtk::prelude::RootExt::focus(&self.window).is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
+        if !writing && self.changed(&name) != self.seen.get() {
+            self.show(&name, self.selected());
+        }
+    }
+
     /// Select the part `by` places on from the one selected, and bring it into view.
     fn go(&self, by: i32) {
         let Some(rows) = self.blocks.borrow().clone() else { return };
@@ -645,6 +675,14 @@ impl Ui {
             Act::Actions => self.actions(),
             Act::Speak => self.speak(),
             Act::Editor => self.read(),
+            Act::Order => {
+                self.ordering.set(!self.ordering.get());
+                if self.ordering.get() { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
+                let open = self.open.borrow().clone();
+                if let Some(name) = open {
+                    self.show(&name, self.selected());
+                }
+            }
             Act::Next => self.go(1),
             Act::Previous => self.go(-1),
             Act::NextDocument => self.document(1),
@@ -910,7 +948,8 @@ fn build(app: &adw::Application) {
         button
     };
     let speak = tool("Speak", "Say something into this document. Press again to stop");
-    let editor = tool("Editor", "Have your copy editor read this document");
+    let order = tool("Order", "Each part on one line, to put them in order");
+    let editor = tool("Edit", "Have your copy editor read this document");
     let bar = gtk::Button::builder().label("Actions").tooltip_text("Everything Erle can do, by name").build();
     bar.add_css_class("bar");
     let head = adw::HeaderBar::builder().title_widget(&bar).build();
@@ -932,7 +971,7 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), settings, notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document) });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), settings, notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -963,7 +1002,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    for (button, act) in [(&ui.speak, Act::Speak), (&editor, Act::Editor), (&ui.bar, Act::Actions)] {
+    for (button, act) in [(&ui.speak, Act::Speak), (&ui.order, Act::Order), (&editor, Act::Editor), (&ui.bar, Act::Actions)] {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }
@@ -1006,15 +1045,21 @@ fn build(app: &adw::Application) {
     });
     ui.window.add_controller(keyboard);
 
-    // What was changed in Obsidian, or said from the phone, is there when the window is looked
-    // at again. Not while a part is being written, which would throw the writing away.
+    // One copy of every document, in the folder. What the phone says into it, or Obsidian
+    // writes, is shown here within a couple of seconds, and at once when the window is come back to.
     let on = ui.clone();
     ui.window.connect_is_active_notify(move |window| {
-        let open = on.open.borrow().clone();
-        let writing = gtk::prelude::RootExt::focus(window).is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
-        if let (true, false, Some(name)) = (window.is_active(), writing, open) {
-            on.show(&name, on.selected());
+        if window.is_active() {
+            on.follow();
         }
+    });
+    let on = Rc::downgrade(&ui);
+    glib::timeout_add_seconds_local(2, move || match on.upgrade() {
+        Some(on) => {
+            on.follow();
+            glib::ControlFlow::Continue
+        }
+        None => glib::ControlFlow::Break,
     });
 
     let asked = std::env::args().skip_while(|a| a != "--folder").nth(1).or_else(|| std::env::var("ERLE_FOLDER").ok());

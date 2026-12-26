@@ -590,6 +590,18 @@ does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is
 setting the key, typing into another app. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
+**The same flow as the phone, in one window.** Speak, Order, Edit are the three buttons in the
+bar, in that order. Speak opens the microphone and what is said is added to the document. Order
+shows each part on one line so a long document can be put in order, with the same keys. Edit
+asks the editor, and its suggestions are answered one at a time. Unlike the phone they are not
+three screens: the document stays where it is.
+
+**There is nothing to sync.** A document exists once, as a note in the folder on the laptop.
+The phone holds no copy: what is said on it goes to the service, which writes the same note.
+The laptop app reads that note, and shows a change made elsewhere (the phone, Obsidian, an
+assistant) within two seconds, unless a part is being written at that moment. Getting the
+folder onto another computer is left to whatever already syncs the vault.
+
 The laptop app's grid, type, hierarchy, actions bar and keys are in
 `docs/design-system-desktop.md`.
 

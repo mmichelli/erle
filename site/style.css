@@ -93,3 +93,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 .
 .pen path, .pen circle { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .pen text, .hand { font: italic 600 1.25rem/1 var(--body); fill: var(--ink); color: var(--ink); }
 .marked .rowi { height: 5.5rem; padding-right: 7rem; align-content: center; }
+
+.lead { color: var(--soft); max-width: 40rem; margin: 0 0 var(--part); }
+.window { display: block; margin: 0 0 var(--part); }
+.window img { display: block; width: 100%; height: auto; border-radius: var(--corner); box-shadow: var(--lift); }
+code { font: var(--small) ui-monospace, monospace; }

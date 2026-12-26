@@ -137,6 +137,12 @@ entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: 
 entry.write {{ {text} min-height: {ROW}px; margin-top: {INSIDE}px; border-radius: {ROUND}px; }}
 .offer {{ {press} min-height: {line20}px; padding: {button}px {APART}px; border-radius: {PILL}px; }}
 .welcome {{ {title} margin-top: {PART}px; }}
+.ordered {{ margin-top: 0; margin-bottom: 0; }}
+.ordered.text, .ordered.plain, .ordered.edited {{ {aside} color: {soft}; min-height: {BUTTON}px; }}
+.ordered.h1, .ordered.h2, .ordered.h3 {{ {press} min-height: {ROW}px; }}
+.ordered.h2 {{ margin-left: {INSIDE}px; }}
+.ordered.h3 {{ margin-left: {GROUP}px; }}
+headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .over {{ {aside} color: {soft}; padding: {INSIDE}px {INSIDE}px {JOINED}px {INSIDE}px; }}
 .outline {{ background: transparent; }}
 .outline row {{ {aside} color: {soft}; min-height: {line20}px; padding: {JOINED}px {INSIDE}px; border-radius: {ROUND}px; }}
