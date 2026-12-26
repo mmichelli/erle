@@ -98,7 +98,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     match (req.method(), path.as_str()) {
         (&Method::GET, "/app") => install(&app, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())),
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -154,8 +154,9 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
         Upload::Broken => return refuse(StatusCode::BAD_REQUEST, "upload"),
     };
     let path = path.to_string();
+    let query = parts.uri.query().unwrap_or("").to_string();
     // Everything from here waits on another program: off the threads that answer requests.
-    tokio::task::spawn_blocking(move || act(&app, &path, raw))
+    tokio::task::spawn_blocking(move || if path == "/doc/say" { say_into(&app, &query, raw) } else { act(&app, &path, raw) })
         .await
         .unwrap_or_else(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "failed"))
 }
@@ -258,15 +259,84 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
     }
 }
 
-fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
+/// A change reads the note, changes it and writes it. Two at once would have the second write
+/// over the first, so they wait their turn.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One thing asked for after the `?`: `name=Board%20paper`.
+fn asked(query: &str, key: &str) -> Option<String> {
+    let value = query.split('&').find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))?;
+    let (mut bytes, mut rest) = (Vec::new(), value.bytes());
+    while let Some(b) = rest.next() {
+        bytes.push(match b {
+            b'+' => b' ',
+            b'%' => u8::from_str_radix(std::str::from_utf8(&[rest.next()?, rest.next()?]).ok()?, 16).ok()?,
+            other => other,
+        });
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// A recording, said into a document: heard, tidied if every word of the tidying was said, and
+/// added as a block after `after`, or at the end. Nothing is typed.
+fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
+    use erle_core::spine::{Kind, Op};
+    let (Some(root), Some(name)) = (&app.folder, asked(query, "name")) else {
+        return refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" });
+    };
+    if raw.len() < 2000 {
+        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+    }
+    let wav = match app.decoder.decode(&raw) {
+        Ok(wav) => wav,
+        Err(why) => {
+            (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
+            return refuse(StatusCode::BAD_REQUEST, "nothing said");
+        }
+    };
+    let heard = pipe::both(&*app.ears, &*app.cleaner, &Table::load(&app.names), wav.path());
+    drop(wav);
+    let Some((heard, written)) = heard else {
+        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+    };
+    let kind = if written == heard { Kind::Said } else { Kind::Repaired };
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let folder = vault::Vault { root: root.clone() };
+    let after = match asked(query, "after").map(|a| a.parse::<u32>()) {
+        Some(Ok(id)) => Some(id),
+        Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "after"),
+        None => match folder.open(&name) {
+            Ok(doc) => doc.blocks().last().map(|b| b.id),
+            Err(_) => None, // the change below says what is wrong
+        },
+    };
+    (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
+    answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
+}
+
+fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spine, vault::Trouble>) -> Response {
     use vault::Trouble;
+    match done {
+        Ok(spine) => {
+            (app.log)(format!("  document {what}, {} blocks", spine.blocks().len()));
+            json(StatusCode::OK, vault::told(name.trim(), &spine))
+        }
+        Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
+        Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
+        Err(Trouble::Taken) => refuse(StatusCode::CONFLICT, "taken"),
+        Err(Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
+        Err(Trouble::Folder(why)) => {
+            (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
+            refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder")
+        }
+    }
+}
+
+fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let Some(root) = &app.folder else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "no folder");
     };
-    // One at a time: a change reads the note, changes it and writes it, and two at once would
-    // have the second write over the first.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
     if path == "/docs" {
         return json(StatusCode::OK, serde_json::json!({"documents": folder.documents(), "templates": folder.templates()}));
@@ -283,20 +353,7 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
             None => return refuse(StatusCode::BAD_REQUEST, "change"),
         },
     };
-    match done {
-        Ok(spine) => {
-            (app.log)(format!("  document {}, {} blocks", path.trim_start_matches("/doc").trim_start_matches('/'), spine.blocks().len()));
-            json(StatusCode::OK, vault::told(name.trim(), &spine))
-        }
-        Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
-        Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
-        Err(Trouble::Taken) => refuse(StatusCode::CONFLICT, "taken"),
-        Err(Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
-        Err(Trouble::Folder(why)) => {
-            (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
-            refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder")
-        }
-    }
+    answer(app, path.trim_start_matches("/doc").trim_start_matches('/'), name, done)
 }
 
 /// The build on its way to the phone, and seven letters that are different for every build.

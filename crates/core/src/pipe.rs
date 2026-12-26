@@ -30,17 +30,24 @@ pub trait Keys: Send + Sync {
 /// improvement, not a gate: when the cleaner does not answer, what was heard is the answer. And
 /// the cleaner may take words out but not put words in: the words that land are the ones said.
 pub fn read(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &Path) -> Option<String> {
+    both(ears, cleaner, names, wav).map(|(_, written)| written)
+}
+
+/// What was heard, and what is to be written. They are the same when the cleaner did not
+/// answer, changed nothing, or was not listened to.
+pub fn both(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &Path) -> Option<(String, String)> {
     let heard = ears.hear(wav)?;
     let heard = names.fix(heard.trim());
     if heard.is_empty() {
         return None;
     }
     let Some(cleaned) = cleaner.clean(&heard).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()) else {
-        return Some(heard);
+        return Some((heard.clone(), heard));
     };
     // The cleaner tidies; it does not write. If a word comes back that was not said, what was
     // heard is the answer, as it was heard.
-    Some(yours::keep(&heard, names.fix(&cleaned)))
+    let written = yours::keep(&heard, names.fix(&cleaned));
+    Some((heard, written))
 }
 
 /// One recording, into the focused window of this machine.

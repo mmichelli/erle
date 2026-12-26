@@ -128,6 +128,7 @@ The service keeps documents in the folder (`crates/service/src/vault.rs`), turne
 | `POST /doc` `{name}` | one document: its blocks, whose words, the last journal lines |
 | `POST /doc/new` `{name, template}` | a new note, starting with the template's headings only |
 | `POST /doc/change` `{name, change}` | one change, or 409 and the reason it was refused |
+| `POST /doc/say?name=…` a recording | what was said, added to the document and typed nowhere |
 
 Each document is `Name.md`. Beside it, `.erle/Name.json` holds whose words each block is and
 what undo needs, and `.erle/journal.txt` has a dated line for each change, with no words in it.
