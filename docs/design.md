@@ -554,13 +554,36 @@ something apps speak to, not something a browser opens.
 | where | built with | state |
 |---|---|---|
 | Android | Kotlin, a thin view over the service | to be brought over from the old app into `apps/android` |
-| Linux laptop | GTK 4 in Rust (`crates/gtk`), as Elg's is | not started |
+| Linux laptop | GTK 4 in Rust (`crates/gtk`, binary `erle-app`), as Elg's is | first version: the folder's documents, read; new document; undo; first run asks for the folder |
 | iOS, Mac, Windows | native, later | not started |
+
+Decided: the laptop app does everything the phone app does, and more. On a laptop there is a
+keyboard and room, so beyond the phone's speaking, documents, order, checks and editor it also
+has writing by hand, the whole document in view with the order beside it, templates and the
+style sheet, and setup of the service itself.
+
+| | phone | laptop | built on the laptop |
+|---|---|---|---|
+| speak into a document | yes | yes, with the laptop's microphone | no |
+| speak into another app | the overlay | types into the focused window | no (the service does it from the phone) |
+| read documents, whose words | yes | yes | yes |
+| new document, from a template | yes | yes | new: yes. From a template: no |
+| change the order, headings | yes | yes | no |
+| write and correct by hand | a little | yes | no |
+| spelling and grammar | yes | yes | no |
+| the editor, one suggestion at a time | yes | yes | no |
+| undo | yes | yes | yes |
+| templates, style sheet, editor's brief | no | yes | no |
+| set up the key, the folder, the editor | the folder | all of it | the folder |
 
 The laptop app is the client of the service on the same machine: the folder's documents, whose
 words they are, the editor's suggestions one at a time, setup (the key, the folder, the editor
 on or off) and whether the service is running. It uses `erle-core` and `erle-vault` directly for
 documents, so they work with the service stopped.
+
+The first version (`design/linux-app.png`) does not yet show the editor's suggestions, setup
+for the key and editor, or whether the service is running. It needs `libgtk-4-dev` and
+`libadwaita-1-dev` to build.
 
 The service used to serve one page, for installing the phone app. It is gone; `/erle.apk` hands
 out the app itself. The project's website and the design page are about Erle, not part of it.

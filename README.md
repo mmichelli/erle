@@ -107,6 +107,11 @@ spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
 
 MIT.
 
+## The laptop app
+
+`cargo run -p erle-app -- --folder ~/Notes` opens your documents in a native window (GTK 4). It
+needs `libgtk-4-dev` and `libadwaita-1-dev`.
+
 ## Letting an assistant adjust it
 
 `erle-mcp --folder ~/Notes` is a Model Context Protocol server. An assistant connected to it can
