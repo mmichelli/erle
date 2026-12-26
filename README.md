@@ -22,7 +22,7 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 
 On the laptop, none of it from this project: a speech recogniser with the OpenAI
 `/v1/audio/transcriptions` shape, an [ollama](https://ollama.com) model that turns speech into
-prose (the default is s1-mini), one of `wtype`, `ydotool` or `xdotool`, and `ffmpeg`.
+prose (the default is s1-mini), one of `wtype` (Wayland), `xdotool` (X11) or `ydotool`, and `ffmpeg`.
 
 ## Running it
 
@@ -54,9 +54,11 @@ and your voice would be on the wire in clear.
 8. **Names your way.** `heard = spelling` lines in `~/.config/erle/names.txt` are put back before
    and after cleaning. The file is read each time, so a new name works at once.
 9. **Answered in the end.** Every request gets an answer.
+10. **Not into a lock.** Nothing is typed while the screen is locked; the words go to the clipboard.
+    Hyprland is asked, and elsewhere logind. A desktop that does not tell logind is not noticed.
 
 What it does not promise: anything once somebody else has the key, and a recording on disk when
-the service is killed in the middle of one.
+the service is killed in the middle of one, and a screen that locks while a sentence is being typed.
 
 ## Settings
 
@@ -72,7 +74,7 @@ the door as `X-Erle-Key` does.
 | `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | the cleaner |
 | `ERLE_CLEAN_MODEL` | `hf.co/superwhisper/s1-mini-GGUF:latest` | |
 | `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
-| `ERLE_TYPERS` | `wtype,ydotool,xdotool` | tried in order, then the clipboard |
+| `ERLE_TYPERS` | `wtype,xdotool` | tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
 | `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/app` |

@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             log: log.clone(),
         }),
         keys: Arc::new(real::ProcessKeys {
-            typers: setting("TYPERS").unwrap_or_else(|| "wtype,ydotool,xdotool".to_string()).split(',').map(String::from).collect(),
+            typers: setting("TYPERS").unwrap_or_else(|| "wtype,xdotool".to_string()).split(',').map(String::from).collect(),
             log: log.clone(),
         }),
         editor,
