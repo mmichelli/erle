@@ -7,6 +7,7 @@
 //! Nothing in the window has a size, a space or a colour that is not named here.
 
 /// The grid's unit. Every size, space and line in the window is a whole number of these.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const UNIT: i32 = 4;
 
 /// One size of type: what it is for, its size and its line in pixels, its weight, and whether

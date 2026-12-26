@@ -103,7 +103,7 @@ spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
 - `crates/core`: what Erle knows and decides, with no network, microphone or keyboard.
 - `crates/service`: the laptop end, the binary `erle`.
 - `spec/`: the TLA+ specification.
-- `packaging/linux`: the systemd user service.
+- `packaging/linux`: the systemd user service, and the entry for the app menu.
 
 MIT.
 

@@ -588,7 +588,7 @@ impl Page {
             let wide = self.size(&font, &shown).0;
             let left = match row.line {
                 Line::Item => EDGE,
-                Line::Quote => EDGE + system::APART - wide,
+                Line::Quote => EDGE + system::GROUP - wide,
                 _ => EDGE - wide,
             };
             let tag = gtk::TextTag::builder().left_margin(left).indent(-wide).build();
@@ -615,7 +615,6 @@ impl Page {
             }
             match row.line {
                 line if line.code() => fill(c.ground, EDGE - system::INSIDE, y, wide + 2 * system::INSIDE, tall),
-                Line::Quote => fill(c.line, EDGE, y, system::UNIT, tall),
                 Line::Rule if self.lit.get() != Some(at) => fill(c.line, EDGE, y + tall / 2, wide, 1),
                 Line::Item => {
                     if let Some((from, _, _)) = row.looks.iter().find(|l| l.2 == Look::Bullet) {

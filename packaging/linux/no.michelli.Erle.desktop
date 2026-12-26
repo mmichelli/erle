@@ -1,0 +1,10 @@
+# install -Dm755 target/release/erle-app ~/.local/bin/erle-app
+# install -Dm644 packaging/linux/no.michelli.Erle.desktop ~/.local/share/applications/no.michelli.Erle.desktop
+[Desktop Entry]
+Type=Application
+Name=Erle
+Comment=Write and speak in your notes
+Exec=erle-app
+Icon=accessories-text-editor
+Categories=Office;TextEditor;
+StartupWMClass=no.michelli.Erle
