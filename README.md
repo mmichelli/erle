@@ -57,8 +57,10 @@ and your voice would be on the wire in clear.
 10. **Not into a lock.** Nothing is typed while the screen is locked; the words go to the clipboard.
     Hyprland is asked, and elsewhere logind. A desktop that does not tell logind is not noticed.
 
-What it does not promise: anything once somebody else has the key, and a recording on disk when
-the service is killed in the middle of one, and a screen that locks while a sentence is being typed.
+What it does not promise: anything once somebody else has the key, a screen that locks while a
+sentence is being typed, and a recording on disk when the service is killed in the middle of one.
+Run from `packaging/linux/erle.service`, that last one is covered too: recordings are held in a
+folder in memory, which systemd empties whenever the service stops.
 
 ## Settings
 
