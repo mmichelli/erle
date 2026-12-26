@@ -14,9 +14,11 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 | part | state |
 |---|---|
 | The laptop end of dictation (`/say`, `/transcribe`, `/type`, `/bobby`, handing out the app) | in Rust, here |
-| What it promises (`spec/Erle.tla`) | checked, and tried on the real service |
+| What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder) | checked, broken on purpose, and tried on the real service |
+| The documents, the checker, the editor, undo, an assistant's tools (`crates/`) | in Rust, here |
+| The laptop app | Linux; the same program builds and opens on Windows; a Mac app in `apps/mac`. Neither of those two is packaged yet |
+| Two computers, one folder | a computer that is not the server follows it, both ways (`docs/api.md`) |
 | The Android app | still Kotlin, in saydesk; talks to this service unchanged |
-| Cairn (the document, the walk, undo, the assistant) | still Python, in cairn |
 
 ## What you need
 
