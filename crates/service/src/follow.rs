@@ -1,0 +1,416 @@
+//! A computer that is not the server keeps its folder the same as the server's, both ways.
+//!
+//! The server is the truth. This folder can still be written in at any time, in Erle or in any
+//! other program, with the server in reach or not. Each note is brought together with the
+//! server's when either changed: what each side changed since they last agreed is kept, and
+//! where both changed the same words both stand. Nothing is written over, and nothing is deleted:
+//! a note taken away on one side comes back from the other.
+
+use erle_core::merge;
+use erle_vault::Vault;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// What a write to the server came to.
+pub enum Wrote {
+    Down,
+    /// Not written: the note reads like this there now.
+    Changed(String),
+}
+
+/// The server, as far as following needs it.
+pub trait Server {
+    /// Every document, and when it last changed.
+    fn docs(&self) -> Result<BTreeMap<String, u64>, String>;
+    fn text(&self, name: &str) -> Result<Option<String>, String>;
+    /// Write `now`, if the note still reads `was` there ("" for a note that is not there).
+    fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String>;
+}
+
+/// What one look at both folders did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Round {
+    pub up: usize,
+    pub down: usize,
+    pub together: usize,
+}
+
+pub struct Follow {
+    pub here: Vault,
+    /// For each note, when it last changed on each side as of the last time they agreed.
+    settled: BTreeMap<String, (Option<u64>, Option<u64>)>,
+}
+
+/// What two texts have in common, for when nobody remembers what they both were: bringing them
+/// together from that keeps what is the same once and what differs from both.
+fn common(mine: &str, other: &str) -> String {
+    let all: Vec<char> = mine.chars().collect();
+    let (mut out, mut at) = (String::new(), 0);
+    for edit in merge::edits(mine, other) {
+        out.extend(&all[at..edit.start.min(all.len())]);
+        at = edit.end.min(all.len());
+    }
+    out.extend(&all[at..]);
+    out
+}
+
+impl Follow {
+    pub fn new(root: PathBuf) -> Self {
+        Self { here: Vault { root }, settled: BTreeMap::new() }
+    }
+
+    fn base(&self, name: &str) -> PathBuf {
+        self.here.root.join(".erle").join("base").join(format!("{name}.md"))
+    }
+
+    fn agreed(&self, name: &str, text: &str) {
+        let path = self.base(name);
+        if std::fs::read_to_string(&path).is_ok_and(|was| was == text) {
+            return;
+        }
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(path, text);
+    }
+
+    /// Put the server's words in this folder, unless the note was written in here meanwhile.
+    fn take(&self, name: &str, mine: Option<&str>, now: &str) -> bool {
+        self.here.text(name).ok().flatten().as_deref() == mine && self.here.put(name, now).is_ok()
+    }
+
+    /// Look at both folders once, and bring together every note that changed on either side.
+    pub fn round(&mut self, server: &dyn Server) -> Result<Round, String> {
+        let theirs = server.docs()?;
+        let ours = self.here.stamps();
+        let names: BTreeSet<&String> = theirs.keys().chain(ours.keys()).collect();
+        let mut done = Round::default();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        for name in names {
+            let stamps = (theirs.get(name).copied(), ours.get(name).copied());
+            if self.settled.get(name) == Some(&stamps) {
+                continue;
+            }
+            let mine = self.here.text(name).map_err(|_| format!("{name} could not be read"))?;
+            let other = if stamps.0.is_some() { server.text(name)? } else { None };
+            let base = std::fs::read_to_string(self.base(name)).ok();
+            let mut same = false;
+            match (mine.as_deref(), other.as_deref()) {
+                (None, None) => {}
+                (Some(m), Some(o)) if m == o => {
+                    self.agreed(name, m);
+                    same = true;
+                }
+                // Only here: it goes up.
+                (Some(m), None) => match server.write(name, "", m)? {
+                    Wrote::Down => {
+                        self.agreed(name, m);
+                        done.up += 1;
+                    }
+                    Wrote::Changed(_) => {}
+                },
+                // Only there: it comes down.
+                (None, Some(o)) => {
+                    if self.take(name, None, o) {
+                        self.agreed(name, o);
+                        done.down += 1;
+                    }
+                }
+                (Some(m), Some(o)) => {
+                    let was = base.unwrap_or_else(|| common(m, o));
+                    if m == was {
+                        if self.take(name, Some(m), o) {
+                            self.agreed(name, o);
+                            done.down += 1;
+                        }
+                    } else if o == was {
+                        if let Wrote::Down = server.write(name, o, m)? {
+                            self.agreed(name, m);
+                            done.up += 1;
+                        }
+                    } else {
+                        // Both changed. Here first, and from then on the server's words are what
+                        // was agreed: if it changes again before this arrives, only that is new.
+                        let both = merge::merge(&was, m, o);
+                        if self.take(name, Some(m), &both) {
+                            self.agreed(name, o);
+                            done.together += 1;
+                            if let Wrote::Down = server.write(name, o, &both)? {
+                                self.agreed(name, &both);
+                            }
+                        }
+                    }
+                }
+            }
+            // Agreed only when both read the same, and have for a moment: a clock that counts
+            // in whole seconds cannot tell a note from the same note changed again at once.
+            let fresh = |at: Option<u64>| at.is_some_and(|at| at + 3_000 > now);
+            if same && !fresh(stamps.0) && !fresh(stamps.1) {
+                self.settled.insert(name.clone(), stamps);
+            } else {
+                self.settled.remove(name);
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// The server, asked over the network.
+pub struct Http {
+    pub address: String,
+    pub key: String,
+    agent: ureq::Agent,
+}
+
+impl Http {
+    pub fn new(address: &str, key: &str) -> Self {
+        let address = address.trim().trim_end_matches('/');
+        let address = if address.contains("://") { address.to_string() } else { format!("http://{address}") };
+        let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).http_status_as_error(false).build().into();
+        Self { address, key: key.to_string(), agent }
+    }
+
+    fn ask(&self, path: &str, body: serde_json::Value) -> Result<(u16, serde_json::Value), String> {
+        let mut answer = self.agent.post(format!("{}{path}", self.address)).header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
+        let code = answer.status().as_u16();
+        let said = answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default();
+        Ok((code, said))
+    }
+}
+
+impl Server for Http {
+    fn docs(&self) -> Result<BTreeMap<String, u64>, String> {
+        let (code, said) = self.ask("/docs", serde_json::json!({}))?;
+        if code != 200 {
+            return Err(if code == 401 || code == 403 { "the key is not the server's".into() } else { format!("the server answered {code}") });
+        }
+        let changed = said.get("changed").and_then(|c| c.as_object()).ok_or("the server is an older Erle")?;
+        Ok(changed.iter().filter_map(|(name, at)| Some((name.clone(), at.as_u64()?))).collect())
+    }
+
+    fn text(&self, name: &str) -> Result<Option<String>, String> {
+        let (code, said) = self.ask("/doc/text", serde_json::json!({"name": name}))?;
+        match code {
+            200 => Ok(said.get("text").and_then(|t| t.as_str()).map(String::from)),
+            404 => Ok(None),
+            _ => Err(format!("{name}: the server answered {code}")),
+        }
+    }
+
+    fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
+        let (code, said) = self.ask("/doc/write", serde_json::json!({"name": name, "was": was, "now": now}))?;
+        if code != 200 {
+            return Err(format!("{name}: the server answered {code}"));
+        }
+        Ok(match said.get("changed").and_then(|c| c.as_str()) {
+            Some(stands) => Wrote::Changed(stands.to_string()),
+            None => Wrote::Down,
+        })
+    }
+}
+
+/// The server this computer follows, if any, and how that stands. One for the program.
+static TARGET: Mutex<Option<(String, String)>> = Mutex::new(None);
+static STATE: Mutex<String> = Mutex::new(String::new());
+
+/// Follow this server from now on, or none.
+pub fn set(target: Option<(String, String)>) {
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = target;
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn target() -> Option<(String, String)> {
+    TARGET.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Until the program ends: every few seconds bring this folder and the server's together, and
+/// wait quietly while there is no server or it is out of reach.
+pub fn run(root: PathBuf, log: crate::Log) {
+    let mut following: Option<((String, String), Http, Follow)> = None;
+    loop {
+        let wanted = target();
+        if following.as_ref().map(|(t, _, _)| t) != wanted.as_ref() {
+            following = wanted.map(|t| (t.clone(), Http::new(&t.0, &t.1), Follow::new(root.clone())));
+        }
+        if let Some((_, server, follow)) = &mut following {
+            let now = match follow.round(server) {
+                Ok(Round { up: 0, down: 0, together: 0 }) => "in step".to_string(),
+                Ok(round) => {
+                    log(format!("  follows  {} up, {} down, {} brought together", round.up, round.down, round.together));
+                    "in step".to_string()
+                }
+                Err(why) => format!("waiting: {why}"),
+            };
+            // Said when it changes, not every few seconds.
+            let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+            if *state != now {
+                log(format!("  follows  {} {now}", server.address));
+                *state = now;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+/// `/follow`: which server and how it stands. `/follow/ask`: how many notes are here and there,
+/// before the two folders become one. `/follow/set`: follow it, or with no server, none.
+pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Response {
+    use axum::http::StatusCode;
+    let Some(root) = &app.folder else {
+        return crate::refuse(StatusCode::CONFLICT, "no folder");
+    };
+    let asked: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
+    let named = |key: &str| asked.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
+    match path {
+        "/follow/ask" => {
+            let (Some(server), Some(key)) = (named("server"), named("key")) else {
+                return crate::refuse(StatusCode::BAD_REQUEST, "server and key");
+            };
+            match Http::new(server, key).docs() {
+                Ok(there) => crate::json(StatusCode::OK, serde_json::json!({"here": Vault { root: root.clone() }.documents().len(), "there": there.len()})),
+                Err(why) => crate::refuse(StatusCode::BAD_GATEWAY, &why),
+            }
+        }
+        "/follow/set" => {
+            set(named("server").zip(named("key")).map(|(s, k)| (s.to_string(), k.to_string())));
+            crate::json(StatusCode::OK, serde_json::json!({"server": target().map(|t| Http::new(&t.0, &t.1).address)}))
+        }
+        _ => {
+            let state = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            crate::json(StatusCode::OK, serde_json::json!({"server": target().map(|t| Http::new(&t.0, &t.1).address), "state": state}))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server that is a folder: the same calls the service makes for `/docs`, `/doc/text`
+    /// and `/doc/write`.
+    struct There(Vault);
+    impl Server for There {
+        fn docs(&self) -> Result<BTreeMap<String, u64>, String> {
+            Ok(self.0.stamps())
+        }
+        fn text(&self, name: &str) -> Result<Option<String>, String> {
+            self.0.text(name).map_err(|_| "name".into())
+        }
+        fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
+            match self.0.write(name, was, now, "then") {
+                Ok(erle_vault::Written::Changed(stands)) => Ok(Wrote::Changed(stands)),
+                Ok(erle_vault::Written::Down(_)) => Ok(Wrote::Down),
+                Err(_) => Err("refused".into()),
+            }
+        }
+    }
+    struct Away;
+    impl Server for Away {
+        fn docs(&self) -> Result<BTreeMap<String, u64>, String> {
+            Err("out of reach".into())
+        }
+        fn text(&self, _: &str) -> Result<Option<String>, String> {
+            Err("out of reach".into())
+        }
+        fn write(&self, _: &str, _: &str, _: &str) -> Result<Wrote, String> {
+            Err("out of reach".into())
+        }
+    }
+
+    fn pair() -> (tempfile::TempDir, tempfile::TempDir, Follow, There) {
+        let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (follow, server) = (Follow::new(here.path().to_path_buf()), There(Vault { root: there.path().to_path_buf() }));
+        (here, there, follow, server)
+    }
+    fn note(dir: &tempfile::TempDir, name: &str) -> String {
+        std::fs::read_to_string(dir.path().join(format!("{name}.md"))).unwrap_or_default()
+    }
+    fn set(dir: &tempfile::TempDir, name: &str, text: &str) {
+        let path = dir.path().join(format!("{name}.md"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    /// Rounds until nothing moves, and the two folders read the same.
+    fn settle(follow: &mut Follow, server: &There, here: &tempfile::TempDir, there: &tempfile::TempDir) {
+        for _ in 0..6 {
+            if follow.round(server).unwrap() == Round::default() {
+                break;
+            }
+        }
+        assert_eq!(follow.round(server).unwrap(), Round::default(), "it does not come to rest");
+        let names = follow.here.documents();
+        assert_eq!(names, server.0.documents());
+        for name in names {
+            assert_eq!(note(here, &name), note(there, &name), "{name}");
+        }
+    }
+
+    #[test]
+    fn two_folders_become_one_and_nothing_in_either_is_lost() {
+        let (here, there, mut follow, server) = pair();
+        set(&here, "Only here", "Mine.\n");
+        set(&there, "Only there", "Theirs.\n");
+        set(&there, "Work/Deep", "In a folder.\n");
+        set(&here, "Same", "The same on both.\n");
+        set(&there, "Same", "The same on both.\n");
+        set(&here, "Both", "First part.\n\nSecond part, as I have it.\n");
+        set(&there, "Both", "First part.\n\nSecond part, as the server has it.\n");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(follow.here.documents(), ["Both", "Only here", "Only there", "Same", "Work/Deep"]);
+        // Nobody remembers what "Both" was: what is the same stands once, what differs from both.
+        let both = note(&here, "Both");
+        assert_eq!(both.matches("First part.").count(), 1, "{both}");
+        assert!(both.contains("as I have it.") && both.contains("as the server has it."), "{both}");
+    }
+
+    #[test]
+    fn a_change_on_either_side_arrives_on_the_other() {
+        let (here, there, mut follow, server) = pair();
+        set(&there, "Plan", "One.\n\nTwo.\n");
+        settle(&mut follow, &server, &here, &there);
+        set(&here, "Plan", "One.\n\nTwo.\n\nThree, typed here.\n");
+        assert_eq!(follow.round(&server).unwrap().up, 1);
+        assert_eq!(note(&there, "Plan"), "One.\n\nTwo.\n\nThree, typed here.\n");
+        set(&there, "Plan", "One, from the phone.\n\nTwo.\n\nThree, typed here.\n");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&here, "Plan"), "One, from the phone.\n\nTwo.\n\nThree, typed here.\n");
+    }
+
+    #[test]
+    fn written_on_both_sides_while_out_of_reach_both_are_kept() {
+        let (here, there, mut follow, server) = pair();
+        set(&there, "Plan", "One.\n\nTwo.\n\nThree.\n");
+        settle(&mut follow, &server, &here, &there);
+        // Out of reach: this folder is written in, and nothing else happens.
+        set(&here, "Plan", "One, at the desk.\n\nTwo.\n\nThree.\n");
+        assert!(follow.round(&Away).is_err());
+        assert_eq!(note(&here, "Plan"), "One, at the desk.\n\nTwo.\n\nThree.\n");
+        set(&there, "Plan", "One.\n\nTwo.\n\nThree, on the phone.\n");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&here, "Plan"), "One, at the desk.\n\nTwo.\n\nThree, on the phone.\n");
+        // The same words changed on both sides: both stand.
+        set(&here, "Plan", "One, at the desk.\n\nTwo, mine.\n\nThree, on the phone.\n");
+        set(&there, "Plan", "One, at the desk.\n\nTwo, theirs.\n\nThree, on the phone.\n");
+        settle(&mut follow, &server, &here, &there);
+        let plan = note(&here, "Plan");
+        assert!(plan.contains("mine") && plan.contains("theirs"), "{plan}");
+    }
+
+    #[test]
+    fn a_note_taken_away_on_one_side_comes_back() {
+        let (here, there, mut follow, server) = pair();
+        set(&there, "Plan", "One.\n");
+        settle(&mut follow, &server, &here, &there);
+        std::fs::remove_file(here.path().join("Plan.md")).unwrap();
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&here, "Plan"), "One.\n");
+    }
+
+    #[test]
+    fn a_note_written_in_while_it_is_being_brought_down_is_left_alone() {
+        let (here, there, follow, _server) = pair();
+        set(&here, "Plan", "What I am typing now.\n");
+        assert!(!follow.take("Plan", Some("What I had a moment ago.\n"), "The server's.\n"));
+        assert_eq!(note(&here, "Plan"), "What I am typing now.\n");
+        let _ = there;
+    }
+}

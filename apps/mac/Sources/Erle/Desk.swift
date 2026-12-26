@@ -15,6 +15,7 @@ enum Act: String, CaseIterable, Identifiable {
     case undo = "Undo Erle's last change"
     case new = "New document"
     case folder = "Choose the folder your notes are in"
+    case follow = "Keep this folder the same as another computer's"
     var id: String { rawValue }
     var keys: String {
         switch self {
@@ -28,7 +29,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .keepMine: return "⇧⌘."
         case .undo: return "⌘Z"
         case .new: return "⌘N"
-        case .folder: return ""
+        case .folder, .follow: return ""
         }
     }
 }
@@ -65,6 +66,11 @@ final class Desk: ObservableObject {
     private var landing = false
     @Published var naming = ""
     @Published var palette = false
+    /// Asking which other computer to keep this folder the same as, and the one it is.
+    @Published var pairing = false
+    @Published var server: String?
+    /// More notes than this in a folder, and Erle asks before they go to another computer.
+    static let loads = 500
     @Published var said: String?
     @Published var listening = false
     @Published var folder: URL?
@@ -79,6 +85,7 @@ final class Desk: ObservableObject {
         if let kept = UserDefaults.standard.string(forKey: "folder"), FileManager.default.fileExists(atPath: kept) {
             folder = URL(fileURLWithPath: kept)
         }
+        server = Settings.read()["ERLE_SERVER"]
         guard folder != nil else { return }
         Task { await serve() }
     }
@@ -90,12 +97,46 @@ final class Desk: ObservableObject {
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, let chosen = panel.url else { return }
+        // A folder with loads of notes, and another computer they would all go to: ask first.
+        if let server, let notes = Desk.notes(in: chosen), notes > Desk.loads {
+            let ask = NSAlert()
+            ask.messageText = "\(notes.formatted()) notes in \(chosen.lastPathComponent)"
+            ask.informativeText = "They all go to \(server) as well."
+            ask.addButton(withTitle: "Use it")
+            ask.addButton(withTitle: "Cancel")
+            guard ask.runModal() == .alertFirstButtonReturn else { return }
+        }
         UserDefaults.standard.set(chosen.path, forKey: "folder")
         folder = chosen
         child?.terminate()
         child = nil
         open = nil
         Task { await serve() }
+    }
+
+    /// How many notes are in a folder and the folders in it. Hidden ones are not counted.
+    static func notes(in folder: URL) -> Int? {
+        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
+        var count = 0
+        for case let file as URL in all where file.pathExtension == "md" { count += 1 }
+        return count
+    }
+
+    /// How many notes are here and on the other computer, before the two folders become one.
+    func counts(_ address: String, _ key: String) async throws -> (here: Int, there: Int) {
+        guard let service else { throw Trouble(why: "Erle's service is not running") }
+        let said = try JSONSerialization.jsonObject(with: try await service.ask("/follow/ask", ["server": address, "key": key])) as? [String: Any]
+        return ((said?["here"] as? Int) ?? 0, (said?["there"] as? Int) ?? 0)
+    }
+
+    /// Keep this folder the same as that computer's from now on, or with nothing, as no other.
+    func follow(_ address: String?, _ key: String?) async {
+        Settings.set("ERLE_SERVER", address)
+        Settings.set("ERLE_SERVER_KEY", address == nil ? nil : key)
+        var body: [String: Any] = [:]
+        if let address, let key { body = ["server": address, "key": key] }
+        _ = try? await service?.ask("/follow/set", body)
+        server = address
     }
 
     /// Start the service beside the app, with its own key and this folder, and wait for it.
@@ -112,6 +153,8 @@ final class Desk: ObservableObject {
             around["ERLE_KEY"] = key
             around["ERLE_PORT"] = String(port)
             around["ERLE_FOLDER"] = folder.path
+            around["ERLE_SERVER"] = Settings.read()["ERLE_SERVER"]
+            around["ERLE_SERVER_KEY"] = Settings.read()["ERLE_SERVER_KEY"]
             run.environment = around
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
@@ -266,6 +309,10 @@ final class Desk: ObservableObject {
         case .order: ordering.toggle()
         case .new: break
         case .folder: choose()
+        case .follow:
+            // After the actions have gone away: two sheets cannot stand at once.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            pairing = true
         case .accept:
             guard let first = offer?.found.offers.first else { return tell("Nothing is offered") }
             take(first)

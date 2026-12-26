@@ -75,6 +75,9 @@ struct Service {
     /// What went wrong, in words for the writer.
     static func words(_ error: String, _ status: Int) -> String {
         switch error {
+        case "out of reach": return "That computer is out of reach"
+        case "the key is not the server's": return "That is not its key"
+        case "the server is an older Erle": return "Erle on that computer is older than this one"
         case "changed": return "That part has changed"
         case "taken": return "There is one of that name already"
         case "name": return "That name cannot be used"
@@ -110,6 +113,15 @@ enum Settings {
             }
         }
         return all
+    }
+
+    /// Keep a setting, or with nothing, forget it. The file is the owner's alone.
+    static func set(_ name: String, _ value: String?) {
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        var lines = text.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("\(name)=") }
+        if let value { lines.append("\(name)=\(value)") }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: file.path, contents: Data((lines.joined(separator: "\n") + "\n").utf8), attributes: [.posixPermissions: 0o600])
     }
 
     /// The key, made the first time by the service itself. Nobody types one.

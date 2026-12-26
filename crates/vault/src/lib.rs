@@ -244,6 +244,17 @@ impl Vault {
         self.change(name, &op, when).map(|doc| (doc, beside))
     }
 
+    /// A note as it stands in the folder, letter for letter. None if there is none.
+    pub fn text(&self, name: &str) -> Result<Option<String>, Trouble> {
+        Ok(read(&self.root, &self.note(placed(name)?)))
+    }
+
+    /// Put a note in the folder as it reads on another computer. Erle takes it in when the
+    /// document is next opened, as it does a change made in any other program.
+    pub fn put(&self, name: &str, text: &str) -> Result<(), Trouble> {
+        write_whole(&self.root, &self.note(placed(name)?), text)
+    }
+
     /// One change to a document, written down if it was allowed.
     pub fn change(&self, name: &str, op: &Op, when: &str) -> Result<Spine, Trouble> {
         let name = placed(name)?;

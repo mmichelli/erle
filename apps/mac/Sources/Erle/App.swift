@@ -33,6 +33,8 @@ struct ErleApp: App {
                 Button("Heading") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Cut Part") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
                 Divider()
+                Button("Follow Another Computer…") { desk.pairing = true }
+                Divider()
                 Button("Take the First Offer") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
                 Button("Keep Mine") { desk.run(.keepMine) }.keyboardShortcut(".", modifiers: [.command, .shift])
             }
@@ -76,6 +78,7 @@ struct Window: View {
         }
         .background(Sys.ground)
         .sheet(isPresented: $desk.palette) { Palette() }
+        .sheet(isPresented: $desk.pairing) { Pairing() }
     }
 }
 
@@ -342,6 +345,64 @@ struct Bar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Which other computer this folder is kept the same as: its address and its key. A folder with
+/// loads of notes is asked about once, before they all go there.
+struct Pairing: View {
+    @EnvironmentObject var desk: Desk
+    @State private var address = ""
+    @State private var key = ""
+    @State private var said = ""
+    @State private var asking: (here: Int, there: Int)?
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Sys.apart) {
+            if let asking {
+                Text("\(asking.here.formatted()) notes here, \(asking.there.formatted()) there").font(Sys.display(21)).foregroundStyle(Sys.ink)
+                HStack(spacing: Sys.apart) {
+                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill())
+                    Button("Cancel") { desk.pairing = false }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+                }
+            } else {
+                TextField("Address", text: $address).textFieldStyle(.plain).font(Sys.text).focused($typing).onSubmit { Task { await connect(sure: false) } }
+                Rectangle().fill(Sys.line).frame(height: 1)
+                SecureField("Key", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit { Task { await connect(sure: false) } }
+                Rectangle().fill(Sys.line).frame(height: 1)
+                if !said.isEmpty { Text(said).font(Sys.aside).foregroundStyle(Sys.soft) }
+                HStack(spacing: Sys.apart) {
+                    Button("Connect") { Task { await connect(sure: false) } }.buttonStyle(Fill()).disabled(address.isEmpty || key.isEmpty)
+                    if desk.server != nil {
+                        Button("Stop") { Task { await desk.follow(nil, nil); desk.pairing = false } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+                    }
+                }
+            }
+        }
+        .padding(Sys.group).frame(width: 420, alignment: .leading)
+        .background(Sys.sheet)
+        .onAppear {
+            address = desk.server ?? ""
+            typing = true
+        }
+        .onExitCommand { desk.pairing = false }
+    }
+
+    private func connect(sure: Bool) async {
+        let (address, key) = (address.trimmingCharacters(in: .whitespaces), key.trimmingCharacters(in: .whitespaces))
+        guard !address.isEmpty, !key.isEmpty else { return }
+        do {
+            let counts = try await desk.counts(address, key)
+            if !sure, counts.here > Desk.loads {
+                asking = counts
+                return
+            }
+            await desk.follow(address, key)
+            desk.pairing = false
+        } catch {
+            said = (error as? Trouble)?.why ?? "That computer is out of reach"
+        }
     }
 }
 

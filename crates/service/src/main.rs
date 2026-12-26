@@ -88,6 +88,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
         log,
     });
+    // A computer that is not the server keeps its folder the same as the server's.
+    if let Some(root) = app.folder.clone() {
+        erle_service::follow::set(setting("SERVER").zip(setting("SERVER_KEY")));
+        let log = app.log.clone();
+        std::thread::spawn(move || erle_service::follow::run(root, log));
+    }
     // The first check loads the dictionary and the rules, which takes far longer than any check
     // after it. Do that now, so that it is not the first person to type who waits.
     tokio::task::spawn_blocking(|| erle_core::check::check("Warm.", &erle_core::names::Table::parse("")));
@@ -98,6 +104,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match &app.folder {
         Some(folder) => println!("  folder   {}", folder.display()),
         None => println!("  folder   none (ERLE_FOLDER is where your documents are notes)"),
+    }
+    if let Some(server) = setting("SERVER") {
+        println!("  follows  {server}");
     }
     match &app.editor {
         Some(_) => println!("  editor   {editor_model}. Text sent to /edit goes to Anthropic, and nothing else does."),

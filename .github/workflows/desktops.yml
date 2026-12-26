@@ -46,6 +46,15 @@ jobs:
           osascript -e 'tell application "System Events" to keystroke "." using command down'
           sleep 4; shot fixed
           grep -q "has received it yet" "/tmp/vault/Board paper.md"
+          # Another computer with Erle: this folder and that one become the same, both ways.
+          mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
+          ERLE_KEY=other-key-for-the-test ERLE_PORT=8451 ERLE_FOLDER=/tmp/other "$APP/erle-service" > /tmp/other.log 2>&1 &
+          sleep 3
+          osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "same as another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
+          sleep 12; shot paired
+          ls /tmp/vault /tmp/other; cat /tmp/other.log | tail -5
+          test -f "/tmp/vault/From there.md"
+          grep -q "has received it yet" "/tmp/other/Board paper.md"
           pkill Erle || true
   windows:
     runs-on: windows-latest
