@@ -307,12 +307,16 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
         Ok(wav) => wav,
         Err(why) => {
             (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
-            return refuse(StatusCode::BAD_REQUEST, "nothing said");
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
         }
     };
-    let heard = pipe::both(&*app.ears, &*app.cleaner, &Table::load(&app.names), wav.path());
+    let heard = app.ears.hear(wav.path());
     drop(wav);
-    let Some((heard, written)) = heard else {
+    // Not the same as silence: whoever sent it must not throw it away for this.
+    let Some(heard) = heard else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
+    };
+    let Some((heard, written)) = pipe::tidy(&heard, &*app.cleaner, &Table::load(&app.names)) else {
         return refuse(StatusCode::BAD_REQUEST, "nothing said");
     };
     let kind = if written == heard { Kind::Said } else { Kind::Repaired };

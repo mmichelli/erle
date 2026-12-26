@@ -660,6 +660,16 @@ async fn what_a_phone_wrote_while_away_is_brought_together_with_what_changed() {
 }
 
 #[tokio::test]
+async fn a_recording_nobody_could_read_is_not_called_silence() {
+    for setup in [Setup { hears: false, ..Default::default() }, Setup { decodes: false, ..Default::default() }] {
+        let desk = desk(setup);
+        desk.ask("/doc/new", serde_json::json!({"name": "Walk"})).await;
+        let (code, body) = desk.post("/doc/say?name=Walk&once=walk-0009-z", Some("right"), clip()).await;
+        assert!(code == StatusCode::SERVICE_UNAVAILABLE && body.contains("not heard"), "{code} {body}");
+    }
+}
+
+#[tokio::test]
 async fn a_name_cannot_leave_the_folder() {
     let desk = desk(Setup::default());
     std::fs::write(desk.around.disk.path().join("secret.md"), "outside").unwrap();

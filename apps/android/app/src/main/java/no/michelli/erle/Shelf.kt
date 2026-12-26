@@ -3,6 +3,7 @@ package no.michelli.erle
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -148,8 +149,10 @@ object Shelf {
 
     /** Everything that waits, oldest first. Why it stopped, or null if it did not. */
     private fun sendAll(c: Context): String? {
-        var trouble: String? = null
-        val sends = waiting(c).map { { write(c, it) } } + voices(c).map { { said(c, it) } }
+        // A recording the laptop could not read is not sent every time the page looks.
+        val resting = SystemClock.elapsedRealtime() < rest
+        var trouble = if (resting) unread else null
+        val sends = waiting(c).map { { write(c, it) } } + if (resting) emptyList() else voices(c).map { { said(c, it) } }
         for (send in sends) {
             val failed = send() as? Laptop.Reply.Failed ?: continue
             if (!failed.reached) return failed.why
@@ -189,6 +192,7 @@ object Shelf {
         val nothing = reply is Laptop.Reply.Failed && reply.error == "nothing said"
         if (reply is Laptop.Reply.Body) read(c, name, reply.text)
         if (reply is Laptop.Reply.Body || nothing) { voice.delete(); beside(voice).delete() }
+        if (reply is Laptop.Reply.Failed && reply.reached && !nothing) { rest = SystemClock.elapsedRealtime() + REST; unread = reply.why }
         return if (nothing) null else reply
     }
 
@@ -215,6 +219,10 @@ object Shelf {
         }
         return null
     }
+
+    private var rest = 0L
+    private var unread: String? = null
+    private const val REST = 20_000L
 
     private var stamps: Map<String, Long> = emptyMap()
 }

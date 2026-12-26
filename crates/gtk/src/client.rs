@@ -71,6 +71,7 @@ fn trouble(status: u16, body: &Value) -> String {
         (503, "no folder") => "The service has not been told where your notes are".into(),
         (502, _) => "The editor did not answer".into(),
         (403, _) => "The service did not take the key".into(),
+        (503, "not heard") => "Speech could not be read".into(),
         (400, "nothing said") => "Nothing was heard".into(),
         (409, why) if !why.is_empty() => why[..1].to_uppercase() + &why[1..],
         (404, _) => "It is not there any more".into(),

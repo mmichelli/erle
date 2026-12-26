@@ -11,7 +11,7 @@ answer that is not 200 is `{"error": "…"}`, in words short enough to show.
 | `/say` | a recording | `{"text"}`: typed into the focused window on the laptop |
 | `/transcribe` | a recording | `{"text"}`: handed back, typed nowhere |
 | `/type` | words | `{"text"}`: typed on the laptop as they are |
-| `/doc/say?name=…&after=…` | a recording | the document, with what was said added after block `after`, or at the end |
+| `/doc/say?name=…&after=…` | a recording | the document, with what was said added after block `after`, or at the end. 400 `nothing said` is silence; 503 `not heard` is a recording that could not be read now, to be kept and sent again |
 
 A recording is whatever the phone records (ffmpeg reads it). What was said is tidied only if
 every word of the tidying was said. Said into a document, it is also kept as it was heard in

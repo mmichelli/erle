@@ -36,7 +36,11 @@ pub fn read(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &P
 /// What was heard, and what is to be written. They are the same when the cleaner did not
 /// answer, changed nothing, or was not listened to.
 pub fn both(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &Path) -> Option<(String, String)> {
-    let heard = ears.hear(wav)?;
+    tidy(&ears.hear(wav)?, cleaner, names)
+}
+
+/// The same, for words that were heard already. Nothing, if there are none.
+pub fn tidy(heard: &str, cleaner: &dyn Cleaner, names: &Table) -> Option<(String, String)> {
     let heard = names.fix(heard.trim());
     if heard.is_empty() {
         return None;
