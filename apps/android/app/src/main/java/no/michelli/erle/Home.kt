@@ -4,37 +4,100 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.text.TextUtils
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.text.DateFormat
 
-/** One button: press, talk, press again, and it is typed on the laptop. */
+/** The documents, and one button: press, talk, press again, and it is typed on the laptop. */
 class Home : AppCompatActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var ring: Halo
     private lateinit var line: TextView
+    private lateinit var list: ListView
+    private lateinit var fresh: EditText
+    private lateinit var above: View
+    private var docs: List<Shelf.Entry> = emptyList()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         setContentView(screen())
-        if (b == null && !Config.ready(this)) startActivity(Intent(this, Setup::class.java))
+        if (b != null) return
+        if (!Config.ready(this)) startActivity(Intent(this, Setup::class.java))
+        else Shelf.last(this)?.takeIf { Shelf.has(this) && Shelf.sheet(this, it) != null }?.let { startActivity(Page.of(this, it)) }
     }
 
     override fun onResume() {
         super.onResume()
         Bubble.asWanted(this)
+        Bubble.here(true)
+        Shelf.told += told
+        told()
         ui.post(watch)
+        ui.post(look)
         ask()
     }
 
+    private val told: () -> Unit = {
+        val has = Shelf.has(this)
+        val now = if (has) Shelf.list(this) else emptyList()
+        if (now != docs) { docs = now; rows.notifyDataSetChanged() }
+        list.visibility = if (has) View.VISIBLE else View.GONE
+        above.visibility = if (has) View.GONE else View.VISIBLE
+    }
+
+    private val look = object : Runnable {
+        override fun run() {
+            Shelf.send(this@Home)
+            ui.postDelayed(this, 5000)
+        }
+    }
+
+    /** What is typed in the first row becomes a document. */
+    private fun make() {
+        val name = Sheet.named(fresh.text.toString())
+        if (name.isEmpty()) return
+        fresh.text.clear()
+        Shelf.new(this, name)
+        startActivity(Page.of(this, name))
+    }
+
+    private val rows = object : BaseAdapter() {
+        override fun getCount() = docs.size
+        override fun getItem(at: Int) = docs[at]
+        override fun getItemId(at: Int) = docs[at].name.hashCode().toLong()
+        override fun getView(at: Int, old: View?, parent: ViewGroup): View {
+            val row = old as? LinearLayout ?: LinearLayout(this@Home).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Look.dp(context, 24f), Look.dp(context, 12f), Look.dp(context, 24f), Look.dp(context, 12f))
+                addView(Look.label(TextView(context), 17f, Look.ink(context)))
+                addView(Look.label(TextView(context), 14f, Look.faint(context)))
+            }
+            val doc = docs[at]
+            (row.getChildAt(0) as TextView).text = Sheet.leaf(doc.name)
+            val day = DateUtils.formatSameDayTime(doc.changed, System.currentTimeMillis(), DateFormat.MEDIUM, DateFormat.SHORT)
+            (row.getChildAt(1) as TextView).text = listOf(Sheet.within(doc.name).replace("/", " / "), day).filter { it.isNotEmpty() }.joinToString("  ")
+            return row
+        }
+    }
+
     override fun onPause() {
-        ui.removeCallbacks(watch)
+        Bubble.here(false)
+        Shelf.told -= told
+        ui.removeCallbacksAndMessages(null)
         super.onPause()
     }
 
@@ -57,23 +120,36 @@ class Home : AppCompatActivity() {
             text = "Settings"
             setOnClickListener { startActivity(Intent(this@Home, Setup::class.java)) }
         }
+        fresh = Look.label(EditText(this), 17f, Look.ink(this)).let { it as EditText }.apply {
+            hint = "New document"
+            setHintTextColor(Look.faint(context))
+            background = null
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(dp(24f), dp(16f), dp(24f), dp(16f))
+            setOnEditorActionListener { _, _, _ -> make(); true }
+        }
+        list = ListView(this).apply {
+            divider = null
+            addHeaderView(fresh)
+            adapter = rows
+            setOnItemClickListener { _, _, at, _ -> docs.getOrNull(at - 1)?.let { startActivity(Page.of(this@Home, it.name)) } }
+        }
+        above = View(this)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(Look.page(this@Home))
-            addView(View(this@Home), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 6f))
+            addView(above, LinearLayout.LayoutParams(0, 0, 1f))
             addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(View(this@Home), LinearLayout.LayoutParams(0, 0, 1f))
             addView(ring, LinearLayout.LayoutParams(dp(168f), dp(168f)))
             addView(settings, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-                topMargin = dp(32f); bottomMargin = dp(24f)
+                topMargin = dp(16f); bottomMargin = dp(16f)
             })
-            setOnApplyWindowInsetsListener { v, insets ->
-                @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                             insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-                insets
-            }
+            Look.clear(this)
         }
     }
 

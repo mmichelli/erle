@@ -6,6 +6,7 @@
 //!
 //! A file is written whole or not at all: to a new file beside it, then moved into its place.
 
+use erle_core::merge::merge;
 use erle_core::spine::{apply, Block, Kind, Op, Refused, Spine};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -274,6 +275,24 @@ impl Vault {
             self.put_down(name, &typed)?;
         }
         Ok(Written::Down(typed))
+    }
+
+    /// The same, from somebody who was away while the note changed, as a phone is: what they
+    /// wrote and what stands there now are brought together, and that is written.
+    pub fn write_together(&self, name: &str, was: &str, now: &str, when: &str) -> Result<Spine, Trouble> {
+        let (mut was, mut now) = (was.to_string(), now.to_string());
+        for again in 0..5 {
+            match self.write(name, &was, &now, when)? {
+                Written::Down(doc) => return Ok(doc),
+                // Some programs empty a note and then write it. Emptied is looked at twice.
+                Written::Changed(stands) if stands.is_empty() && again == 0 => std::thread::sleep(std::time::Duration::from_millis(50)),
+                Written::Changed(stands) => {
+                    now = merge(&was, &now, &stands);
+                    was = stands;
+                }
+            }
+        }
+        Err(Trouble::Folder("the note does not stand still".into()))
     }
 }
 

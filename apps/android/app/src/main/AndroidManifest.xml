@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- To send what waits when there is a network again. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -27,12 +29,21 @@
              http except to an address on a private network. -->
 
         <activity android:name=".Home" android:exported="true"
+                  android:windowSoftInputMode="adjustResize|stateHidden"
                   android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <activity android:name=".Page" android:exported="false"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:windowSoftInputMode="adjustResize"
+                  android:parentActivityName=".Home"/>
+
+        <service android:name=".Later" android:exported="false"
+                 android:permission="android.permission.BIND_JOB_SERVICE"/>
 
         <activity android:name=".Setup" android:exported="true"
                   android:windowSoftInputMode="adjustResize"

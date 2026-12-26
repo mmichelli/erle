@@ -80,7 +80,14 @@ class Recorder : Service() {
         /** Whether a press can record at all. If not, the setup screen is where to go. */
         fun ready(c: Context) = Config.ready(c) && Mic.allowed(c)
 
-        fun toggle(c: Context) {
+        /** The document this is said into, and the words it goes after. Null: typed on the laptop. */
+        @Volatile private var into: Pair<String, String>? = null
+
+        /** Whether the microphone is open for this document. */
+        fun hears(name: String) = state == State.LISTENING && into?.first == name
+
+        fun toggle(c: Context, into: Pair<String, String>? = null) {
+            if (state == State.IDLE) this.into = into
             val i = Intent(c, Recorder::class.java)
             // Sending used to be a state you could not press your way out of:
             // a send that never came back left the button dead for good, with
@@ -168,6 +175,12 @@ class Recorder : Service() {
         val m = mic ?: return
         mic = null
         val voice = m.stop()
+        into?.let { (name, near) ->
+            // Kept on the phone first, and sent when the laptop can be reached.
+            if (voice != null && voice.size >= Desk.ENOUGH) Shelf.say(this, name, near, voice)
+            done(null)
+            return
+        }
         // The service stays up while the laptop works, so the widget can say
         // so. It used to stop itself here, which meant the last thing the
         // widget showed was "tap to talk" while a request was still in the

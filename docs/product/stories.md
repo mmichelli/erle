@@ -27,7 +27,7 @@ carried over; **drawn** is in `design/index.html` only; **idea** is not yet draw
 | 2.1 | I am walking, phone in pocket | to talk and have it kept | nothing is lost | Speak | The instrument | was |
 | 2.2 | I pause mid-thought | it to wait before writing | half a thought is not filed | Speak | Holding a thought | was |
 | 2.3 | I glance at the phone | to see it heard me | I trust it and keep walking | Speak | The instrument | drawn |
-| 2.4 | the laptop is unreachable | what I say kept on the phone | a dead connection costs nothing | Speak | Documents, no answer | idea |
+| 2.4 | the laptop is unreachable | what I say kept on the phone | a dead connection costs nothing | Speak | Documents, no answer | built |
 | 2.5 | I am in another app | to speak into its field | I do not type on glass | Speak | Floating button, Keyboard | was |
 | 2.6 | I name the assistant | it to act and not type | "Bobby, add…" is not sent to a person | Speak | Answered card | was |
 | 2.7 | I am about to leave | to know a walk will work | I do not find out half a mile away | Set up | Checks | was |

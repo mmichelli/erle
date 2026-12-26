@@ -391,7 +391,9 @@ fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spin
     match done {
         Ok(spine) => {
             (app.log)(format!("  document {what}, {} blocks", spine.blocks().len()));
-            json(StatusCode::OK, vault::told(name.trim(), &spine))
+            let mut told = vault::told(name.trim(), &spine);
+            told["note"] = spine.markdown().into();
+            json(StatusCode::OK, told)
         }
         Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
         Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
@@ -449,6 +451,9 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
             let (Some(was), Some(now)) = (text("was"), text("now")) else {
                 return refuse(StatusCode::BAD_REQUEST, "was and now");
             };
+            if asked.get("together").and_then(|t| t.as_bool()) == Some(true) {
+                return answer(app, "write", name, folder.write_together(name, was, now, &(app.now)()));
+            }
             match folder.write(name, was, now, &(app.now)()) {
                 Ok(vault::Written::Changed(stands)) => return json(StatusCode::OK, serde_json::json!({"name": name, "changed": stands})),
                 Ok(vault::Written::Down(doc)) => Ok(doc),

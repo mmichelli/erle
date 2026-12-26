@@ -16,7 +16,7 @@ object Desk {
     private const val WAIT = 90_000
 
     /** Less than this is a slip of the thumb. The service has the same limit. */
-    private const val ENOUGH = 2000
+    const val ENOUGH = 2000
 
     /** For a field on this phone: the words come back, and nothing is typed on the laptop. */
     fun heard(c: Context, voice: ByteArray?) = send(c, "/transcribe", voice)

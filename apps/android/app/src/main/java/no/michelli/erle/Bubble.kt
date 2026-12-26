@@ -97,13 +97,20 @@ class Bubble : Service() {
          * without it there is no way to know what has focus. Showing it always
          * is wrong sometimes; showing it never is wrong always.
          */
-        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean): Boolean = when {
-            !watching -> true
+        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false): Boolean = when {
             // Focus moves for all sorts of reasons and none of them are a
             // reason to take away a recording in progress.
             mood == Halo.Mood.LISTENING || mood == Halo.Mood.WORKING -> true
+            // Erle's own pages have a ring of their own.
+            here -> false
+            !watching -> true
             else -> focused
         }
+
+        private var here = false
+
+        /** One of Erle's own pages came to the front, or left it. */
+        fun here(on: Boolean) { here = on; Inserter.onFocus?.invoke(Inserter.focused) }
 
         const val CHANNEL = "erle.bubble.quiet"
         const val HIDE = "no.michelli.erle.HIDE"
@@ -218,7 +225,7 @@ class Bubble : Service() {
     /** On screen when there is something to type into. See [wanted]. */
     private fun follow() {
         halo?.visibility =
-            if (wanted(Inserter.focused, state, Inserter.running())) View.VISIBLE
+            if (wanted(Inserter.focused, state, Inserter.running(), here)) View.VISIBLE
             else View.GONE
     }
 

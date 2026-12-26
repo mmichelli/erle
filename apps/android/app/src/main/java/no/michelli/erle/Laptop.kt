@@ -20,7 +20,7 @@ object Laptop {
 
     sealed class Reply {
         data class Body(val text: String) : Reply()
-        data class Failed(val why: String, val reached: Boolean = true) : Reply()
+        data class Failed(val why: String, val reached: Boolean = true, val code: Int = 0, val error: String = "") : Reply()
     }
 
     /**
@@ -79,7 +79,10 @@ object Laptop {
             conn.outputStream.use { it.write(body) }
             when (val code = conn.responseCode) {
                 200 -> Reply.Body(conn.inputStream.bufferedReader().readText())
-                else -> Reply.Failed(why(code, where(base)))
+                else -> {
+                    val said = conn.errorStream?.use { it.bufferedReader().readText() } ?: ""
+                    Reply.Failed(why(code, where(base)), code = code, error = Json.field(said, "error") ?: "")
+                }
             }
         } catch (e: MalformedURLException) {
             Reply.Failed("Not an address: $base", reached = false)

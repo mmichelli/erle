@@ -1,13 +1,19 @@
 package no.michelli.erle
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.View
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsCompat.Type
 
 /**
  * What the app is made of.
@@ -41,6 +47,23 @@ object Look {
 
     /** The interface speaking. */
     fun hand(c: Context): Typeface? = ResourcesCompat.getFont(c, R.font.inter)
+
+    /** Keep a screen clear of Android's own bars and of the keyboard. */
+    fun clear(v: View) = ViewCompat.setOnApplyWindowInsetsListener(v) { on, all ->
+        val edge = all.getInsets(Type.systemBars() or Type.displayCutout() or Type.ime())
+        on.setPadding(edge.left, edge.top, edge.right, edge.bottom)
+        WindowInsetsCompat.CONSUMED
+    }
+
+    /** A sign to press, as big as a thumb. */
+    fun sign(c: Context, picture: Int, says: String, pressed: () -> Unit) = ImageButton(c).apply {
+        setImageResource(picture)
+        imageTintList = ColorStateList.valueOf(ink(c))
+        val round = TypedValue().also { c.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
+        setBackgroundResource(round.resourceId)
+        contentDescription = says
+        setOnClickListener { pressed() }
+    }
 
     fun label(t: TextView, size: Float, colour: Int): TextView = t.apply {
         textSize = size

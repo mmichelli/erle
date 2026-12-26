@@ -27,7 +27,7 @@ Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
 | `/doc` | `{"name"}` | the document |
 | `/doc/new` | `{"name", "template"?}` | the new document; 409 `taken` if the name is |
 | `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |
-| `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was` |
+| `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was`. With `"together": true`, for a phone that was away, what was written and what stands are brought together instead, and the answer is always the document |
 
 A document in a folder is named with it: `Work/Board paper`. `/doc/new` makes the folder. Hidden
 folders, `Templates`, `Walks` and links are never documents.
@@ -39,8 +39,11 @@ The document:
  "blocks": [{"id": 0, "kind": "by hand", "level": 1, "text": "Ask"},
             {"id": 3, "kind": "said", "level": 0, "text": "the list goes out friday"}],
  "whose": {"said": 5, "repaired": 0, "edited": 0, "by hand": 1},
- "journal": ["add 3 said, 5 words"]}
+ "journal": ["add 3 said, 5 words"],
+ "note": "# Ask\n\nthe list goes out friday\n"}
 ```
+
+`note` is the whole note, as it stands on disk.
 
 `level` 0 is everything that is not a heading: a paragraph, a list, a table, a block of code, the
 note's properties. Its `text` is exactly what stands in the note, line breaks included. 1 to 3 is a

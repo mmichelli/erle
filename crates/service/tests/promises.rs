@@ -635,6 +635,31 @@ async fn what_is_typed_is_written_and_never_over_what_somebody_else_wrote() {
 }
 
 #[tokio::test]
+async fn what_a_phone_wrote_while_away_is_brought_together_with_what_changed() {
+    let desk = desk(Setup::default());
+    let write = |was: &str, now: &str| serde_json::json!({"name": "Work/Plan", "was": was, "now": now, "together": true});
+
+    // A document made on the phone, in a folder that is not there yet.
+    let (code, doc) = desk.ask("/doc/write", write("", "One.\n\nTwo.\n")).await;
+    assert_eq!((code, doc["note"].as_str()), (StatusCode::OK, Some("One.\n\nTwo.\n")));
+
+    // Both sides wrote. Then the phone, not knowing it arrived, sends the same again.
+    let note = desk.notes().join("Work/Plan.md");
+    std::fs::write(&note, "One.\n\nTwo.\n\nThree, at the desk.\n").unwrap();
+    for _ in 0..2 {
+        let (code, doc) = desk.ask("/doc/write", write("One.\n\nTwo.\n", "One, on the phone.\n\nTwo.\n")).await;
+        assert_eq!((code, doc["note"].as_str()), (StatusCode::OK, Some("One, on the phone.\n\nTwo.\n\nThree, at the desk.\n")));
+    }
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "One, on the phone.\n\nTwo.\n\nThree, at the desk.\n");
+
+    // The same words changed in both places: both stand.
+    std::fs::write(&note, "Desk.\n").unwrap();
+    desk.ask("/doc/write", write("One.\n", "Phone.\n")).await;
+    let now = std::fs::read_to_string(&note).unwrap();
+    assert!(now.contains("Desk.") && now.contains("Phone."), "{now}");
+}
+
+#[tokio::test]
 async fn a_name_cannot_leave_the_folder() {
     let desk = desk(Setup::default());
     std::fs::write(desk.around.disk.path().join("secret.md"), "outside").unwrap();
