@@ -1,0 +1,206 @@
+//! The desktop design system: the grid and the type, as values the window is built from.
+//!
+//! It follows Elg's: the type is the design and it is one scale, each size 1.2 times the last
+//! from the 17 px that is read; text is set in one column and read down one left edge. And it
+//! keeps Erle's own rule from the phone: whole pixels, on lines that are multiples of four.
+//!
+//! Nothing in the window has a size, a space or a colour that is not named here.
+
+/// The grid's unit. Every size, space and line in the window is a whole number of these.
+pub const UNIT: i32 = 4;
+
+/// One size of type: what it is for, its size and its line in pixels, its weight, and whether
+/// it is set in the face of headings.
+pub struct Type {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub name: &'static str,
+    pub size: i32,
+    pub line: i32,
+    pub weight: i32,
+    pub display: bool,
+}
+
+/// Three weights, each with a job.
+pub const READS: i32 = 400;
+pub const PRESSES: i32 = 600;
+pub const HEADS: i32 = 700;
+
+/// The scale: 14, 17, 20, 24, 29. Five sizes, and nothing is set in a sixth.
+pub const ASIDE: Type = Type { name: "aside", size: 14, line: 20, weight: READS, display: false };
+pub const PRESS: Type = Type { name: "press", size: 14, line: 20, weight: PRESSES, display: false };
+pub const TEXT: Type = Type { name: "text", size: 17, line: 28, weight: READS, display: false };
+pub const THIRD: Type = Type { name: "h3", size: 17, line: 28, weight: PRESSES, display: false };
+pub const SECOND: Type = Type { name: "h2", size: 20, line: 28, weight: HEADS, display: true };
+pub const FIRST: Type = Type { name: "h1", size: 24, line: 32, weight: HEADS, display: true };
+pub const TITLE: Type = Type { name: "title", size: 29, line: 36, weight: HEADS, display: true };
+#[cfg(test)]
+pub const TYPE: [&Type; 7] = [&ASIDE, &PRESS, &TEXT, &THIRD, &SECOND, &FIRST, &TITLE];
+
+/// The faces. Headings travel with the app (`packaging/fonts`); the rest is Inter where the
+/// computer has it and the computer's own face where it has not.
+pub const DISPLAY: &str = "\"Space Grotesk\", \"Inter\", sans-serif";
+pub const BODY: &str = "\"Inter\", sans-serif";
+
+/// Across the window: the list, then the page. On the page, a margin for marks and one column
+/// of text, with at least `SIDE` of ground on either side.
+pub const LIST: i32 = 240;
+pub const COLUMN: i32 = 640;
+pub const MARGIN: i32 = 24;
+pub const SIDE: i32 = 48;
+/// Down the window: a bar that says where you are and holds what is pressed, the page, and a
+/// foot that says how the document stands. Bar and foot are the same height.
+pub const BAR: i32 = 48;
+pub const FOOT: i32 = 48;
+/// The window as it opens: the list, and the column with room around it.
+pub const WIDE: i32 = LIST + SIDE + MARGIN + COLUMN + MARGIN + SIDE + 96;
+pub const TALL: i32 = 760;
+
+/// Space: how far apart things are says how much they have to do with each other.
+pub const JOINED: i32 = 4; // a heading and what it heads
+pub const CLOSE: i32 = 8; // one button and the next
+pub const INSIDE: i32 = 12; // from the edge of a thing to what is in it; one paragraph and the next
+pub const APART: i32 = 16; // before a third heading
+pub const GROUP: i32 = 24; // before a second heading; the title and the document
+pub const PART: i32 = 32; // before a first heading; the top of the page
+/// What is pressed: a row in the list, a button.
+pub const ROW: i32 = 36;
+pub const BUTTON: i32 = 32;
+/// Shape: a pill for what is offered, round for what is pressed, less for what is selected.
+pub const PILL: i32 = 999;
+pub const ROUND: i32 = 8;
+
+struct Colours {
+    ground: &'static str,
+    sheet: &'static str,
+    ink: &'static str,
+    soft: &'static str,
+    line: &'static str,
+    mark: &'static str,
+    good: &'static str,
+    live: &'static str,
+}
+
+const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", mark: "#EEDDC0", good: "#1E7A4C", live: "#2F63B0" };
+const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", mark: "#4A3F2A", good: "#6FD0A0", live: "#7AA7E8" };
+
+fn face(t: &Type) -> String {
+    format!("font-family: {}; font-size: {}px; font-weight: {}; line-height: {}px;", if t.display { DISPLAY } else { BODY }, t.size, t.weight, t.line)
+}
+
+/// The window's style sheet. GTK cannot ask for dark inside a style sheet, so the colours are
+/// put in here.
+pub fn css(dark: bool) -> String {
+    let c = if dark { DARK } else { LIGHT };
+    let Colours { ground, sheet, ink, soft, line, mark, good, live } = c;
+    let (aside, press, text, h3, h2, h1, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&THIRD), face(&SECOND), face(&FIRST), face(&TITLE));
+    // A row or a button is as tall as the grid says: its line, and the same above as below.
+    let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
+    let (row, button) = (pad(ROW, &PRESS), pad(BUTTON, &PRESS));
+    let foot = (FOOT - BUTTON) / 2;
+    let edge = SIDE + MARGIN;
+    format!(
+        r#"
+window, .ground {{ background: {ground}; color: {ink}; }}
+.sheet {{ background: {sheet}; }}
+headerbar {{ min-height: {BAR}px; padding: 0 {INSIDE}px; background: {ground}; box-shadow: none; border-bottom: 1px solid {line}; }}
+headerbar button {{ {press} min-height: {BUTTON}px; padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
+headerbar .title {{ {press} margin: 0; }}
+.sidebar {{ background: {ground}; border-right: 1px solid {line}; padding: {CLOSE}px; }}
+.sidebar list {{ background: transparent; }}
+.sidebar row {{ {press} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
+.sidebar row:selected {{ background: {ink}; color: {sheet}; }}
+entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: {ROUND}px; }}
+.page {{ padding: {PART}px {edge}px {SIDE}px {edge}px; }}
+.title {{ {title} margin-bottom: {GROUP}px; }}
+.h1 {{ {h1} margin-top: {PART}px; margin-bottom: {JOINED}px; }}
+.h2 {{ {h2} margin-top: {GROUP}px; margin-bottom: {JOINED}px; }}
+.h3 {{ {h3} margin-top: {APART}px; margin-bottom: {JOINED}px; }}
+.text, .edited {{ {text} margin-bottom: {INSIDE}px; }}
+.edited {{ border-left: {UNIT}px solid {mark}; padding-left: {INSIDE}px; margin-left: -{APART}px; }}
+.plain {{ font-family: monospace; font-size: {small}px; line-height: {line20}px; color: {soft}; margin-bottom: {INSIDE}px; }}
+.meta {{ {aside} color: {soft}; }}
+.good {{ color: {good}; }}
+.live {{ background: {live}; color: #FFFFFF; }}
+.foot {{ min-height: {BUTTON}px; padding: {foot}px {edge}px; }}
+.blocks, .blocks row {{ background: transparent; }}
+.blocks {{ margin-left: -{INSIDE}px; margin-right: -{INSIDE}px; }}
+.blocks row {{ padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
+.blocks row:selected {{ background: transparent; color: {ink}; }}
+.blocks row:selected > label {{ background: {ground}; box-shadow: 0 0 0 {CLOSE}px {ground}; border-radius: {JOINED}px; }}
+.blocks textview, .blocks textview text {{ {text} background: {ground}; color: {ink}; }}
+.blocks textview {{ padding: {CLOSE}px {INSIDE}px; margin: 0 -{INSIDE}px {INSIDE}px -{INSIDE}px; border-radius: {ROUND}px; }}
+entry.write {{ {text} min-height: {ROW}px; margin-top: {INSIDE}px; border-radius: {ROUND}px; }}
+.offer {{ {press} min-height: {line20}px; padding: {button}px {APART}px; border-radius: {PILL}px; }}
+.welcome {{ {title} margin-top: {PART}px; }}
+.over {{ {aside} color: {soft}; padding: {INSIDE}px {INSIDE}px {JOINED}px {INSIDE}px; }}
+.outline {{ background: transparent; }}
+.outline row {{ {aside} color: {soft}; min-height: {line20}px; padding: {JOINED}px {INSIDE}px; border-radius: {ROUND}px; }}
+.bar {{ {aside} color: {soft}; background: {sheet}; border: 1px solid {line}; min-height: {BUTTON}px; min-width: {LIST}px; padding: 0 {APART}px; border-radius: {ROUND}px; }}
+.footband {{ border-top: 1px solid {line}; }}
+.palette .ask {{ {text} min-height: {BAR}px; margin: {CLOSE}px; border-radius: {ROUND}px; }}
+.actions {{ background: transparent; padding: 0 {CLOSE}px {CLOSE}px {CLOSE}px; }}
+.actions row {{ {press} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
+.actions row:selected {{ background: {ink}; color: {sheet}; }}
+.keys {{ {aside} font-family: monospace; opacity: 0.7; }}
+.fill {{ {press} background: {ink}; color: {sheet}; min-height: {line20}px; padding: {row}px {GROUP}px; border-radius: {ROUND}px; }}
+"#,
+        line20 = PRESS.line,
+        small = ASIDE.size,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_line_and_every_space_is_on_the_grid() {
+        for t in TYPE {
+            assert_eq!(t.line % UNIT, 0, "{}", t.name);
+            assert!(t.line > t.size, "{}", t.name);
+        }
+        for space in [LIST, COLUMN, MARGIN, SIDE, BAR, FOOT, WIDE, TALL, JOINED, CLOSE, INSIDE, APART, GROUP, PART, ROW, BUTTON, ROUND] {
+            assert_eq!(space % UNIT, 0, "{space}");
+        }
+        // A row and a button sit centred on their line, in whole pixels.
+        assert_eq!(((ROW - PRESS.line) % 2, (BUTTON - PRESS.line) % 2, (FOOT - BUTTON) % 2), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_type_is_one_scale_from_the_size_that_is_read() {
+        let mut sizes: Vec<i32> = TYPE.iter().map(|t| t.size).collect();
+        sizes.dedup();
+        assert_eq!(sizes, [14, 17, 20, 24, 29]);
+        for pair in sizes.windows(2) {
+            let step = f64::from(pair[1]) / f64::from(pair[0]);
+            assert!((1.17..=1.23).contains(&step), "{pair:?} is {step:.3} apart");
+        }
+        // Reading text is set about 1.5 apart, headings 1.2 to 1.4, as Elg's are.
+        assert!((1.45..=1.7).contains(&(f64::from(TEXT.line) / f64::from(TEXT.size))));
+        for t in [&SECOND, &FIRST, &TITLE] {
+            assert!((1.2..=1.4).contains(&(f64::from(t.line) / f64::from(t.size))), "{}", t.name);
+            assert!(t.display && t.weight == HEADS);
+        }
+    }
+
+    #[test]
+    fn the_column_is_a_good_measure_and_the_window_holds_it() {
+        // About 0.5 of the size per character in Inter: 60 to 80 characters to a line.
+        let characters = f64::from(COLUMN) / (f64::from(TEXT.size) * 0.5);
+        assert!((60.0..=80.0).contains(&characters), "{characters}");
+        const { assert!(WIDE >= LIST + COLUMN + 2 * (SIDE + MARGIN)) };
+    }
+
+    #[test]
+    fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
+        for dark in [false, true] {
+            let css = css(dark);
+            for class in ["h1", "h2", "h3", "text", "edited", "plain", "title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "blocks", "good", "live", "over", "outline", "bar", "footband", "palette", "actions", "keys"] {
+                assert!(css.contains(&format!(".{class}")), "{class}");
+            }
+            let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();
+            assert!(sizes.iter().all(|s| ["14", "17", "20", "24", "29"].contains(s)), "{sizes:?}");
+        }
+        assert_ne!(css(false), css(true));
+    }
+}

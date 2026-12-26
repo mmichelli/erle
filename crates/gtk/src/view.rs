@@ -97,49 +97,6 @@ pub fn folder(asked: Option<String>, config: &Path) -> Option<PathBuf> {
         .filter(|f| f.is_dir())
 }
 
-/// The look, in Erle's colours. GTK has no way to ask for dark inside a style sheet, so the
-/// colours are put in here.
-pub fn css(dark: bool) -> String {
-    let live = if dark { "#7AA7E8" } else { "#2F63B0" };
-    let (ground, sheet, ink, soft, line, mark, good) = if dark {
-        ("#12161E", "#1A2030", "#EEF1F6", "#A3ADBE", "#2B3446", "#4A3F2A", "#6FD0A0")
-    } else {
-        ("#F5F6F3", "#FFFFFF", "#18233A", "#5A6577", "#DCE1E6", "#EEDDC0", "#1E7A4C")
-    };
-    format!(
-        r#"
-window, .ground {{ background: {ground}; color: {ink}; }}
-.sheet {{ background: {sheet}; }}
-.sidebar {{ background: {ground}; border-right: 1px solid {line}; }}
-.sidebar row {{ padding: 8px 12px; border-radius: 8px; font: 600 15px "Inter", sans-serif; }}
-.sidebar row:selected {{ background: {ink}; color: {sheet}; }}
-.page {{ padding: 32px 48px 48px 48px; }}
-.title {{ font: 700 28px "Space Grotesk", sans-serif; letter-spacing: -0.025em; margin-bottom: 24px; }}
-.h1 {{ font: 700 21px "Space Grotesk", sans-serif; margin-top: 32px; margin-bottom: 4px; }}
-.h2 {{ font: 700 17px "Space Grotesk", sans-serif; margin-top: 24px; margin-bottom: 4px; }}
-.h3 {{ font: 600 15px "Inter", sans-serif; color: {soft}; margin-top: 16px; margin-bottom: 4px; }}
-.text, .edited {{ font: 400 17px "Inter", sans-serif; margin-top: 6px; margin-bottom: 6px; }}
-.edited {{ border-left: 3px solid {mark}; padding-left: 12px; margin-left: -15px; }}
-.plain {{ font: 400 14px monospace; color: {soft}; margin-bottom: 12px; }}
-.meta {{ font: 400 15px "Inter", sans-serif; color: {soft}; }}
-.foot {{ padding: 8px 48px; border-top: 1px solid {line}; min-height: 40px; }}
-.good {{ color: {good}; }}
-.live {{ background: {live}; color: #FFFFFF; }}
-.blocks, .blocks row {{ background: transparent; }}
-.blocks {{ margin-left: -12px; margin-right: -12px; }}
-.blocks row {{ padding: 0 12px; border-radius: 8px; }}
-.blocks row:selected {{ background: {ground}; color: {ink}; }}
-.blocks textview, .blocks textview text {{ background: {ground}; color: {ink}; font: 400 17px "Inter", sans-serif; }}
-.blocks textview {{ padding: 8px; border-radius: 8px; }}
-.write {{ margin-top: 24px; }}
-.offer {{ border-radius: 999px; padding: 4px 14px; font: 600 15px "Inter", sans-serif; }}
-.welcome {{ font: 700 40px "Space Grotesk", sans-serif; letter-spacing: -0.035em; }}
-.fill {{ background: {ink}; color: {sheet}; border-radius: 8px; padding: 12px 24px; font: 600 17px "Inter", sans-serif; }}
-entry.new {{ margin: 12px; }}
-"#
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,16 +166,5 @@ mod tests {
         assert_eq!(folder(None, &config), Some(notes.clone()));
         std::fs::remove_dir(&notes).unwrap();
         assert_eq!(folder(None, &config), None, "a folder that has gone is asked for again");
-    }
-
-    #[test]
-    fn both_looks_set_every_style_the_window_uses() {
-        for dark in [false, true] {
-            let css = css(dark);
-            for class in ["h1", "h2", "h3", "text", "edited", "plain", "title", "meta", "foot", "welcome", "fill", "sidebar", "page"] {
-                assert!(css.contains(&format!(".{class}")), "{class}");
-            }
-        }
-        assert_ne!(css(false), css(true));
     }
 }

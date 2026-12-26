@@ -590,5 +590,8 @@ does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is
 templates and the style sheet, setup of the key and editor, typing into another app. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
+The laptop app's grid, type, hierarchy, actions bar and keys are in
+`docs/design-system-desktop.md`.
+
 The service used to serve one page, for installing the phone app. It is gone; `/erle.apk` hands
 out the app itself. The project's website and the design page are about Erle, not part of it.

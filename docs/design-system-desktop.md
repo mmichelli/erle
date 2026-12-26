@@ -1,0 +1,119 @@
+# Erle on the desktop: the design system
+
+The phone's system is in `design/tokens.css` and on the design page. This is the laptop's. It
+follows Elg's: the type is the design, it is one scale, and a page is read down one left edge.
+It keeps Erle's own rule from the phone: whole pixels, on lines that are multiples of four.
+
+The values are code, `crates/gtk/src/system.rs`, and the window's style sheet is built from
+them. Tests hold the rules: every line and space is on the grid, the sizes are one scale, the
+column is a readable measure, and no style sets a size that is not on the scale.
+
+![The grid over the real window](../design/linux-app-grid.png)
+
+## Grid
+
+The unit is 4 px. Every size, space and line is a whole number of units.
+
+Across the window:
+
+| | px | |
+|---|---|---|
+| list | 240 | the documents, and the headings of the open one |
+| side | 48 or more | plain ground; it takes up whatever the window has spare |
+| margin | 24 | for marks: what the editor changed, what is selected |
+| column | 640 | the text, about 75 characters to a line |
+| margin | 24 | |
+| side | 48 or more | |
+
+Down the window:
+
+| | px | |
+|---|---|---|
+| bar | 48 | where you are, the actions bar, and the two things pressed most |
+| page | the rest | the document, and nothing else |
+| foot | 48 | how the document stands, and one thing offered at a time |
+
+**One left edge.** The title, every heading, the text, the field you write in and the line in
+the foot all begin at the left of the column. Nothing is centred and nothing is indented but a
+heading's place in the list on the left.
+
+Space says how much things have to do with each other:
+
+| px | between |
+|---|---|
+| 4 | a heading and what it heads |
+| 8 | one button and the next |
+| 12 | one paragraph and the next; the edge of a thing and what is in it |
+| 16 | before a third heading |
+| 24 | before a second heading; the title and the document |
+| 32 | before a first heading; the top of the page |
+
+A row in a list is 36 high and a button 32, each with its 20 px line in the middle.
+
+## Type
+
+One scale, each size 1.2 times the last from the 17 px that is read: **14, 17, 20, 24, 29**.
+Nothing is set in a sixth size.
+
+| | size / line | weight | face | for |
+|---|---|---|---|---|
+| title | 29 / 36 | 700 | Space Grotesk | the document's name |
+| first heading | 24 / 32 | 700 | Space Grotesk | `#` |
+| second heading | 20 / 28 | 700 | Space Grotesk | `##` |
+| third heading | 17 / 28 | 600 | Inter | `###`: the size of the text, heavier |
+| text | 17 / 28 | 400 | Inter | what is read and written |
+| press | 14 / 20 | 600 | Inter | a row in a list, a button, an offer |
+| aside | 14 / 20 | 400 | Inter | how it stands, a label over a list, keys |
+
+Three weights, each with a job: 400 reads, 600 is pressed, 700 heads. Secondary text is one
+grey. Space Grotesk travels with the app (`packaging/fonts`, with its licence); the rest is
+Inter where the computer has it and the computer's own face where it has not.
+
+## Hierarchy
+
+What is biggest is what you are in: the document's name. Then its headings, in three steps
+that are told apart by size first and weight second. Then the text. Everything that is not the
+document (the list, the bar, the foot) is 14 px, so the document is never competed with.
+
+The list on the left has two levels, each under a small grey label: the documents, in the
+weight of what is pressed, and the headings of the open one, lighter and indented by their
+level. A heading there goes to it in the document.
+
+## Colour
+
+Elg's, as on the phone: snow for the ground, paper for the sheet, the navy ink, one grey,
+antler for what the editor changed, blue only while the microphone is open, and green only for
+"nothing to fix". What is selected in the document is on snow; what is selected in a list is
+ink.
+
+## The actions bar and the keyboard
+
+Everything Erle can do has a name, and the bar in the middle of the title bar finds it by any
+words of that name, as VS Code's does. Each action shows its keys beside it. The two pressed
+most, Speak and Editor, are also buttons.
+
+![The actions bar](../design/linux-app-actions.png)
+
+The keys come in three habits, chosen in the bar ("Keys: As in Vim") and remembered. A document
+here is a list of parts, so each habit's keys for lines are used for parts.
+
+| | VS Code | Vim | Emacs |
+|---|---|---|---|
+| all actions | Ctrl+Shift+P | `:` | M-x |
+| next, previous part | Down, Up | `j`, `k` | C-n, C-p |
+| move a part up, down | Alt+Up, Alt+Down | `K`, `J` | M-&lt;up&gt;, M-&lt;down&gt; |
+| heading, smaller, text | Ctrl+Shift+H | `gh` | M-&lt;right&gt; |
+| write it again | F2 | `i` | C-c C-c |
+| write a new part after | Ctrl+Enter | `o` | M-RET |
+| cut | Ctrl+Shift+K | `dd` | C-k |
+| undo | Ctrl+Z | `u` | C-/ |
+| take the first offer | Ctrl+. | `z=` | M-$ |
+| keep mine | Ctrl+Shift+. | `zg` | C-c C-k |
+| speak | Ctrl+Shift+Space | Space | C-c C-SPC |
+| the editor | Ctrl+Shift+E | `ge` | C-c C-e |
+| new document | Ctrl+N | Ctrl+N | C-x C-f |
+| next, previous document | Ctrl+PgDn, Ctrl+PgUp | `gt`, `gT` | C-x &lt;right&gt;, C-x &lt;left&gt; |
+
+While words are being written in a field, a bare key is a letter: only keys held with Ctrl or
+Alt run. Ctrl+Shift+P opens the bar in every habit, so nobody is locked out. Tests hold that no
+two actions share keys in a habit and none hides behind the start of another.

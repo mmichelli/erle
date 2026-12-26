@@ -5,6 +5,8 @@
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
 mod client;
+mod keys;
+mod system;
 mod view;
 
 use adw::prelude::*;
@@ -15,7 +17,8 @@ use erle_core::spine::{BlockId, Kind, Op, Spine};
 use gtk::{gdk, glib};
 use std::collections::HashSet;
 use erle_vault::{Trouble, Vault};
-use std::cell::RefCell;
+use keys::{Act, Habit, Heard};
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -39,6 +42,19 @@ struct Ui {
     /// The recorder, while the microphone is open, and the file it writes.
     recording: RefCell<Option<(std::process::Child, tempfile::TempPath)>>,
     speak: gtk::Button,
+    /// The field a new document is named in, and the one a new part is written in.
+    new: gtk::Entry,
+    write: RefCell<Option<gtk::Entry>>,
+    /// The headings of the open document, under the list of documents.
+    outline: gtk::ListBox,
+    outlined: RefCell<Vec<BlockId>>,
+    /// The actions bar in the middle of the title bar, which says its own keys.
+    bar: gtk::Button,
+    habit: Cell<Habit>,
+    /// The presses of a binding not yet finished: the `d` of `dd`.
+    so_far: RefCell<Vec<String>>,
+    /// What "Take the first offer" and "Keep mine" would press now.
+    offers: RefCell<Vec<gtk::Button>>,
 }
 
 fn config() -> PathBuf {
@@ -96,6 +112,12 @@ impl Ui {
         self.blocks.replace(None);
         self.ids.borrow_mut().clear();
         self.tools.set_sensitive(false);
+        self.write.replace(None);
+        self.offers.borrow_mut().clear();
+        self.outlined.borrow_mut().clear();
+        while let Some(row) = self.outline.row_at_index(0) {
+            self.outline.remove(&row);
+        }
         while let Some(child) = self.foot.first_child() {
             self.foot.remove(&child);
         }
@@ -146,6 +168,12 @@ impl Ui {
             text.set_markup(&view::marked(&block.text, &spans));
             rows.append(&text);
             self.ids.borrow_mut().push(block.id);
+            if block.level > 0 {
+                let heading = gtk::Label::builder().label(&block.text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+                heading.set_margin_start(system::INSIDE * (i32::from(block.level) - 1));
+                self.outline.append(&heading);
+                self.outlined.borrow_mut().push(block.id);
+            }
             all.extend(found.into_iter().map(|f| (block.id, f)));
         }
         self.page.append(&rows);
@@ -161,6 +189,7 @@ impl Ui {
             }
         });
         self.page.append(&write);
+        self.write.replace(Some(write));
 
         // Enter or a double click on a block: write it again by hand, in place.
         let on = self.clone();
@@ -198,7 +227,6 @@ impl Ui {
         let about = view::about(&text, &first);
         let gap = gtk::Box::builder().hexpand(true).build();
         self.foot.append(&gap);
-        self.foot.append(&label(&format!("“{about}”"), "meta"));
         for (pick, offer) in first.offers.iter().take(3).enumerate() {
             let button = gtk::Button::builder().label(offer).build();
             button.add_css_class("offer");
@@ -206,6 +234,7 @@ impl Ui {
             // The writer chose it, so it is the writer's: by hand.
             button.connect_clicked(move |_| on.change(&Op::Rework { id, text: check::accept(&text, &first, pick), kind: Kind::Hand }, Some(id)));
             self.foot.append(&button);
+            self.offers.borrow_mut().push(button);
         }
         let keep = gtk::Button::builder().label("Keep mine").build();
         keep.add_css_class("offer");
@@ -218,6 +247,7 @@ impl Ui {
             }
         });
         self.foot.append(&keep);
+        self.offers.borrow_mut().push(keep);
     }
 
     /// One suggestion of the editor's under the document: why, what could stand there, and
@@ -260,12 +290,14 @@ impl Ui {
                 });
             });
             self.foot.append(&button);
+            self.offers.borrow_mut().push(button);
         }
         let keep = gtk::Button::builder().label("Keep mine").build();
         keep.add_css_class("offer");
         let on = self.clone();
         keep.connect_clicked(move |_| next(&on));
         self.foot.append(&keep);
+        self.offers.borrow_mut().push(keep);
     }
 
     /// Ask the editor to read the open document.
@@ -344,6 +376,171 @@ impl Ui {
         });
     }
 
+    /// Select the part `by` places on from the one selected, and bring it into view.
+    fn go(&self, by: i32) {
+        let Some(rows) = self.blocks.borrow().clone() else { return };
+        let at = rows.selected_row().map_or(if by > 0 { 0 } else { self.ids.borrow().len() as i32 - 1 }, |r| r.index() + by);
+        if let Some(row) = rows.row_at_index(at) {
+            rows.select_row(Some(&row));
+            row.grab_focus();
+        }
+    }
+
+    /// Select the document `by` places on in the list.
+    fn document(&self, by: i32) {
+        let at = self.list.selected_row().map_or(0, |r| r.index() + by);
+        if let Some(row) = self.list.row_at_index(at) {
+            self.list.select_row(Some(&row));
+        }
+    }
+
+    /// The open document and the part selected in it, or a word about what is missing.
+    fn part(&self) -> Option<(Spine, BlockId)> {
+        let name = self.open.borrow().clone()?;
+        let doc = self.vault.borrow().as_ref().and_then(|v| v.open(&name).ok())?;
+        match self.selected() {
+            Some(id) => Some((doc, id)),
+            None => {
+                self.say("Select a part first");
+                None
+            }
+        }
+    }
+
+    fn keys(&self, habit: Habit) {
+        self.habit.set(habit);
+        self.so_far.borrow_mut().clear();
+        let kept = config().join("erle").join("keys");
+        let _ = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(kept, habit.name()));
+        let actions = keys::ACTIONS.iter().find(|a| a.act == Act::Actions).expect("it is an action");
+        self.bar.set_label(&format!("Actions    {}", actions.shown(habit)));
+    }
+
+    /// Do one thing, whether it was asked for by a key, in the actions bar or with a button.
+    fn run(self: &Rc<Self>, act: Act) {
+        match act {
+            Act::Actions => self.actions(),
+            Act::Speak => self.speak(),
+            Act::Editor => self.read(),
+            Act::Next => self.go(1),
+            Act::Previous => self.go(-1),
+            Act::NextDocument => self.document(1),
+            Act::PreviousDocument => self.document(-1),
+            Act::MoveUp | Act::MoveDown => {
+                let Some((doc, id)) = self.part() else { return };
+                if let Some(op) = view::step(&doc, id, act == Act::MoveUp) {
+                    self.change(&op, Some(id));
+                }
+            }
+            Act::Heading => {
+                let Some((doc, id)) = self.part() else { return };
+                if let Some(level) = doc.blocks().iter().find(|b| b.id == id).map(|b| b.level) {
+                    self.change(&Op::Promote { id, level: view::next_level(level) }, Some(id));
+                }
+            }
+            Act::Rewrite => {
+                let Some((doc, _)) = self.part() else { return };
+                let row = self.blocks.borrow().as_ref().and_then(gtk::ListBox::selected_row);
+                if let Some(row) = row {
+                    self.rewrite(&row, &doc);
+                }
+            }
+            Act::Write => {
+                let write = self.write.borrow().clone();
+                if let Some(write) = write {
+                    write.grab_focus();
+                }
+            }
+            Act::Cut => {
+                let Some((_, id)) = self.part() else { return };
+                self.change(&Op::Cut { id }, None);
+            }
+            Act::Undo => self.change(&Op::Undo, self.selected()),
+            Act::Accept | Act::KeepMine => {
+                let offers = self.offers.borrow().clone();
+                let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
+                match button {
+                    Some(button) => button.emit_clicked(),
+                    None => self.say("Nothing is offered"),
+                }
+            }
+            Act::NewDocument => {
+                self.new.grab_focus();
+            }
+            Act::Folder => self.choose(),
+            Act::KeysVsCode => self.keys(Habit::VsCode),
+            Act::KeysVim => self.keys(Habit::Vim),
+            Act::KeysEmacs => self.keys(Habit::Emacs),
+        }
+    }
+
+    /// The actions bar, open: type a few words of what you want, Enter does the first.
+    fn actions(self: &Rc<Self>) {
+        let search = gtk::SearchEntry::builder().placeholder_text("What do you want to do?").build();
+        search.add_css_class("ask");
+        let found = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
+        found.add_css_class("actions");
+        let scroll = gtk::ScrolledWindow::builder().child(&found).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(system::ROW * 9).build();
+        let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        all.append(&search);
+        all.append(&scroll);
+        let dialog = adw::Dialog::builder().child(&all).content_width(system::COLUMN - system::PART * 2).build();
+        dialog.add_css_class("palette");
+
+        let shown: Rc<RefCell<Vec<Act>>> = Rc::default();
+        let habit = self.habit.get();
+        let fill = {
+            let (found, shown) = (found.clone(), shown.clone());
+            move |typed: &str| {
+                while let Some(row) = found.row_at_index(0) {
+                    found.remove(&row);
+                }
+                shown.borrow_mut().clear();
+                for action in keys::matching(typed) {
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, system::APART);
+                    row.append(&gtk::Label::builder().label(action.name).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+                    let keys = gtk::Label::new(Some(&action.shown(habit)));
+                    keys.add_css_class("keys");
+                    row.append(&keys);
+                    found.append(&row);
+                    shown.borrow_mut().push(action.act);
+                }
+                found.select_row(found.row_at_index(0).as_ref());
+            }
+        };
+        fill("");
+        search.connect_search_changed(move |search| fill(&search.text()));
+
+        let run = {
+            let (on, dialog, shown) = (self.clone(), dialog.clone(), shown.clone());
+            move |at: i32| {
+                let act = usize::try_from(at).ok().and_then(|at| shown.borrow().get(at).copied());
+                dialog.close();
+                if let Some(act) = act {
+                    on.run(act);
+                }
+            }
+        };
+        let (pick, list) = (run.clone(), found.clone());
+        search.connect_activate(move |_| pick(list.selected_row().map_or(0, |r| r.index())));
+        found.connect_row_activated(move |_, row| run(row.index()));
+        // Down and Up walk the list while the words are still being typed.
+        let arrows = gtk::EventControllerKey::new();
+        arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let list = found.clone();
+        arrows.connect_key_pressed(move |_, key, _, _| {
+            let by = match key { gdk::Key::Down => 1, gdk::Key::Up => -1, _ => return glib::Propagation::Proceed };
+            let at = list.selected_row().map_or(0, |r| r.index() + by);
+            if let Some(row) = list.row_at_index(at) {
+                list.select_row(Some(&row));
+            }
+            glib::Propagation::Stop
+        });
+        search.add_controller(arrows);
+        dialog.present(Some(&self.window));
+        search.grab_focus();
+    }
+
     /// Put a block's words in a field where it stands. Ctrl+Enter keeps what is written, as
     /// written by hand. Escape leaves it as it was.
     fn rewrite(self: &Rc<Self>, row: &gtk::ListBoxRow, doc: &Spine) {
@@ -379,29 +576,31 @@ impl Ui {
         self.clear();
         self.empty();
         let hello = label("Where are your notes?", "welcome");
-        hello.set_margin_top(96);
-        self.page.append(&hello);
+                self.page.append(&hello);
         let help = label("Erle keeps documents as plain notes in a folder of yours. An Obsidian vault works.", "meta");
-        help.set_margin_top(12);
-        help.set_margin_bottom(32);
+        help.set_margin_top(system::INSIDE);
+        help.set_margin_bottom(system::PART);
         self.page.append(&help);
         let choose = gtk::Button::builder().label("Choose the folder").halign(gtk::Align::Start).build();
         choose.add_css_class("fill");
         let ui = self.clone();
-        choose.connect_clicked(move |_| {
-            let then = ui.clone();
-            gtk::FileDialog::builder().title("Your notes").build().select_folder(Some(&ui.window), gtk::gio::Cancellable::NONE, move |picked| {
-                if let Some(root) = picked.ok().and_then(|f| f.path()) {
-                    let kept = view::remembered(&config());
-                    let saved = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(&kept, root.display().to_string()));
-                    if saved.is_err() {
-                        then.say("The folder will be asked for again next time");
-                    }
-                    then.folder(root);
-                }
-            });
-        });
+        choose.connect_clicked(move |_| ui.choose());
         self.page.append(&choose);
+    }
+
+    /// Ask where the notes are, and remember it.
+    fn choose(self: &Rc<Self>) {
+        let then = self.clone();
+        gtk::FileDialog::builder().title("Your notes").build().select_folder(Some(&self.window), gtk::gio::Cancellable::NONE, move |picked| {
+            if let Some(root) = picked.ok().and_then(|f| f.path()) {
+                let kept = view::remembered(&config());
+                let saved = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(&kept, root.display().to_string()));
+                if saved.is_err() {
+                    then.say("The folder will be asked for again next time");
+                }
+                then.folder(root);
+            }
+        });
     }
 
     fn folder(self: &Rc<Self>, root: PathBuf) {
@@ -422,16 +621,28 @@ impl Ui {
 fn build(app: &adw::Application) {
     let css = gtk::CssProvider::new();
     let style = adw::StyleManager::default();
-    css.load_from_string(&view::css(style.is_dark()));
+    css.load_from_string(&system::css(style.is_dark()));
     gtk::style_context_add_provider_for_display(&gtk::gdk::Display::default().expect("a display"), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    style.connect_dark_notify(move |style| css.load_from_string(&view::css(style.is_dark())));
+    style.connect_dark_notify(move |style| css.load_from_string(&system::css(style.is_dark())));
 
-    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).vexpand(true).build();
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
     let new = gtk::Entry::builder().placeholder_text("New document").build();
     new.add_css_class("new");
     let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side.add_css_class("sidebar");
-    side.append(&gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
+    let over = |text: &str| {
+        let label = gtk::Label::builder().label(text).xalign(0.0).build();
+        label.add_css_class("over");
+        label
+    };
+    let outline = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    outline.add_css_class("outline");
+    let lists = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    lists.append(&over("Documents"));
+    lists.append(&list);
+    lists.append(&over("In this document"));
+    lists.append(&outline);
+    side.append(&gtk::ScrolledWindow::builder().child(&lists).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
     side.append(&new);
     let side_bar = adw::ToolbarView::new();
     side_bar.add_top_bar(&adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("Erle", "")).build());
@@ -439,12 +650,15 @@ fn build(app: &adw::Application) {
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.add_css_class("page");
-    let column = adw::Clamp::builder().maximum_size(720).child(&page).build();
+    let column = adw::Clamp::builder().maximum_size(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).tightening_threshold(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).child(&page).build();
     let scroll = gtk::ScrolledWindow::builder().child(&column).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     scroll.add_css_class("sheet");
-    let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // The foot is set in the same column as the document, so they share one left edge.
+    let foot = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
     foot.add_css_class("foot");
-    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let foot_column = adw::Clamp::builder().maximum_size(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).tightening_threshold(system::COLUMN + 2 * (system::SIDE + system::MARGIN)).child(&foot).build();
+    foot_column.add_css_class("footband");
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
     tools.set_sensitive(false);
     let tool = |name: &str, tip: &str| {
         let button = gtk::Button::builder().label(name).tooltip_text(tip).build();
@@ -453,16 +667,14 @@ fn build(app: &adw::Application) {
     };
     let speak = tool("Speak", "Say something into this document. Press again to stop");
     let editor = tool("Editor", "Have your copy editor read this document");
-    let (up, down) = (tool("Up", "Move the selected part up"), tool("Down", "Move the selected part down"));
-    let heading = tool("Heading", "Make the selected part a heading, a smaller one, or text again");
-    let cut = tool("Cut", "Take the selected part out");
-    let undo = tool("Undo", "Take back Erle's last change");
-    let head = adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("", "")).build();
+    let bar = gtk::Button::builder().label("Actions").tooltip_text("Everything Erle can do, by name").build();
+    bar.add_css_class("bar");
+    let head = adw::HeaderBar::builder().title_widget(&bar).build();
     head.pack_end(&tools);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     body.add_css_class("sheet");
     body.append(&scroll);
-    body.append(&foot);
+    body.append(&foot_column);
     let main = adw::ToolbarView::new();
     main.add_top_bar(&head);
     main.set_content(Some(&body));
@@ -470,13 +682,14 @@ fn build(app: &adw::Application) {
     let split = adw::NavigationSplitView::new();
     split.set_sidebar(Some(&adw::NavigationPage::new(&side_bar, "Documents")));
     split.set_content(Some(&adw::NavigationPage::new(&main, "Document")));
-    split.set_min_sidebar_width(220.0);
-    split.set_max_sidebar_width(280.0);
+    split.set_min_sidebar_width(f64::from(system::LIST));
+    split.set_max_sidebar_width(f64::from(system::LIST));
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&split));
-    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(1100).default_height(760).content(&toasts).build();
+    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak });
+    let ui = Rc::new(Ui { window, toasts, list, page, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, vault: RefCell::new(None), open: RefCell::new(None), kept: RefCell::new(HashSet::new()), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), write: RefCell::new(None), outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()) });
+    ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
@@ -504,35 +717,48 @@ fn build(app: &adw::Application) {
         }
     });
 
+    for (button, act) in [(&ui.speak, Act::Speak), (&editor, Act::Editor), (&ui.bar, Act::Actions)] {
+        let on = ui.clone();
+        button.connect_clicked(move |_| on.run(act));
+    }
+
+    // A heading in the list on the left goes to it in the document.
     let on = ui.clone();
-    ui.speak.connect_clicked(move |_| on.speak());
-    let on = ui.clone();
-    editor.connect_clicked(move |_| on.read());
-    let on = ui.clone();
-    undo.connect_clicked(move |_| on.change(&Op::Undo, on.selected()));
-    let on = ui.clone();
-    cut.connect_clicked(move |_| match on.selected() {
-        Some(id) => on.change(&Op::Cut { id }, None),
-        None => on.say("Select a part first"),
-    });
-    let on = ui.clone();
-    heading.connect_clicked(move |_| {
-        let (Some(id), Some(name)) = (on.selected(), on.open.borrow().clone()) else { return on.say("Select a part first") };
-        let level = on.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()).and_then(|d| d.blocks().iter().find(|b| b.id == id).map(|b| b.level));
-        if let Some(level) = level {
-            on.change(&Op::Promote { id, level: view::next_level(level) }, Some(id));
+    ui.outline.connect_row_activated(move |_, row| {
+        let id = usize::try_from(row.index()).ok().and_then(|at| on.outlined.borrow().get(at).copied());
+        let at = id.and_then(|id| on.ids.borrow().iter().position(|b| *b == id));
+        let rows = on.blocks.borrow().clone();
+        if let (Some(at), Some(rows)) = (at, rows) {
+            if let Some(row) = rows.row_at_index(at as i32) {
+                rows.select_row(Some(&row));
+                row.grab_focus();
+            }
         }
     });
-    for (button, is_up) in [(up, true), (down, false)] {
-        let on = ui.clone();
-        button.connect_clicked(move |_| {
-            let (Some(id), Some(name)) = (on.selected(), on.open.borrow().clone()) else { return on.say("Select a part first") };
-            let op = on.vault.borrow().as_ref().and_then(|v| v.open(&name).ok()).and_then(|d| view::step(&d, id, is_up));
-            if let Some(op) = op {
-                on.change(&op, Some(id));
+
+    // The keyboard, in the habit chosen. A press that is nobody's is left for the window.
+    let keyboard = gtk::EventControllerKey::new();
+    keyboard.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let on = ui.clone();
+    keyboard.connect_key_pressed(move |_, key, _, held| {
+        if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R | gdk::Key::Control_L | gdk::Key::Control_R | gdk::Key::Alt_L | gdk::Key::Alt_R | gdk::Key::Super_L | gdk::Key::Super_R) {
+            return glib::Propagation::Proceed;
+        }
+        let focus = gtk::prelude::RootExt::focus(&on.window);
+        let writing = focus.is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
+        let pressed = keys::press(held.contains(gdk::ModifierType::CONTROL_MASK), held.contains(gdk::ModifierType::ALT_MASK), held.contains(gdk::ModifierType::SHIFT_MASK), key.to_unicode(), key.name().as_deref().unwrap_or(""));
+        // The actions bar opens on VS Code's keys in every habit, so nobody is ever locked out.
+        let heard = if pressed == "Ctrl+Shift+p" { Heard::Run(Act::Actions) } else { keys::hear(on.habit.get(), &mut on.so_far.borrow_mut(), pressed, writing) };
+        match heard {
+            Heard::Run(act) => {
+                on.run(act);
+                glib::Propagation::Stop
             }
-        });
-    }
+            Heard::More => glib::Propagation::Stop,
+            Heard::Nothing => glib::Propagation::Proceed,
+        }
+    });
+    ui.window.add_controller(keyboard);
 
     // What was changed in Obsidian, or said from the phone, is there when the window is looked
     // at again. Not while a part is being written, which would throw the writing away.
