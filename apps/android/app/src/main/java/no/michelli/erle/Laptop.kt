@@ -62,7 +62,7 @@ object Laptop {
 
     fun ask(base: String, path: String, key: String, body: ByteArray, kind: String, wait: Int): Reply {
         if (base.startsWith("http://") && !isPrivate(base)) return Reply.Failed(
-            "${where(base)} is not on a private network, so the key is not sent there without https.", reached = false)
+            "${where(base)} needs https", reached = false)
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
@@ -79,30 +79,30 @@ object Laptop {
             conn.outputStream.use { it.write(body) }
             when (val code = conn.responseCode) {
                 200 -> Reply.Body(conn.inputStream.bufferedReader().readText())
-                else -> Reply.Failed(why(code, path, where(base)))
+                else -> Reply.Failed(why(code, where(base)))
             }
         } catch (e: MalformedURLException) {
-            Reply.Failed("\"$base\" is not an address", reached = false)
+            Reply.Failed("Not an address: $base", reached = false)
         } catch (e: SSLException) {
-            Reply.Failed("${where(base)} has no https that can be trusted", reached = false)
+            Reply.Failed("${where(base)} has no valid certificate", reached = false)
         } catch (e: SocketTimeoutException) {
-            Reply.Failed("${where(base)} did not answer", reached = false)
+            Reply.Failed("No answer from ${where(base)}", reached = false)
         } catch (e: ConnectException) {
-            Reply.Failed("Nothing is listening on ${where(base)}", reached = false)
+            Reply.Failed("Erle is not running on ${where(base)}", reached = false)
         } catch (e: UnknownHostException) {
-            Reply.Failed("Cannot find ${where(base)}", reached = false)
+            Reply.Failed("${where(base)} not found", reached = false)
         } catch (e: IOException) {
-            Reply.Failed(e.message ?: "The connection failed", reached = false)
+            Reply.Failed("No connection to ${where(base)}", reached = false)
         } finally {
             conn?.disconnect()
         }
     }
 
-    fun why(code: Int, path: String, host: String): String = when (code) {
-        403 -> "The laptop refused the key."
-        404 -> "$host has no $path. The laptop is older than this app."
-        413 -> "That was too long to send."
-        502, 503, 504 -> "$host is there, but Erle is not running on it."
-        else -> "$host answered $code."
+    fun why(code: Int, host: String): String = when (code) {
+        403 -> "Wrong key"
+        404 -> "Erle on the laptop is too old"
+        413 -> "The recording is too long"
+        502, 503, 504 -> "Erle is not running on $host"
+        else -> "$host answered $code"
     }
 }

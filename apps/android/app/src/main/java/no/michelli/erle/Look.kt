@@ -18,8 +18,7 @@ import androidx.core.content.res.ResourcesCompat
  * interface where four things are coloured is an interface where colour means
  * nothing.
  *
- * Two faces, both shipped, the same as the design page's: Inter for what is read and pressed,
- * Space Grotesk for a heading. The colours are design/tokens.css, by name.
+ * One face, shipped: Inter. The colours are design/tokens.css, by name.
  */
 object Look {
 
@@ -43,19 +42,10 @@ object Look {
     /** The interface speaking. */
     fun hand(c: Context): Typeface? = ResourcesCompat.getFont(c, R.font.inter)
 
-    /** A heading. */
-    fun voice(c: Context): Typeface? = ResourcesCompat.getFont(c, R.font.space_grotesk_bold)
-
     fun label(t: TextView, size: Float, colour: Int): TextView = t.apply {
         textSize = size
         setTextColor(colour)
         typeface = hand(context)
-    }
-
-    fun heading(t: TextView, size: Float): TextView = t.apply {
-        textSize = size
-        setTextColor(ink(context))
-        typeface = voice(context)
     }
 
     // ── the things you can press ────────────────────────────────────────────

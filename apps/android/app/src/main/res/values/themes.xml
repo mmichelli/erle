@@ -6,6 +6,8 @@
         <item name="android:navigationBarColor">@color/page</item>
         <item name="android:windowLightStatusBar">@bool/day</item>
         <item name="android:windowLightNavigationBar">@bool/day</item>
+        <!-- A switch that is on is ink. Colour is the microphone being open. -->
+        <item name="colorAccent">@color/ink</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:textColorHint">@color/faint</item>
     </style>

@@ -154,11 +154,10 @@ class Bubble : Service() {
             this, 0, Intent(this, Bubble::class.java).setAction(HIDE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle("Erle is floating")
-            .setContentText("Tap the circle to talk")
+            .setContentTitle("Erle")
             .setSmallIcon(R.drawable.ic_dot)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Hide it", hide).build())
+            .addAction(Notification.Action.Builder(null, "Hide", hide).build())
             .build()
     }
 
@@ -282,7 +281,7 @@ class Bubble : Service() {
             Halo.Mood.LISTENING -> send()
             // Already talking to the laptop. A second recording here would
             // race the one in flight and one of the two would be lost.
-            Halo.Mood.WORKING -> say("Still sending the last one")
+            Halo.Mood.WORKING -> { }
             // A dot means the last attempt found nothing at the far end.
             // Pressing it tries again, which is the only useful thing it can
             // do, and if the laptop is back it becomes a ring again.
@@ -291,13 +290,13 @@ class Bubble : Service() {
     }
 
     private fun listen() {
-        if (!Config.ready(this)) {
-            say("Open Erle and set the address")
+        if (!Recorder.ready(this)) {
+            startActivity(Intent(this, Setup::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         val m = Mic(this, "bubble.ogg")
         if (!m.start()) {
-            say("The microphone refused. Open Erle once to allow it.")
+            say("The microphone did not start")
             return
         }
         mic = m
@@ -336,8 +335,7 @@ class Bubble : Service() {
                 // not lost, they just need a paste.
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
-                say(if (Inserter.running()) "No field to type into. Copied, long press to paste."
-                    else "Copied. Long press to paste.", long = true)
+                say("Copied")
             }
         }
     }

@@ -233,11 +233,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
             fill.color = COLD
             fill.alpha = (255 * RESTING).toInt()
             canvas.drawCircle(cx, cy, span * 0.20f, fill)
-            if (!terse) {
-                type.color = COLD
-                type.textSize = span * 0.115f
-                canvas.drawText("no answer", cx, cy + span * 0.55f, type)
-            }
             return
         }
 
@@ -248,7 +243,7 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         ring(canvas, cx, cy, span, colour, heat)
         wait(canvas, cx, cy, span, step)
         val secs = seconds
-        if (!terse && secs != null) middle(canvas, cx, cy, span, secs)
+        if (!terse && secs != null && mood != Mood.WORKING) middle(canvas, cx, cy, span, secs)
 
         if (settled > 0f) settled = (settled - step / SETTLE).coerceAtLeast(0f)
         val moving = mood == Mood.WORKING || settled > 0f || shift < 1f ||
@@ -375,16 +370,11 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         canvas.drawArc(box, phase * 360f - 90f, 58f, false, ink)
     }
 
-    /** How long it has been listening, or that it is busy when it looks idle. */
+    /** How long it has been listening. */
     private fun middle(canvas: Canvas, cx: Float, cy: Float, span: Float, secs: Int) {
-        val working = mood == Mood.WORKING
         type.color = INK
         type.textSize = span * 0.34f
-        canvas.drawText(if (working) "·  ·  ·" else clock(secs), cx, cy + span * 0.10f, type)
-        if (!working) return
-        type.color = COLD
-        type.textSize = span * 0.115f
-        canvas.drawText("writing", cx, cy + span * 0.30f, type)
+        canvas.drawText(clock(secs), cx, cy + span * 0.10f, type)
     }
 
     private fun blend(from: Int, to: Int, t: Float): Int {

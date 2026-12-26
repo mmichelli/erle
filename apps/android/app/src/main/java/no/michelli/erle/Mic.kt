@@ -1,10 +1,15 @@
 package no.michelli.erle
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.File
 
@@ -22,6 +27,15 @@ class Mic(private val c: Context, name: String) {
         /** Android ends the app if a recording service starts without this. */
         fun allowed(c: Context) =
             ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        fun ask(a: Activity) =
+            ActivityCompat.requestPermissions(a, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+
+        /** Refused for good, Android no longer asks. Then the way to it is the app's own page. */
+        fun refused(a: Activity) {
+            if (ActivityCompat.shouldShowRequestPermissionRationale(a, Manifest.permission.RECORD_AUDIO)) return
+            a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}")))
+        }
 
         /** Amplitude as a fraction of full scale. What a threshold compares. */
         fun loudness(amp: Int) = (amp / 32768f).coerceIn(0f, 1f)

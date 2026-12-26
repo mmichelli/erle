@@ -101,7 +101,7 @@ class Recorder : Service() {
         when (intent?.action) {
             START -> start()
             STOP -> stop()
-            CANCEL -> done("Gave up on that one.")
+            CANCEL -> done(null)
         }
         return START_NOT_STICKY
     }
@@ -142,7 +142,7 @@ class Recorder : Service() {
         if (!m.start()) {
             // From a widget there is no screen to put a message on, so it goes
             // where the recording notification was going to be.
-            done("The microphone refused. Open Erle once to allow it.")
+            done("The microphone did not start")
             return
         }
         mic = m
@@ -155,7 +155,7 @@ class Recorder : Service() {
     private fun longEnough() {
         if (state != State.LISTENING) return
         channel().notify(REPORT, Notification.Builder(this, CHANNEL)
-            .setContentTitle("Five minutes was enough. Sending it.")
+            .setContentTitle("Stopped at 5 minutes")
             .setSmallIcon(R.drawable.ic_dot)
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)
@@ -175,18 +175,18 @@ class Recorder : Service() {
         val mine = Any()
         sending = mine
         become(State.SENDING)
-        channel().notify(WORKING, notice(getString(R.string.typing)))
+        channel().notify(WORKING, notice(getString(R.string.sending)))
         // If the send is still going after this, it is not coming back, and
         // what it leaves behind is the state the button gets stuck on.
         ui.postDelayed({
-            if (sending === mine) done("The laptop never answered.")
+            if (sending === mine) done("No answer from the laptop")
         }, PATIENCE)
         Thread {
             val heard = Desk.typed(this, voice)
             ui.post {
                 if (sending !== mine) return@post      // cancelled, or given up on
                 done(when (heard) {
-                    is Heard.Words -> "On the laptop: ${heard.text}"
+                    is Heard.Words -> heard.text
                     is Heard.Silence -> heard.why
                     is Heard.Trouble -> heard.why
                 })

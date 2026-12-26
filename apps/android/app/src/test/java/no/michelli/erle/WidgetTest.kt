@@ -1,7 +1,6 @@
 package no.michelli.erle
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -35,20 +34,5 @@ class WidgetTest {
     @Test fun `the three states are three different faces`() {
         val faces = Recorder.Companion.State.values().map { Widget.moodOf(it) }
         assertEquals(faces.size, faces.toSet().size)
-    }
-
-    /**
-     * A home screen already says what everything is, underneath every icon.
-     * "Tap to talk" under a circle is the same instruction the circle is
-     * giving, in the one place a person is not reading.
-     */
-    @Test fun `at rest it says nothing at all`() {
-        assertNull(Widget.wordFor(Recorder.Companion.State.IDLE))
-    }
-
-    /** Recording and sending are the two states worth a word: neither is obvious. */
-    @Test fun `while it is doing something it says which`() {
-        assertEquals("Listening", Widget.wordFor(Recorder.Companion.State.LISTENING))
-        assertEquals("Sending", Widget.wordFor(Recorder.Companion.State.SENDING))
     }
 }

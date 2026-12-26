@@ -36,7 +36,7 @@ class Tile : TileService() {
             label = getString(when (Recorder.state) {
                 Recorder.Companion.State.LISTENING -> R.string.listening
                 Recorder.Companion.State.SENDING -> R.string.sending
-                else -> R.string.tap
+                else -> R.string.app_name
             })
             updateTile()
         }

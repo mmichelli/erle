@@ -15,20 +15,4 @@
         android:src="@drawable/ic_dot"
         android:contentDescription="@string/tap"/>
 
-    <!-- White with a shadow, as the names under the icons are: the wallpaper can be anything. -->
-    <TextView
-        android:id="@+id/word"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textSize="12sp"
-        android:visibility="gone"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="#FFFFFF"
-        android:shadowColor="#B0000000"
-        android:shadowDx="0"
-        android:shadowDy="1"
-        android:shadowRadius="3"
-        android:text=""/>
 </LinearLayout>

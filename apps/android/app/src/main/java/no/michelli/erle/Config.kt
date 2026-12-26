@@ -14,16 +14,12 @@ object Config {
     fun host(c: Context): String = prefs(c).getString("host", "") ?: ""
     fun key(c: Context): String = prefs(c).getString("key", "") ?: ""
 
-    /** The same laptop on the network at home, if there is a shorter way. [Near] chooses. */
-    fun near(c: Context): String = prefs(c).getString("near", "") ?: ""
-
-    fun save(c: Context, host: String, key: String, near: String) {
+    fun save(c: Context, host: String, key: String) {
         prefs(c).edit()
             .putString("host", Laptop.address(host))
             .putString("key", key.trim())
-            .putString("near", Laptop.address(near))
+            .remove("near")
             .apply()
-        Near.forget()
     }
 
     fun ready(c: Context) = host(c).isNotEmpty() && key(c).isNotEmpty()

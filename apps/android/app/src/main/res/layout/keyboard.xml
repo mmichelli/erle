@@ -32,7 +32,7 @@
             android:layout_marginTop="10dp"
             android:textColor="@color/faint"
             android:textSize="13sp"
-            android:text="@string/tap"/>
+            android:gravity="center"/>
     </LinearLayout>
 
     <TextView
@@ -43,7 +43,8 @@
         android:layout_alignParentStart="true"
         android:padding="16dp"
         android:textColor="@color/faint"
-        android:textSize="13sp"
-        android:text="⌨ keyboard"/>
+        android:textSize="22sp"
+        android:contentDescription="@string/back"
+        android:text="⌨"/>
 </RelativeLayout>
 </FrameLayout>

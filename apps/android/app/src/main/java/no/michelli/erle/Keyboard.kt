@@ -3,6 +3,7 @@ package no.michelli.erle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -53,17 +54,22 @@ class Keyboard : InputMethodService() {
             // key and no way to type a correction.
             switchToPreviousInputMethod()
         }
-        rest(getString(R.string.tap))
+        rest()
         return v
     }
 
-    private fun paint(next: Halo.Mood, said: String) {
+    private fun paint(next: Halo.Mood, said: String = "") {
         state = next
         halo.mood(next)
         word.text = said
+        halo.contentDescription = getString(when (next) {
+            Halo.Mood.LISTENING -> R.string.stop
+            Halo.Mood.WORKING -> R.string.sending
+            else -> R.string.tap
+        })
     }
 
-    private fun rest(said: String) = paint(Halo.Mood.WAITING, said)
+    private fun rest(said: String = "") = paint(Halo.Mood.WAITING, said)
 
     private fun toggle() {
         when (state) {
@@ -73,20 +79,26 @@ class Keyboard : InputMethodService() {
         }
     }
 
+    private fun setup() =
+        startActivity(Intent(this, Setup::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
     private fun listen() {
         if (!Config.ready(this)) {
-            rest("Open Erle and set the address")
+            setup()
+            return
+        }
+        // A keyboard cannot ask for the microphone itself.
+        if (!Mic.allowed(this)) {
+            setup()
             return
         }
         val m = Mic(this, "keyboard.ogg")
         if (!m.start()) {
-            // Almost always the microphone permission, which a keyboard cannot
-            // ask for: it has no activity to put the dialog in.
-            rest("Open Erle once to allow the microphone")
+            rest("The microphone did not start")
             return
         }
         mic = m
-        paint(Halo.Mood.LISTENING, getString(R.string.listening))
+        paint(Halo.Mood.LISTENING)
         ui.post(watch)
     }
 
@@ -95,7 +107,7 @@ class Keyboard : InputMethodService() {
         mic = null
         ui.removeCallbacks(watch)
         val voice = m.stop()
-        paint(Halo.Mood.WORKING, getString(R.string.typing))
+        paint(Halo.Mood.WORKING)
         Thread {
             val heard = Desk.heard(this, voice)
             ui.post { place(heard) }
@@ -121,12 +133,12 @@ class Keyboard : InputMethodService() {
                 val gap = if (before.isNullOrBlank()) "" else " "
                 val put = field?.commitText(gap + heard.text, 1) ?: false
                 when {
-                    put -> rest(getString(R.string.tap))
-                    Inserter.insert(heard.text) -> rest(getString(R.string.tap))
+                    put -> rest()
+                    Inserter.insert(heard.text) -> rest()
                     else -> {
                         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                             .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
-                        rest("No field took it. Copied, long press to paste.")
+                        rest("Copied")
                     }
                 }
             }
@@ -141,6 +153,6 @@ class Keyboard : InputMethodService() {
         // Stopped, not sent. The field this was recording for has gone, so
         // there is nowhere for the words to land.
         m.stop()
-        rest(getString(R.string.tap))
+        rest()
     }
 }

@@ -26,13 +26,13 @@ object Desk {
 
     /** Whether the laptop answers and takes the key. Words that are none are typed nowhere. */
     fun answers(c: Context): Heard =
-        read(Laptop.ask(Near.where(c), "/type", Config.key(c), ByteArray(0), "text/plain; charset=utf-8", WAIT))
+        read(Laptop.ask(Config.host(c), "/type", Config.key(c), ByteArray(0), "text/plain; charset=utf-8", WAIT))
 
     private fun send(c: Context, path: String, voice: ByteArray?): Heard {
-        if (!Config.ready(c)) return Heard.Trouble("Open Erle and set the address and the key")
-        if (voice == null) return Heard.Trouble("The microphone recorded nothing")
-        if (voice.size < ENOUGH) return Heard.Silence("Too short. Hold it a moment longer.")
-        return read(Laptop.ask(Near.where(c), path, Config.key(c), voice, "application/octet-stream", WAIT))
+        if (!Config.ready(c)) return Heard.Trouble("No laptop set")
+        if (voice == null) return Heard.Trouble("Nothing recorded")
+        if (voice.size < ENOUGH) return Heard.Silence("Too short")
+        return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT))
     }
 
     fun read(r: Laptop.Reply): Heard = when (r) {
@@ -40,8 +40,8 @@ object Desk {
         is Laptop.Reply.Body -> {
             val said = Json.field(r.text, "text")
             when {
-                said == null -> Heard.Trouble("The laptop sent a reply this cannot read")
-                said.isBlank() -> Heard.Silence("Nothing was heard")
+                said == null -> Heard.Trouble("Unreadable answer from the laptop")
+                said.isBlank() -> Heard.Silence("Nothing heard")
                 else -> Heard.Words(said)
             }
         }

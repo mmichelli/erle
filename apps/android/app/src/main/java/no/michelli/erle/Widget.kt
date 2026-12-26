@@ -95,21 +95,6 @@ class Widget : AppWidgetProvider() {
             return bmp
         }
 
-        /**
-         * The word underneath, or none.
-         *
-         * A home screen labels everything already, so a circle captioned "Tap
-         * to talk" is the instruction the circle is giving, printed in the one
-         * place nobody is reading. It says something only while it is doing
-         * something, which are the two states you cannot see from the drawing
-         * alone.
-         */
-        fun wordFor(state: Recorder.Companion.State): String? = when (state) {
-            Recorder.Companion.State.LISTENING -> "Listening"
-            Recorder.Companion.State.SENDING -> "Sending"
-            Recorder.Companion.State.IDLE -> null
-        }
-
         private fun draw(c: Context, m: AppWidgetManager, id: Int) {
             val v = RemoteViews(c.packageName, R.layout.widget)
             // Bigger than the floating button, which is the one difference
@@ -118,9 +103,11 @@ class Widget : AppWidgetProvider() {
             //
             val side = (88 * c.resources.displayMetrics.density).toInt()
             v.setImageViewBitmap(R.id.dot, face(c, moodOf(Recorder.state), side))
-            val word = wordFor(Recorder.state)
-            v.setViewVisibility(R.id.word, if (word == null) View.GONE else View.VISIBLE)
-            if (word != null) v.setTextViewText(R.id.word, word)
+            v.setContentDescription(R.id.dot, c.getString(when (Recorder.state) {
+                Recorder.Companion.State.LISTENING -> R.string.stop
+                Recorder.Companion.State.SENDING -> R.string.cancel
+                Recorder.Companion.State.IDLE -> R.string.tap
+            }))
             val tap = Intent(c, Widget::class.java).setAction(TAP)
             v.setOnClickPendingIntent(R.id.root, PendingIntent.getBroadcast(
                 c, 0, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
