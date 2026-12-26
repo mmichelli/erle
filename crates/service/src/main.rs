@@ -1,0 +1,81 @@
+//! `erle` starts the laptop end. `erle key` prints a key to give it.
+
+use base64::Engine;
+use erle_service::{real, App, Log};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// A setting, under its name from before the rename as well.
+fn setting(name: &str) -> Option<String> {
+    ["ERLE_", "SAYDESK_"].iter().find_map(|p| std::env::var(format!("{p}{name}")).ok()).filter(|v| !v.is_empty())
+}
+
+fn on(name: &str) -> bool {
+    setting(name).is_some_and(|v| !matches!(v.as_str(), "0" | "false" | "no"))
+}
+
+fn key() -> String {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).expect("the system has random numbers");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("key") {
+        println!("{}", key());
+        return Ok(());
+    }
+    let Some(secret) = setting("KEY") else {
+        eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");
+        std::process::exit(1);
+    };
+    // Localhost unless told otherwise: reaching it from a phone is a deliberate act.
+    let bind = setting("BIND").unwrap_or_else(|| "127.0.0.1".to_string());
+    let port: u16 = setting("PORT").and_then(|p| p.parse().ok()).unwrap_or(8439);
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
+    let log: Log = Arc::new(|line| println!("{line}"));
+    let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
+    let model = setting("CLEAN_MODEL").unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());
+    let assistant = setting("ASSISTANT");
+    let app = Arc::new(App {
+        key: secret,
+        max_upload: setting("MAX_UPLOAD").and_then(|n| n.parse().ok()).unwrap_or(8 * 1024 * 1024),
+        log_text: on("LOG_TEXT"),
+        names: setting("NAMES").map(PathBuf::from).unwrap_or_else(|| home.join(".config/erle/names.txt")),
+        apk: setting("APK").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("apps/android/app/build/outputs/apk/debug/app-debug.apk")),
+        here: format!("{bind}:{port}"),
+        decoder: Arc::new(real::Ffmpeg),
+        ears: Arc::new(real::HttpEars { url: asr.clone(), log: log.clone() }),
+        cleaner: Arc::new(real::Ollama {
+            url: setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string()),
+            model: model.clone(),
+            style: setting("STYLE").unwrap_or_else(|| "semi-formal".to_string()),
+            log: log.clone(),
+        }),
+        keys: Arc::new(real::ProcessKeys {
+            typers: setting("TYPERS").unwrap_or_else(|| "wtype,ydotool,xdotool".to_string()).split(',').map(String::from).collect(),
+            log: log.clone(),
+        }),
+        assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
+        log,
+    });
+    let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await.map_err(|e| format!("{bind}:{port} can't be listened on: {e}"))?;
+    println!("erle on http://{bind}:{port}");
+    println!("  asr      {asr}");
+    println!("  clean    {model}");
+    println!("  keeping  nothing{}", if app.log_text { " EXCEPT a log of every word (ERLE_LOG_TEXT)" } else { "" });
+    if bind == "0.0.0.0" || bind == "::" {
+        println!("  warning  bound to every interface");
+    }
+    if bind != "127.0.0.1" && bind != "localhost" {
+        println!("  warning  no TLS. Fine inside a VPN, which encrypts it anyway.");
+        println!("           Anywhere else this sends your key and your voice in clear.");
+    }
+    if assistant.is_some_and(|a| a.starts_with("https://")) {
+        println!("  warning  the assistant is asked over plain HTTP only; an https address will not answer");
+    }
+    axum::serve(listener, erle_service::router(app)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+    println!("\nstopped");
+    Ok(())
+}

@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erle: design system and screens</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* The sheet these are shown on. Only what is inside .phone and .part is the app. */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: var(--text); }
+.sheet { width: min(76rem, 100% - 3rem); margin: 0 auto; padding: var(--section) 0 6rem; }
+.sheet > h1 { font: var(--heads) 3.5rem/3.5rem var(--display); letter-spacing: var(--tighter); margin: 0 0 var(--apart); }
+.sheet > h2 { font: var(--title); letter-spacing: var(--tight); margin: 5rem 0 var(--close); }
+.sheet > h3 { font: var(--heading); letter-spacing: var(--snug); margin: var(--section) 0 var(--joined); }
+.sheet > p, .note { color: var(--soft); max-width: 40rem; margin: 0 0 var(--group); }
+.note { font: var(--meta); margin: var(--inside) 0 0; max-width: 22.5rem; }
+.note b { color: var(--ink); font-weight: var(--presses); }
+.row { display: flex; flex-wrap: wrap; gap: var(--part) var(--part); align-items: flex-start; }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; vertical-align: baseline; padding: var(--inside) var(--apart) var(--inside) 0; border-bottom: var(--hair) solid var(--line); }
+th { font: var(--label); color: var(--soft); }
+td.spec, td.use { font: var(--meta); color: var(--soft); white-space: nowrap; }
+td.use { white-space: normal; }
+.tnum { font-feature-settings: "tnum"; }
+.swatch { display: inline-block; width: 4.5rem; height: 3rem; border-radius: var(--round); box-shadow: inset 0 0 0 var(--hair) var(--edge); vertical-align: middle; }
+.bar-of { display: inline-block; height: .75rem; background: var(--ink); border-radius: 2px; vertical-align: middle; }
+
+/* ---- the app ---- */
+.phone { width: 22.5rem; height: 46rem; background: var(--ground); border-radius: 2rem; box-shadow: 0 0 0 var(--hair) var(--edge), 0 12px 40px rgb(0 0 0 / .12); overflow: hidden; position: relative; display: flex; flex-direction: column; flex: none; }
+.top { height: var(--bar); flex: none; display: flex; align-items: center; gap: var(--close); padding: 0 var(--inside) 0 var(--side); }
+.top .where { font: var(--label); color: var(--soft); flex: 1; }
+.page { flex: 1; min-height: 0; overflow: hidden; padding: 0 var(--side); }
+.reach { height: var(--reach); flex: none; padding: var(--apart) var(--side) var(--group); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--inside); }
+.reach .line { font: var(--label); color: var(--soft); text-align: center; }
+.reach .keys { display: grid; grid-template-columns: minmax(0, 1fr) var(--control) minmax(0, 1fr); align-items: center; width: 100%; gap: var(--apart); }
+.reach .keys > :first-child { justify-self: start; } .reach .keys > :last-child { justify-self: end; }
+.glance { font: var(--glance); letter-spacing: var(--tighter); margin: 0; }
+.said { font: var(--said); margin: var(--apart) 0 0; }
+.title { font: var(--title); letter-spacing: var(--tight); margin: 0; }
+.heading { font: var(--heading); letter-spacing: var(--snug); margin: var(--group) 0 var(--close); }
+.text { font: var(--text); margin: 0 0 var(--apart); }
+.meta { font: var(--meta); color: var(--soft); margin: var(--joined) 0 0; }
+.small { font: var(--small); color: var(--soft); font-feature-settings: "tnum"; }
+.label { font: var(--label); }
+.soft { color: var(--soft); }
+.live { color: var(--live); }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 .1em; }
+
+/* The one control: the same ring on the walk, the keyboard, the floating button, the widget and the tile. */
+.control { width: var(--control); height: var(--control); border-radius: var(--pill); border: var(--ring) solid var(--ink); background: none; display: grid; place-items: center; color: var(--ink); flex: none; }
+.control.open { background: var(--live); border-color: var(--live); color: var(--on-live); }
+.control.busy { border-color: var(--line); border-top-color: var(--ink); }
+.control.s { width: var(--press); height: var(--press); }
+.control svg { width: 1.75rem; height: 1.75rem; } .control.s svg { width: 1.25rem; height: 1.25rem; }
+.button { font: var(--name); height: var(--press); padding: 0 var(--group); border-radius: var(--pill); border: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--close); background: none; color: var(--ink); box-shadow: inset 0 0 0 var(--hair) var(--edge); white-space: nowrap; }
+.button.loud { background: var(--fill); color: var(--on-fill); box-shadow: none; }
+.button.bare { box-shadow: none; padding: 0 var(--inside); }
+.button.wide { width: 100%; }
+.icon { width: var(--press); height: var(--press); display: grid; place-items: center; color: var(--ink); flex: none; }
+.icon svg { width: 1.5rem; height: 1.5rem; }
+.field { font: var(--text); height: var(--press); width: 100%; border-radius: var(--round); background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); padding: 0 var(--inside); display: flex; align-items: center; margin-top: var(--close); }
+.rows { margin: 0 calc(-1 * var(--side)); background: var(--sheet); }
+.rowi { display: grid; grid-template-columns: 3.75rem 1fr auto; column-gap: var(--gutter); align-items: baseline; padding: var(--inside) var(--side); border-bottom: var(--hair) solid var(--line); }
+.rowi .name { font: var(--name); } .rowi .text { margin: 0; }
+.rowi .span { grid-column: 2 / 4; }
+.floatcard { background: var(--float); box-shadow: var(--lift); border-radius: var(--corner); padding: var(--inside) var(--apart); }
+.settle { height: var(--ring); background: var(--line); border-radius: var(--pill); margin-top: var(--group); }
+.settle i { display: block; height: 100%; width: 62%; background: var(--ink); border-radius: var(--pill); }
+.dim { opacity: .38; }
+.cols { position: absolute; inset: 0 var(--side); display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gutter); pointer-events: none; }
+.cols i { background: color-mix(in srgb, var(--live) 12%, transparent); }
+.band { position: absolute; left: 0; right: 0; text-align: right; font: var(--small); color: var(--live); padding: var(--joined) var(--side); border-top: var(--hair) dashed var(--live); }
+.chat { background: var(--sheet); border-radius: var(--corner); padding: var(--inside) var(--apart); font: var(--text); max-width: 80%; margin-bottom: var(--close); }
+.chat.me { margin-left: auto; background: var(--line); }
+
+/* The pen: what is drawn is ink, and it is the colour of ink. */
+.canvas { position: relative; height: 30rem; margin-top: var(--close); }
+.card { position: absolute; width: 10.25rem; background: var(--sheet); border-radius: var(--round); box-shadow: inset 0 0 0 var(--hair) var(--edge); padding: var(--close) var(--inside); font: var(--meta); color: var(--ink); }
+.pen { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pen path, .pen circle { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.pen text, .hand { font: italic 600 1.25rem/1 var(--body); fill: var(--ink); color: var(--ink); }
+.jobs td { vertical-align: top; }
+.floatcard .keys { display: grid; gap: var(--inside); } .floatcard .keys .button { width: 100%; box-sizing: border-box; justify-content: center; }
+.marked .rowi { height: 5.5rem; padding-right: 7rem; align-content: center; }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--close); margin: var(--close) 0 var(--group); }
+.flow .step { background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); width: 8.5rem; }
+.flow .step b { font: var(--label); display: block; } .flow .step span { font: var(--small); color: var(--soft); display: block; margin-top: var(--joined); }
+.flow .step.you { background: var(--fill); color: var(--on-fill); box-shadow: none; } .flow .step.you span { color: var(--on-fill); opacity: .75; }
+.flow .to { align-self: center; color: var(--edge); font: var(--label); }
+.flowname { font: var(--heading); margin: var(--group) 0 0; } .flowname small { font: var(--meta); color: var(--soft); margin-left: var(--close); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="docs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="keys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+</svg>
+
+<div class="sheet">
+<h1>Erle</h1>
+<p>The design system and the screens. The method is Svale's, the faces are Elg's and Ravn's, and the colours are Elg's. One of them, the blue, means one thing: the microphone is open.</p>
+
+<h2>What it is for</h2>
+<p>Three jobs. The first decides everything else on this page.</p>
+<table class="jobs">
+<tr><th>The job</th><th>So</th><th>Seen in</th></tr>
+<tr><td class="label">Sound like myself when I write</td><td class="use">Every word that lands was said, or written by hand. Words may be taken out; none is put in. No model writes.</td><td class="use">“Every word yours”, “As you said it”, “Tidied”, “By hand” beside each sentence</td></tr>
+<tr><td class="label">Get thoughts out of my head</td><td class="use">Saying it is all it takes. Nothing is decided while speaking.</td><td class="use">One control, and the line that says where the words go</td></tr>
+<tr><td class="label">Structure projects</td><td class="use">Order, groups and headings are your decisions, made afterwards, by hand.</td><td class="use">The pen: a map of what was said, and marks in the margin</td></tr>
+</table>
+
+<h2>Workflows</h2>
+<p>Five. Speak, Order and Edit are the three places in the app; Set up and Start lead into them. A filled step is you; an outlined step is Erle.</p>
+<p class="flowname">Set up<small>once</small></p><div class="flow"><div class="step you"><b>Install on the laptop</b><span>Choose the folder. Get a key.</span></div><span class="to">→</span><div class="step"><b>Can it hear you?</b><span>Proves it by hearing you</span></div><span class="to">→</span><div class="step you"><b>Where is the laptop?</b><span>Address and key</span></div><span class="to">→</span><div class="step"><b>Checks them</b><span>Answers, key right, can hear</span></div><span class="to">→</span><div class="step you"><b>Where else?</b><span>Button, keyboard, tile, pen</span></div><span class="to">→</span><div class="step"><b>Will a walk work?</b><span>Asked at the door</span></div></div><p class="flowname">Start<small>for each document</small></p><div class="flow"><div class="step you"><b>New document</b><span></span></div><span class="to">→</span><div class="step you"><b>Pick a kind</b><span>Template, photo of a sketch, or blank</span></div><span class="to">→</span><div class="step"><b>Headings laid out</b><span>Yours, from the template or the sketch</span></div><span class="to">→</span><div class="step you"><b>Start talking</b><span></span></div></div><p class="flowname">Speak<small>many times a day</small></p><div class="flow"><div class="step you"><b>Press, or already on</b><span>Walk, button, keyboard, tile</span></div><span class="to">→</span><div class="step you"><b>Speak</b><span></span></div><span class="to">→</span><div class="step"><b>Holds the thought</b><span>Waits for you to finish</span></div><span class="to">→</span><div class="step"><b>Tidies</b><span>Words out, none in</span></div><span class="to">→</span><div class="step"><b>Lands it</b><span>Document, field, or the assistant</span></div><span class="to">→</span><div class="step"><b>Says what it did</b><span>One line, and a tick</span></div><span class="to">→</span><div class="step you"><b>Undo, if wrong</b><span>One press</span></div></div><p class="flowname">Order<small>after a walk</small></p><div class="flow"><div class="step you"><b>Open After</b><span></span></div><span class="to">→</span><div class="step you"><b>Said</b><span>Read it, hear it</span></div><span class="to">→</span><div class="step you"><b>Shape, or the pen</b><span>Group, name, order, leave out</span></div><span class="to">→</span><div class="step"><b>To writing</b><span>Your sentences, your headings</span></div></div><p class="flowname">Edit<small>before it goes out</small></p><div class="flow"><div class="step you"><b>Press Review</b><span>In Erle, or over another app</span></div><span class="to">→</span><div class="step"><b>Editor reads</b><span>That text, then</span></div><span class="to">→</span><div class="step"><b>One suggestion</b><span>Correction, query, word, order</span></div><span class="to">→</span><div class="step you"><b>Accept, stet, or say it</b><span>Each one</span></div><span class="to">→</span><div class="step"><b>Whose words</b><span>The count</span></div></div>
+<h2>Levels: how far away the phone is</h2>
+<p>Everything follows from where the phone is when a thing has to be known. Each level has its own means, and nothing is said at a nearer level that has to be known at a farther one.</p>
+<table>
+<tr><th>Level</th><th>Where the phone is</th><th>What reaches you</th><th>What is said there</th></tr>
+<tr><td class="label">1 · Pocket</td><td class="use">In a pocket, screen off</td><td class="use">Sound only: one tone when the document changed, one when something needs you, and speech</td><td class="use">It landed. It needs you.</td></tr>
+<tr><td class="label">2 · Arm's length</td><td class="use">In the hand, walking, in daylight</td><td class="use">One colour, one word (<i>glance</i>), one sentence (<i>said</i>), one control</td><td class="use">Whether it is listening, and what it heard last</td></tr>
+<tr><td class="label">3 · In hand</td><td class="use">Standing still, or sitting down afterwards</td><td class="use">The reading sizes, lists, fields</td><td class="use">The document, what happened, what to set up</td></tr>
+</table>
+
+<h2>Type</h2>
+<p>Space Grotesk for what is announced, Inter for what is read. Whole pixels, on lines that are multiples of four. Two sizes for arm's length and four for the hand, with a jump between the groups. 700 heads, 600 can be pressed or names a thing, 400 reads.</p>
+<table>
+<tr><th>Level</th><th>Name</th><th>Size / line</th><th></th><th>For</th></tr>
+<tr><td class="spec">2</td><td class="spec">glance</td><td class="spec tnum">40 / 44 · 700</td><td><span class="glance">Listening</span></td><td class="use">How it stands, in one word</td></tr>
+<tr><td class="spec">2</td><td class="spec">said</td><td class="spec tnum">21 / 32 · 400</td><td><span style="font: var(--said)">We do not reprice until April.</span></td><td class="use">What was just said, or just changed</td></tr>
+<tr><td class="spec">3</td><td class="spec">title</td><td class="spec tnum">28 / 32 · 700</td><td><span class="title">Board paper</span></td><td class="use">The document, the page</td></tr>
+<tr><td class="spec">3</td><td class="spec">heading</td><td class="spec tnum">21 / 28 · 700</td><td><span style="font: var(--heading)">Pricing</span></td><td class="use">A section of the document</td></tr>
+<tr><td class="spec">3</td><td class="spec">text</td><td class="spec tnum">17 / 28 · 400</td><td><span style="font: var(--text)">The lira moved twenty per cent against us in March.</span></td><td class="use">The document, read</td></tr>
+<tr><td class="spec">3</td><td class="spec">name</td><td class="spec tnum">17 / 24 · 600</td><td><span style="font: var(--name)">Take it back</span></td><td class="use">A thing in a list, what is pressed</td></tr>
+<tr><td class="spec">3</td><td class="spec">label</td><td class="spec tnum">15 / 20 · 600</td><td><span class="label">Words go into Board paper</span></td><td class="use">Where the words go, a field's name</td></tr>
+<tr><td class="spec">3</td><td class="spec">meta</td><td class="spec tnum">15 / 20 · 400</td><td><span style="font: var(--meta)">Filed under Pricing</span></td><td class="use">How it stands, what was decided, help</td></tr>
+<tr><td class="spec">3</td><td class="spec">small</td><td class="spec tnum">13 / 16 · 400</td><td><span class="small" style="color: var(--ink)">14:31 · 61 said</span></td><td class="use">A time, a count. Figures of one width.</td></tr>
+</table>
+
+<h2>Grid</h2>
+<p>A base of 4. Four columns with a side of 24 and a gutter of 16. Three bands that never move: the top says where you are, the middle is the document, and the bottom is where a thumb is. What is pressed on a walk is in the bottom band and nowhere else.</p>
+<div class="row">
+  <div>
+    <div class="phone">
+      <div class="top"><span class="where">Board paper</span></div>
+      <div class="page"><p class="title">Board paper</p><p class="text" style="margin-top: var(--apart)">The lira moved twenty per cent against us in March. We do not reprice until April.</p></div>
+      <div class="reach"><div class="line">Words go into Board paper</div><div class="keys"><span></span><span class="control"><svg><use href="#mic"/></svg></span><span></span></div></div>
+      <div class="cols"><i></i><i></i><i></i><i></i></div>
+      <div class="band" style="top: 0; border: 0">top · 56 · where you are</div>
+      <div class="band" style="top: 3.5rem">page · the rest · what it is about</div>
+      <div class="band" style="bottom: 10.5rem; border-top: 0; border-bottom: var(--hair) dashed var(--live)">reach · 168 · what is pressed</div>
+    </div>
+    <p class="note">Columns of 66 on a screen 360 wide. The first is the margin of a list: a time or a play button. The other three are what the row is about.</p>
+  </div>
+  <div style="flex: 1; min-width: 20rem">
+    <table>
+    <tr><th>Space</th><th></th><th>Between</th></tr>
+    <tr><td class="spec tnum">joined · 4</td><td><span class="bar-of" style="width: .25rem"></span></td><td class="use">A name and the line that belongs to it</td></tr>
+    <tr><td class="spec tnum">close · 8</td><td><span class="bar-of" style="width: .5rem"></span></td><td class="use">A label and its field, one button and the next</td></tr>
+    <tr><td class="spec tnum">inside · 12</td><td><span class="bar-of" style="width: .75rem"></span></td><td class="use">The edge of a thing and what is in it</td></tr>
+    <tr><td class="spec tnum">apart · 16</td><td><span class="bar-of" style="width: 1rem"></span></td><td class="use">One of a kind and the next; the gutter</td></tr>
+    <tr><td class="spec tnum">group · 24</td><td><span class="bar-of" style="width: 1.5rem"></span></td><td class="use">One row and the next; the side of the screen</td></tr>
+    <tr><td class="spec tnum">part · 32</td><td><span class="bar-of" style="width: 2rem"></span></td><td class="use">Parts of one screen</td></tr>
+    <tr><td class="spec tnum">section · 48</td><td><span class="bar-of" style="width: 3rem"></span></td><td class="use">Before a heading</td></tr>
+    </table>
+    <table style="margin-top: var(--part)">
+    <tr><th>Shape</th><th></th><th>For</th></tr>
+    <tr><td class="spec tnum">pill · press 48</td><td><span class="button">Undo</span></td><td class="use">What can be pressed. Never less than 48 high.</td></tr>
+    <tr><td class="spec tnum">round 8</td><td><span class="field" style="width: 9rem; margin: 0">100.64.0.12</span></td><td class="use">What can be written in</td></tr>
+    <tr><td class="spec tnum">corner 12</td><td><span class="floatcard" style="display: inline-block; font: var(--meta)">Typed on the laptop</span></td><td class="use">What floats for a moment</td></tr>
+    <tr><td class="spec tnum">control 72</td><td><span class="control s"><svg><use href="#mic"/></svg></span></td><td class="use">The one control. 72 on the walk, 48 elsewhere.</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2>Colour</h2>
+<p>Three levels of ground, three of ink, and one hue. The likely button is filled with ink, because colour is spoken for. Light and dark follow the phone.</p>
+<table>
+<tr><th>Name</th><th></th><th>For</th></tr>
+<tr><td class="spec">ground · level 0</td><td><span class="swatch" style="background: var(--ground)"></span></td><td class="use">The screen</td></tr>
+<tr><td class="spec">sheet · level 1</td><td><span class="swatch" style="background: var(--sheet)"></span></td><td class="use">What is written in or picked from: a field, a list</td></tr>
+<tr><td class="spec">float · level 2</td><td><span class="swatch" style="background: var(--float); box-shadow: var(--lift)"></span></td><td class="use">What lies over another app, with a soft shadow and a hairline</td></tr>
+<tr><td class="spec">ink</td><td><span class="swatch" style="background: var(--ink)"></span></td><td class="use">What is read; the filled button</td></tr>
+<tr><td class="spec">soft</td><td><span class="swatch" style="background: var(--soft)"></span></td><td class="use">What goes with it. Holds 4.5 to 1 on ground and sheet.</td></tr>
+<tr><td class="spec">edge · line</td><td><span class="swatch" style="background: var(--edge); width: 2.1rem"></span> <span class="swatch" style="background: var(--line); width: 2.1rem"></span></td><td class="use">The edge of a field; a hairline along a row</td></tr>
+<tr><td class="spec">live</td><td><span class="swatch" style="background: var(--live)"></span> <span class="swatch" style="background: var(--live-wash)"></span></td><td class="use">The microphone is open. Nothing else is this colour, on any screen.</td></tr>
+<tr><td class="spec">mark</td><td><span class="swatch" style="background: var(--mark)"></span></td><td class="use">What changed just now, under the words</td></tr>
+</table>
+
+<h2>Parts</h2>
+<p>One control, the same wherever it is: on the walk, in the keyboard, floating over another app, on the home screen and in the shade. Three states, each with its own sign as well as its colour. Over it, one line that says where the words will go. After it, one line that says where they went.</p>
+<div class="row" style="align-items: center">
+  <div style="text-align: center"><span class="control"><svg><use href="#mic"/></svg></span><p class="note">Ready: a ring</p></div>
+  <div style="text-align: center"><span class="control open"><svg><use href="#stop"/></svg></span><p class="note">Listening: filled, a square to stop</p></div>
+  <div style="text-align: center"><span class="control busy"></span><p class="note">Working: the ring turns</p></div>
+  <div style="flex: 1; min-width: 20rem">
+    <table>
+    <tr><th>Where the words went</th><th>Says</th></tr>
+    <tr><td class="spec">Insert</td><td style="font: var(--meta)">Into this field · 9 words</td></tr>
+    <tr><td class="spec">Type</td><td style="font: var(--meta)">Typed on the laptop · 12 words</td></tr>
+    <tr><td class="spec">Ask</td><td style="font: var(--meta)">Answered. Nothing was typed.</td></tr>
+    <tr><td class="spec">File</td><td style="font: var(--meta)">Filed under Pricing</td></tr>
+    <tr><td class="spec">Edit</td><td style="font: var(--meta)">Replaced “until March”</td></tr>
+    <tr><td class="spec">Silent</td><td style="font: var(--meta)">Heard. Nothing done.</td></tr>
+    </table>
+  </div>
+</div>
+<div class="row" style="margin-top: var(--part); align-items: center">
+  <span class="button loud">Keep it</span><span class="button">Take it back</span><span class="button bare"><svg width="20" height="20"><use href="#undo"/></svg>Undo</span>
+  <p class="note" style="margin: 0">One filled button on a screen: the likely next thing. The others have an edge. What is pressed often has no edge at all and stays in its place.</p>
+</div>
+
+<h2>The app</h2>
+<p>One document, and three things to do with it: Speak, Order, Edit. Each screen says as little as it can. Counts, times, reasons and what the machine did are kept, and shown when you press for them.</p>
+<h3>Speak</h3>
+<p>Get thoughts out of my head. One control. What the screen shows depends on how far away the phone is.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Board paper</p><p class="heading">Pricing</p><p class="text">The lira moved twenty per cent against us in March. <mark>We do not reprice until April.</mark></p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth. Nobody on the board has been told.</p></div>
+      <div class="reach"><div class="keys"><span class="icon"><svg width="24" height="24"><use href="#undo"/></svg></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span class="icon"><svg width="24" height="24"><use href="#keys"/></svg></span></div></div>
+    </div>
+    <p class="note"><b>Quiet.</b> The document and the control. Undo and the keyboard are signs, not words. Hidden: counts, times, and where words go, which the title already says.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><div style="margin-top: var(--part)"><svg width="240" height="240" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="84" fill="none" stroke="var(--live)" stroke-width="10"/><text x="100" y="116" text-anchor="middle" style="font: var(--heads) 48px/1 var(--display); fill: var(--ink); font-feature-settings: 'tnum'"></text></svg></div><p class="said" style="text-align:center; margin-top: var(--group)">“nobody on the board has been told”</p></div>
+      <div class="reach"><div class="keys"><span></span><span class="control open"><svg width="28" height="28"><use href="#stop"/></svg></span><span></span></div></div>
+    </div>
+    <p class="note"><b>Listening.</b> A ring and the last thing heard. No number.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><div style="margin-top: var(--part)"><svg width="240" height="240" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="84" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="100" cy="100" r="84" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" stroke-dasharray="327 528" transform="rotate(-90 100 100)"/><text x="100" y="116" text-anchor="middle" style="font: var(--heads) 48px/1 var(--display); fill: var(--ink); font-feature-settings: 'tnum'"></text></svg></div><p class="said" style="text-align:center; margin-top: var(--group)">“the pricing bit is flabby and we should maybe”</p></div>
+      <div class="reach"><div class="keys"><span></span><span class="control open"><svg width="28" height="28"><use href="#stop"/></svg></span><span></span></div></div>
+    </div>
+    <p class="note"><b>Holding a thought.</b> The ring empties. That is the whole timer: no seconds, no caption.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="glance" style="margin-top: var(--part)">Keep it?</p><p class="said" style="margin-top: var(--group)"><s>We do not reprice until March.</s></p><p class="said"><mark>We do not reprice until April.</mark></p></div>
+      <div class="reach"><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide">Take it back</span><span class="button loud wide">Keep it</span></div></div>
+    </div>
+    <p class="note"><b>Needs you.</b> Struck is what stood, marked is what it says now. They need no labels.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><div style="margin-top: var(--part)"><svg width="240" height="240" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="5" fill="var(--edge)"/></svg></div><p class="said" style="text-align:center; margin-top: var(--group)">No answer</p><p class="meta" style="text-align:center">3 kept on this phone</p></div>
+      <div class="reach"><div class="keys"><span></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span></span></div></div>
+    </div>
+    <p class="note"><b>No answer.</b> A dot, two words, and how many are kept. Why is on the Ready screen.</p>
+  </div>
+</div>
+
+<h3>Order</h3>
+<p>Structure projects. Everything you said, in the order you said it, and the marks that put it in order. Finger or pen; no model.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Board paper</p><div class="rows marked" style="margin-top: var(--group); position:relative"><div class="rowi"><span class="small">08:02</span><span class="span"><span class="text ">The lira moved twenty per cent.</span></span></div><div class="rowi"><span class="small">08:03</span><span class="span"><span class="text ">We do not reprice until April.</span></span></div><div class="rowi"><span class="small">08:09</span><span class="span"><span class="text ">The hiring section runs long.</span></span></div><div class="rowi"><span class="small">08:14</span><span class="span"><span class="text soft">um where was I</span></span></div><svg class="pen" width="360" height="352" aria-hidden="true">
+<path d="M98 10 C86 12 86 22 88 60 C90 80 82 86 78 88 C84 90 90 96 88 116 C86 150 86 164 98 166"/>
+<text x="262" y="94" style="font-size: 1.05rem">Pricing</text>
+<path d="M96 296 C150 288 200 300 250 292"/></svg></div></div>
+      <div class="reach"><div class="keys"><span class="icon"><svg width="24" height="24"><use href="#undo"/></svg></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span></span></div></div>
+    </div>
+    <p class="note"><b>Order.</b> What was said, and your marks. No instructions on screen. The control stays, so you can add a thought while ordering.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Board paper</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Pricing</span></span><span class="small">14</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Go-live</span></span><span class="small">9</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Hiring</span></span><span class="small">21</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Not placed</span></span><span class="small">17</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Left out</span></span><span class="small">1</span></div></div></div>
+      <div class="reach"><div class="keys"><span class="icon"><svg width="24" height="24"><use href="#undo"/></svg></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span></span></div></div>
+    </div>
+    <p class="note"><b>Folded.</b> Pinch the list and it folds to headings and counts.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0"><div class="dim"><p class="title">Board paper</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi"><span class="small">08:02</span><span class="span"><span class="text ">The lira moved twenty per cent.</span></span></div><div class="rowi"><span class="small">08:03</span><span class="span"><span class="text ">We do not reprice until April.</span></span></div></div></div><div class="floatcard" style="margin: var(--group) calc(-1 * var(--side)) 0; border-radius: var(--corner) var(--corner) 0 0; padding: var(--apart) var(--side) var(--group)"><div class="meta">Heard</div><div class="text" style="margin:0">we do not reprice until march actually no until april</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); margin-top: var(--apart)"><span class="button wide"><svg width="20" height="20"><use href="#play"/></svg>Hear it</span><span class="button wide"><svg width="20" height="20"><use href="#undo"/></svg>Take back</span></div></div></div>
+      
+    </div>
+    <p class="note"><b>One thing said.</b> Press a row: what was heard, hear it, take it back. What the machine did is hidden until you pull the sheet up.</p>
+  </div>
+</div>
+
+<h3>Edit</h3>
+<p>Sound like myself when I write. The editor suggests; you answer. Nothing changes until you do.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="heading" style="margin-top: 0">Pricing</p><p class="text">The lira moved twenty per cent against us in March. We do not reprice until <s>March</s> <mark>April</mark>.</p><p class="meta">April in Go-live. Which?</p><p class="text" style="margin-top: var(--apart)">That is a big problem for the board.</p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p></div>
+      <div class="reach"><div class="line">1 of 3</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide">Stet</span><span class="button loud wide">Accept</span></div></div>
+    </div>
+    <p class="note"><b>A correction.</b> What stood is struck, what is offered is marked, and why is one line under it. One suggestion at a time, answered where the thumb is. Stet means leave it as I said it.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="heading" style="margin-top: 0">Pricing</p><p class="text">We do not reprice until April. That is a <mark>big</mark> problem for the board.</p><p class="meta">“big”, three times</p><div style="display:flex; gap: var(--close); flex-wrap:wrap; margin-top: var(--apart)"><span class="button ">serious</span><span class="button ">real</span><span class="button ">hard</span></div></div>
+      <div class="reach"><div class="line">2 of 3</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide"><svg width="20" height="20"><use href="#mic"/></svg>Say it</span><span class="button loud wide">Stet</span></div></div>
+    </div>
+    <p class="note"><b>Another word.</b> The editor offers a few and picks none. Stet is the filled button, because your word is the likely answer. “Say it” takes your own word by voice.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><div class="dim"><p class="heading" style="margin-top:0">Pricing</p><p class="text">The lira moved twenty per cent against us in March.</p></div><div class="floatcard" style="margin-top: var(--apart)"><div class="label">Go-live first?</div><div style="margin-top: var(--apart)"><div style="display:flex; gap: var(--inside); padding: var(--close) 0; border-top: var(--hair) solid var(--line)"><span class="small" style="width:1.5rem">1</span><span class="name" style="font: var(--name)"><mark>Go-live</mark></span></div><div style="display:flex; gap: var(--inside); padding: var(--close) 0; border-top: var(--hair) solid var(--line)"><span class="small" style="width:1.5rem">2</span><span class="name" style="font: var(--name)">Pricing</span></div><div style="display:flex; gap: var(--inside); padding: var(--close) 0; border-top: var(--hair) solid var(--line)"><span class="small" style="width:1.5rem">3</span><span class="name" style="font: var(--name)">Hiring</span></div></div></div></div>
+      <div class="reach"><div class="line">3 of 3</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide">Stet</span><span class="button loud wide">Accept</span></div></div>
+    </div>
+    <p class="note"><b>Another order.</b> A restructure is shown as the outline it would make, never applied to see how it looks. No sentence is touched by it.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Whose words</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Said</span></span><span class="small">209</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">By hand</span></span><span class="small">3</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Editor’s</span></span><span class="small">2</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Anyone else’s</span></span><span class="small">0</span></div></div></div>
+      <div class="reach"><span class="button loud wide">Done</span></div>
+    </div>
+    <p class="note"><b>Whose words.</b> Where Edit ends: the answer to the main job, as a count. Press a row to see the words. An accepted suggestion can be taken back from here.</p>
+  </div>
+</div>
+
+<h3>Documents</h3>
+<p>Notes in your folder on the laptop. Behind the sign at the top left of every screen.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Documents</span><span class=icon><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Documents</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Board paper</span></span><span class="small">14:31</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Notes from walks</span></span><span class="small">yesterday</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Istanbul go-live</span></span><span class="small">Monday</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Hiring plan</span></span><span class="small">last week</span></div></div></div>
+      <div class="reach"><span class="button loud wide">New document</span></div>
+    </div>
+    <p class="note"><b>Documents.</b> Recent first. Name, how it stands, and how many things said. Delete asks first and says where the note goes.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">New document</span></div>
+      <div class="page" style=""><p class="title">What kind?</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Board paper</span></span><span class="small"></span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Proposal</span></span><span class="small"></span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">From a photo</span></span><span class="small"></span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Blank</span></span><span class="small"></span></div></div></div>
+      <div class="reach"><span class="button loud wide">Start talking</span></div>
+    </div>
+    <p class="note"><b>New document.</b> A kind gives a document its headings, in your words, and nothing else. A sketch on paper is one more kind.</p>
+  </div>
+</div>
+
+<h3>Elsewhere</h3>
+<p>In any app. One small control at the edge of the screen: what it found in the field you are typing in, and the microphone. It replaces Grammarly’s button and the old floating button with one thing.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0; position:relative"><span style="position:absolute; left:0; top: 1rem; display:flex; flex-direction:column; gap: var(--close); padding: var(--close); background: var(--float); box-shadow: var(--lift); border-radius: 0 var(--pill) var(--pill) 0"><span class="control s" style="border-color: var(--ink); position:relative"><span class="label">✓</span></span><span class="control s "><svg width="20" height="20"><use href="#mic"/></svg></span></span><div class="dim"><div class="chat">Can you send pricing first?</div><div class="chat me">Yes, I’ll bring the board paper.</div></div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); font: var(--text); margin-top: var(--close)">Yes, I will send it on Friday.<span style="border-left: 2px solid var(--ink)">&nbsp;</span></div></div>
+      <div class="dim" style="height: var(--reach); flex: none; background: var(--line); display: grid; place-items: center; font: var(--meta)">the keyboard you already use</div>
+    </div>
+    <p class="note"><b>Nothing found.</b> A tick and the microphone. The check runs on the phone as you type; nothing you type leaves it.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0; position:relative"><span style="position:absolute; left:0; top: 1rem; display:flex; flex-direction:column; gap: var(--close); padding: var(--close); background: var(--float); box-shadow: var(--lift); border-radius: 0 var(--pill) var(--pill) 0"><span class="control s" style="border-color: var(--ink); position:relative"><span class="label">3</span></span><span class="control s "><svg width="20" height="20"><use href="#mic"/></svg></span></span><div class="dim"><div class="chat">Can you send pricing first?</div><div class="chat me">Yes, I’ll bring the board paper.</div></div><div><div class="floatcard" style="display:inline-flex; align-items:center; gap: var(--inside); padding: var(--close) var(--inside); margin-top: var(--close)"><span><span class="small">Spelling</span><br><span class="label">birthday</span></span><span class="small" style="padding: 0 var(--close)">✕</span></div></div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); font: var(--text); margin-top: var(--close)">happy <u>birtday</u> ingred, its friday<span style="border-left: 2px solid var(--ink)">&nbsp;</span></div></div>
+      <div class="dim" style="height: var(--reach); flex: none; background: var(--line); display: grid; place-items: center; font: var(--meta)">the keyboard you already use</div>
+    </div>
+    <p class="note"><b>Found, as you type.</b> The control shows how many. The nearest one sits above the field: what kind, and the fix. Press it and it is fixed; the cross leaves it.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0"><div class="dim"><div class="dim"><div class="chat">Can you send pricing first?</div><div class="chat me">Yes, I’ll bring the board paper.</div></div></div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); font: var(--text); margin-top: var(--close)">happy <mark>birtday</mark> ingred, its friday</div><div class="floatcard" style="margin: var(--group) calc(-1 * var(--side)) 0; border-radius: var(--corner) var(--corner) 0 0; padding: var(--apart) var(--side) var(--group)"><div style="display:flex; align-items:baseline; gap: var(--inside); padding: var(--inside) 0; border-bottom: var(--hair) solid var(--line)"><span class="small" style="width:4.5rem">Spelling</span><span class="text" style="margin:0; flex:1"><s>birtday</s> <mark>birthday</mark></span><span class="small">✕</span></div><div style="display:flex; align-items:baseline; gap: var(--inside); padding: var(--inside) 0; border-bottom: var(--hair) solid var(--line)"><span class="small" style="width:4.5rem">Yours</span><span class="text" style="margin:0; flex:1"><s>ingred</s> <mark>Ingrid</mark></span><span class="small">✕</span></div><div style="display:flex; align-items:baseline; gap: var(--inside); padding: var(--inside) 0; border-bottom: var(--hair) solid var(--line)"><span class="small" style="width:4.5rem">Marks</span><span class="text" style="margin:0; flex:1"><s>its</s> <mark>it’s</mark></span><span class="small">✕</span></div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); margin-top: var(--apart)"><span class="button wide">Editor</span><span class="button loud wide">Fix all</span></div></div></div>
+      
+    </div>
+    <p class="note"><b>All of them.</b> Press the count. Spelling, grammar, marks, and “Yours”, which is your style sheet. Press a row to fix it. “Editor” is the larger review, and the only step where words leave the phone.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0; position:relative"><span style="position:absolute; left:0; top: 1rem; display:flex; flex-direction:column; gap: var(--close); padding: var(--close); background: var(--float); box-shadow: var(--lift); border-radius: 0 var(--pill) var(--pill) 0"><span class="control s" style="border-color: var(--ink); position:relative"><span class="label">✓</span></span><span class="control s open"><svg width="20" height="20"><use href="#stop"/></svg></span></span><div class="dim"><div class="chat">Can you send pricing first?</div><div class="chat me">Yes, I’ll bring the board paper.</div></div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); font: var(--text); margin-top: var(--close)">Happy birthday Ingrid, it’s Friday. <span class="soft">and I will bring the</span></div></div>
+      <div class="dim" style="height: var(--reach); flex: none; background: var(--line); display: grid; place-items: center; font: var(--meta)">the keyboard you already use</div>
+    </div>
+    <p class="note"><b>Speaking into it.</b> The same control. The ring fills, the words arrive in the field, and they are checked like typed ones.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:0"><div class="dim"><div class="chat">Can you send pricing first?</div><div class="chat me">Yes, I’ll bring the board paper.</div></div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--round); padding: var(--inside); font: var(--text); margin-top: var(--close)">Yes, <span style="border-left: 2px solid var(--ink)">&nbsp;</span></div></div>
+      <div class="reach" style="background: var(--sheet); box-shadow: inset 0 var(--hair) 0 var(--line)"><div class="keys"><span class="button bare"><svg width="20" height="20"><use href="#keys"/></svg>Keys</span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span class="control s"><span class="label">✓</span></span></div></div>
+    </div>
+    <p class="note"><b>The keyboard.</b> One key, for when you want Erle as the keyboard. It is the reach band and nothing else.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="where">Home screen and shade</span></div>
+      <div class="page" style=""><div class="floatcard" style="display:flex; align-items:center; gap: var(--apart); margin-top: var(--apart)"><span class="control s "><svg width="20" height="20"><use href="#mic"/></svg></span><span class="label ">Ready</span></div><div class="floatcard" style="display:flex; align-items:center; gap: var(--apart); margin-top: var(--apart)"><span class="control s open"><svg width="20" height="20"><use href="#stop"/></svg></span><span class="label live">Listening</span></div><div class="floatcard" style="display:flex; align-items:center; gap: var(--apart); margin-top: var(--apart)"><span class="control s "><svg width="20" height="20"><use href="#mic"/></svg></span><span class="label ">Typed</span></div><div class="floatcard" style="display:flex; align-items:center; gap: var(--apart); margin-top: var(--apart)"><span class="control s "><svg width="20" height="20"><use href="#mic"/></svg></span><span class="label ">No answer · kept</span></div></div>
+      <div class="reach"></div>
+    </div>
+    <p class="note"><b>Home screen and shade.</b> The same control, with how it stands in a word.</p>
+  </div>
+</div>
+
+<h3>Set up</h3>
+<p>Once. One question a screen, and each proves its answer before moving on.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">1 of 3</span></div>
+      <div class="page" style=""><p class="title">Can it hear you?</p><div style="margin-top: var(--group)"><svg width="200" height="200" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="84" fill="none" stroke="var(--live)" stroke-width="10"/><text x="100" y="116" text-anchor="middle" style="font: var(--heads) 48px/1 var(--display); fill: var(--ink); font-feature-settings: 'tnum'"></text></svg></div><p class="said" style="text-align:center">“testing one two”</p></div>
+      <div class="reach"><span class="button loud wide">Next</span></div>
+    </div>
+    <p class="note"><b>1 · Hearing.</b> It does not accept a permission. It accepts having heard you.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">2 of 3</span></div>
+      <div class="page" style=""><p class="title">Where is the laptop?</p><p class="label" style="margin: var(--group) 0 0">Address</p><div class="field">100.64.0.12:8439</div><p class="label" style="margin: var(--apart) 0 0">Key</p><div class="field">••••••••••••••••••••••</div><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Answers</span></span><span class="small">✓</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Key</span></span><span class="small">✓</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Folder</span></span><span class="small">✓</span></div></div></div>
+      <div class="reach"><span class="button loud wide">Next</span></div>
+    </div>
+    <p class="note"><b>2 · The laptop.</b> One address and one key, where there were four addresses. It does not accept a plausible address; it accepts one that answered.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">3 of 3</span></div>
+      <div class="page" style=""><p class="title">Where else?</p><p class="meta">All optional</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto; align-items:center"><span class="name">Floating control</span><span class="button" style="height: 2.25rem; padding: 0 var(--apart); font: var(--label)">Turn on</span></div><div class="rowi" style="grid-template-columns: 1fr auto; align-items:center"><span class="name">Keyboard</span><span class="button" style="height: 2.25rem; padding: 0 var(--apart); font: var(--label)">Turn on</span></div><div class="rowi" style="grid-template-columns: 1fr auto; align-items:center"><span class="name">Home screen</span><span class="button" style="height: 2.25rem; padding: 0 var(--apart); font: var(--label)">Add</span></div><div class="rowi" style="grid-template-columns: 1fr auto; align-items:center"><span class="name">Pen</span><span class="button" style="height: 2.25rem; padding: 0 var(--apart); font: var(--label)">On</span></div><div class="rowi" style="grid-template-columns: 1fr auto; align-items:center"><span class="name">Editor</span><span class="button" style="height: 2.25rem; padding: 0 var(--apart); font: var(--label)">On</span></div></div></div>
+      <div class="reach"><span class="button loud wide">Done</span></div>
+    </div>
+    <p class="note"><b>3 · Where else.</b> Optional things say so, and each says in a line what it is for.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#back"/></svg></span><span class="where">Laptop</span></div>
+      <div class="page" style=""><p class="title">Ready?</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Microphone</span></span><span class="small">✓</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Laptop</span></span><span class="small">✓</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Key</span></span><span class="small">✓</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Folder</span></span><span class="small">✓</span></div></div></div>
+      <div class="reach"><span class="button wide">Set up again</span></div>
+    </div>
+    <p class="note"><b>Ready?</b> The old settings screen and the old checks screen are one: each setting is shown with whether it works now. A row that fails says what to do in its second line. Behind the sign at the top right.</p>
+  </div>
+</div>
+
+<h2>Ideas: the pen</h2>
+<p>The pen is for the third job. Speaking gets the thoughts out; the pen puts them in order. Nothing is written for you in either: the sentences are the ones you said, and the pen only says which belong together, what they are called, and what comes first. Three ways in, and what comes out of all of them.</p>
+<div class="row">
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Board paper · map</span><span class="icon"><svg><use href="#more"/></svg></span></div>
+      <div class="page">
+        <div class="canvas">
+          <div class="card" style="left: .5rem; top: 2.75rem">The lira moved twenty per cent.</div>
+          <div class="card" style="left: 1.25rem; top: 6.5rem">We do not reprice until April.</div>
+          <div class="card" style="left: 8.5rem; top: 12.25rem">Istanbul goes live on the ninth.</div>
+          <div class="card" style="left: 8rem; top: 16rem">Nobody on the board has been told.</div>
+          <div class="card" style="left: .5rem; top: 21.625rem">The hiring section runs long.</div>
+          <div class="card" style="left: 1.25rem; top: 25.375rem">Two roles open since May.</div>
+          <svg class="pen" viewBox="0 0 312 480" aria-hidden="true">
+            <path d="M4 38 C50 26 160 28 190 46 C204 76 200 150 186 166 C140 178 30 176 6 162 C-6 130 -6 66 6 36"/>
+            <text x="206" y="76">Pricing</text>
+            <circle cx="296" cy="70" r="11"/><text x="291" y="76" style="font-size: 1rem">1</text>
+            <path d="M190 124 C222 130 236 152 238 184 M228 172 L238 186 L248 172"/>
+            <path d="M124 190 C170 178 284 182 308 200 C318 230 316 300 304 320 C258 332 150 330 126 314 C114 284 114 220 126 188"/>
+            <text x="6" y="268">Go-live</text>
+            <circle cx="92" cy="262" r="11"/><text x="87" y="268" style="font-size: 1rem">2</text>
+            <path d="M4 342 C50 330 160 332 190 350 C204 380 200 452 186 468 C140 480 30 478 6 464 C-6 432 -6 370 6 340"/>
+            <text x="206" y="418">Hiring</text>
+            <circle cx="290" cy="412" r="11"/><text x="285" y="418" style="font-size: 1rem">3</text>
+          </svg>
+        </div>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside); gap: var(--close)">
+        <div class="line">Circle to group · write to name · number to order</div>
+        <span class="button loud wide">To writing</span>
+      </div>
+    </div>
+    <p class="note"><b>A · The map.</b> Each thing you said is a card, in your words. Circle some and they are a section. Write beside the circle and that is its heading, in your hand. Number the circles, or draw a line from one to the next, and that is the order. A finger moves the canvas; only the pen draws.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">This morning</span></div>
+      <div class="page">
+        <p class="title">This morning</p>
+        <p class="meta">61 things said · every word yours</p>
+        <div class="rows marked" style="margin-top: var(--group); position: relative">
+          <div class="rowi"><span class="small">08:02</span><span class="text">The lira moved twenty per cent.</span><span></span></div>
+          <div class="rowi"><span class="small">08:03</span><span class="text">We do not reprice until April.</span><span></span></div>
+          <div class="rowi"><span class="small">08:09</span><span class="text">The hiring section runs long.</span><span></span></div>
+          <div class="rowi"><span class="small">08:14</span><span class="text soft">um where was I</span><span></span></div>
+          <div class="rowi"><span class="small">08:15</span><span class="text">Istanbul goes live on the ninth.</span><span></span></div>
+          <svg class="pen" width="360" height="440" aria-hidden="true">
+            <path d="M98 10 C86 12 86 22 88 60 C90 80 82 86 78 88 C84 90 90 96 88 116 C86 150 86 164 98 166"/>
+            <text x="258" y="94" style="font-size: 1.05rem">Pricing</text>
+            <path d="M338 204 C350 270 350 380 340 428 M330 416 L339 430 L350 418"/>
+            <path d="M96 296 C150 288 200 300 250 292"/>
+            <path d="M98 362 C88 364 88 372 89 388 C90 396 84 398 80 396 C86 398 90 402 89 412 C88 424 88 430 98 432"/>
+            <text x="254" y="402" style="font-size: 1.05rem">Go-live</text>
+          </svg>
+        </div>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside); gap: var(--close)">
+        <div class="line">Bracket to group · strike to leave out · arrow to move</div>
+        <span class="button loud wide">To writing</span>
+      </div>
+    </div>
+    <p class="note"><b>B · Marks in the margin.</b> The same decisions, made the way a manuscript is marked up, in the list you already have. A bracket in the margin column groups rows, a word beside it names them, a line through a row leaves it out, an arrow moves it (here, Hiring goes to the end). Needs no canvas, so it suits a phone held in one hand.</p>
+  </div>
+
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Board paper · from a photo</span></div>
+      <div class="page">
+        <svg viewBox="0 0 312 190" style="width: 100%; border-radius: var(--round); background: var(--mark); margin-top: var(--close)" aria-hidden="true">
+          <g transform="rotate(-3 156 95)" style="fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round">
+            <rect x="26" y="14" width="260" height="162" rx="3" style="fill: var(--sheet); stroke: none"/>
+            <ellipse cx="156" cy="94" rx="44" ry="18"/>
+            <path d="M118 84 C96 70 86 60 78 50 M194 84 C214 72 226 62 234 52 M156 112 C156 126 156 134 156 142"/>
+            <ellipse cx="72" cy="40" rx="34" ry="14"/><ellipse cx="240" cy="42" rx="36" ry="14"/><ellipse cx="156" cy="154" rx="34" ry="13"/>
+            <g class="hand" style="stroke: none; fill: var(--ink); font-size: .8rem"><text x="126" y="99">Board paper</text><text x="50" y="45">Pricing</text><text x="216" y="47">Go-live</text><text x="136" y="159">Hiring</text></g>
+          </g>
+        </svg>
+        <p class="meta" style="margin-top: var(--apart)">Read from your sketch. Press one to put it right.</p>
+        <div class="rows" style="margin-top: var(--close)">
+          <div class="rowi"><span class="small">1</span><span class="name">Pricing</span><span class="small">2 things said</span></div>
+          <div class="rowi"><span class="small">2</span><span class="name">Go-live</span><span class="small">2</span></div>
+          <div class="rowi"><span class="small">3</span><span class="name">Hiring</span><span class="small">none yet</span></div>
+        </div>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside); gap: var(--close)">
+        <div class="line">Your sketch is the plan · say things into it</div>
+        <span class="button loud wide">Use these headings</span>
+      </div>
+    </div>
+    <p class="note"><b>C · A photo of a sketch.</b> Draw the plan on paper first, photograph it, and the words you wrote become the headings. The photo is kept beside them. Then you walk and talk into a plan that already exists. A big model reads the photo, which means the photo leaves the phone for that one step. It reads; it does not add. If it reads a word wrong, you press it and write it again.</p>
+  </div>
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Board paper</span><span class="icon"><svg><use href="#more"/></svg></span></div>
+      <div class="page">
+        <p class="title">Board paper</p>
+        <p class="meta">Order and headings by pen · every word yours</p>
+        <p class="heading">Pricing</p>
+        <p class="text">The lira moved twenty per cent. We do not reprice until April.</p>
+        <p class="heading">Go-live</p>
+        <p class="text">Istanbul goes live on the ninth. Nobody on the board has been told.</p>
+        <p class="heading">Hiring</p>
+        <p class="text">The hiring section runs long. Two roles open since May.</p>
+        <p class="meta" style="margin-top: var(--group)">Left out: 1 thing said. It is still in This morning.</p>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside)">
+        <div class="keys" style="grid-template-columns: 1fr 1fr"><span class="button bare"><svg width="20" height="20"><use href="#undo"/></svg>Undo</span><span class="button">Back to the map</span></div>
+      </div>
+    </div>
+    <p class="note"><b>To writing.</b> What comes out of any of them. Your sentences, in the order you gave them, under headings you wrote. Nothing is joined up, smoothed or summarised. What you left out is not deleted: it stays in the record of the walk.</p>
+  </div>
+
+</div>
+
+<h2>Ideas: the editor</h2>
+<p>The big model does what an editor does in publishing: it reads, marks, asks, suggests another word, suggests another order. You answer each one. Nothing changes until you do, and “stet” leaves it as you said it.</p>
+<div class="row">
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Board paper · 3 suggestions</span><span class="icon"><svg><use href="#more"/></svg></span></div>
+      <div class="page">
+        <p class="heading" style="margin-top: var(--close)">Pricing</p>
+        <p class="text">The lira moved twenty per cent against us in March. We do not reprice until <s>March</s> <mark>April</mark>.</p>
+        <p class="meta" style="margin-top: var(--close)">Query · You say April in Go-live. Which?</p>
+        <p class="text" style="margin-top: var(--apart)">That is a <s>big</s> <mark>serious</mark> problem for the board.</p>
+        <p class="meta" style="margin-top: var(--close)">Another word · you said “big” three times here</p>
+        <p class="heading">Go-live</p>
+        <p class="text">Istanbul goes live on the ninth.</p>
+        <p class="meta" style="margin-top: var(--close)">Structure · the board hears this first. Move it above Pricing?</p>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside); gap: var(--close)">
+        <div class="line">1 of 3 · until March → until April</div>
+        <div class="keys" style="grid-template-columns: 1fr 1fr"><span class="button">Stet</span><span class="button loud">Accept</span></div>
+      </div>
+    </div>
+    <p class="note"><b>Suggestions.</b> Four kinds: a correction, a query, another word, another structure. What stood is struck and what is offered is marked. One at a time, two answers where the thumb is. The editor never makes the change itself.</p>
+  </div>
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Board paper · whose words</span></div>
+      <div class="page">
+        <p class="title">Whose words</p>
+        <p class="meta">214 words</p>
+        <div class="rows" style="margin-top: var(--group)">
+          <div class="rowi"><span class="small">209</span><span class="name">As you said them</span><span></span></div>
+          <div class="rowi"><span class="small">3</span><span class="name">Written by hand</span><span></span></div>
+          <div class="rowi"><span class="small">2</span><span class="name">Editor’s, accepted</span><span></span></div>
+          <div class="rowi"><span class="small">0</span><span class="name">Anyone else’s</span><span></span></div>
+        </div>
+        <p class="meta" style="margin-top: var(--group)">Press a row to see the words. An accepted mark can be taken back.</p>
+      </div>
+      <div class="reach" style="height: auto; padding-top: var(--inside)"><span class="button wide">Style sheet</span></div>
+    </div>
+    <p class="note"><b>Whose words.</b> The answer to the main job, as a count. The last row is always nought, and the document can show why.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 0">
+        <div class="dim">
+          <div class="chat">Can you send pricing first?</div>
+          <div class="chat me">Yes, I’ll bring the board paper.</div>
+        </div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--corner); padding: var(--inside) var(--apart); font: var(--text); margin-top: var(--close)">pricing goes out friday i think, ingred has the big list and its a big job</div>
+        <div style="display: flex; align-items: center; gap: var(--inside); justify-content: flex-end; margin: var(--apart) 0">
+          <span class="floatcard label">Review this field</span>
+          <span class="control s" style="background: var(--float); box-shadow: var(--lift); border-color: var(--ink)"><svg><use href="#mic"/></svg></span>
+        </div>
+      </div>
+      <div class="dim" style="height: 12rem; flex: none; background: var(--line); display: grid; place-items: center; font: var(--meta)">the keyboard you already use</div>
+    </div>
+    <p class="note"><b>Review, asked for.</b> Beside the control that takes words, one that reviews what is in the field. Erle reads that one field when you press it, and at no other time. It never reads a password field.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 0">
+        <div class="dim">
+          <div class="chat">Can you send pricing first?</div>
+          <div class="chat me">Yes, I’ll bring the board paper.</div>
+        </div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--corner); padding: var(--inside) var(--apart); font: var(--text); margin-top: var(--close)">pricing goes out friday i think, <s>ingred</s> <mark>Ingrid</mark> has the big list and its a big job</div><div class="floatcard" style="margin: var(--apart) calc(-1 * var(--side)) 0; border-radius: var(--corner) var(--corner) 0 0; padding: var(--apart) var(--side) var(--group)">
+          <div class="label">Review · 1 of 4</div>
+          <div class="meta">Style sheet · Ingrid, as you write it</div>
+          <p class="text" style="margin: var(--apart) 0">… i think, <s>ingred</s> <mark>Ingrid</mark> has the big list …</p>
+          <div class="keys" style="grid-template-columns: 1fr 1fr"><span class="button">Stet</span><span class="button loud">Accept</span></div>
+          <div class="meta" style="text-align: center; margin-top: var(--inside)">Accept all corrections · Done</div></div>
+      </div>
+    </div>
+    <p class="note"><b>The review sheet.</b> A sheet over the app, where the keyboard was. One suggestion at a time: what kind it is, the words around it, what stood and what is offered. Accept writes it into the field at once; Stet leaves it. Corrections can be taken in one go; another word and another structure are always answered one by one.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 0">
+        <div class="dim">
+          <div class="chat">Can you send pricing first?</div>
+          <div class="chat me">Yes, I’ll bring the board paper.</div>
+        </div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--corner); padding: var(--inside) var(--apart); font: var(--text); margin-top: var(--close)">Pricing goes out Friday, I think. Ingrid has the big list and it’s a big job.</div><div class="floatcard" style="margin: var(--apart) calc(-1 * var(--side)) 0; border-radius: var(--corner) var(--corner) 0 0; padding: var(--apart) var(--side) var(--group)">
+          <div class="label">Review · 4 of 4</div>
+          <div class="meta">Another word · “big” twice in one sentence</div>
+          <p class="text" style="margin: var(--apart) 0">… and it’s a <s>big</s> job.</p>
+          <div style="display: flex; gap: var(--close); flex-wrap: wrap; margin-bottom: var(--apart)"><span class="button">long</span><span class="button">slow</span><span class="button">heavy</span></div>
+          <div class="keys" style="grid-template-columns: 1fr 1fr"><span class="button loud">Stet</span><span class="button bare"><svg width="20" height="20"><use href="#mic"/></svg>Say it</span></div></div>
+      </div>
+    </div>
+    <p class="note"><b>Another word.</b> The editor offers a few and picks none. Stet is the likely answer here, so it is the filled button. “Say it” lets you give your own word by voice, which is the one that sounds like you.</p>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="top"><span class="icon"><svg><use href="#back"/></svg></span><span class="where">Ingrid</span></div>
+      <div class="page" style="display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 0">
+        <div class="dim">
+          <div class="chat">Can you send pricing first?</div>
+          <div class="chat me">Yes, I’ll bring the board paper.</div>
+        </div><div style="background: var(--sheet); box-shadow: inset 0 0 0 var(--hair) var(--edge); border-radius: var(--corner); padding: var(--inside) var(--apart); font: var(--text); margin-top: var(--close)">pricing goes out friday i think, ingred has the big list and its a big job</div><div class="floatcard" style="margin: var(--apart) calc(-1 * var(--side)) 0; border-radius: var(--corner) var(--corner) 0 0; padding: var(--apart) var(--side) var(--group)">
+          <div class="label">Before the first review</div>
+          <p class="text" style="margin: var(--close) 0 var(--apart)">The words in this field go to the editor, which is not on this phone. Nothing else on the screen does.</p>
+          <div class="keys" style="grid-template-columns: 1fr 1fr"><span class="button">Not now</span><span class="button loud">Review</span></div></div>
+      </div>
+    </div>
+    <p class="note"><b>The first time.</b> Said once, in plain words: what leaves the phone and what does not. If an app will not let its field be changed, the sheet says so and puts the reviewed text on the clipboard instead.</p>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

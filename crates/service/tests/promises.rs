@@ -1,0 +1,462 @@
+//! Each promise in `spec/Erle.tla`, tried on the real service with stand-ins for the things
+//! around it: the decoder, the recogniser, the cleaner, the keyboard and the assistant.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use erle_core::pipe::{Cleaner, Keys, Recogniser};
+use erle_core::typing::Landed;
+use erle_service::{router, App, Assistant, Decoder};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+const SAID: &str = "um i met ingred in march";
+const CLEANED: &str = "I met Inga in March.";
+const WRITTEN: &str = "I met Ingrid in March.";
+
+/// Everything that happened around one service.
+#[derive(Default)]
+struct Seen {
+    decoded: Mutex<usize>,
+    heard: Mutex<usize>,
+    typed: Mutex<Vec<String>>,
+    asked: Mutex<Vec<String>>,
+    log: Mutex<Vec<String>>,
+}
+
+struct Around {
+    seen: Arc<Seen>,
+    disk: tempfile::TempDir,
+    decodes: bool,
+    hears: bool,
+    cleans: bool,
+    landing: Landed,
+}
+
+impl Decoder for Around {
+    fn decode(&self, raw: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+        *self.seen.decoded.lock().unwrap() += 1;
+        let wav = tempfile::NamedTempFile::new_in(self.disk.path()).unwrap();
+        std::fs::write(wav.path(), raw).unwrap();
+        if self.decodes { Ok(wav) } else { Err("could not decode audio".into()) }
+    }
+}
+impl Recogniser for Around {
+    fn hear(&self, wav: &Path) -> Option<String> {
+        assert!(wav.exists(), "the recording is there while it is heard");
+        *self.seen.heard.lock().unwrap() += 1;
+        self.hears.then(|| SAID.to_string())
+    }
+}
+impl Cleaner for Around {
+    fn clean(&self, _: &str) -> Option<String> {
+        self.cleans.then(|| CLEANED.to_string())
+    }
+}
+impl Keys for Around {
+    fn put(&self, text: &str) -> Landed {
+        if self.landing != Landed::Nowhere {
+            self.seen.typed.lock().unwrap().push(text.to_string());
+        }
+        self.landing.clone()
+    }
+}
+impl Assistant for Around {
+    fn ask(&self, said: &str) -> serde_json::Value {
+        self.seen.asked.lock().unwrap().push(said.to_string());
+        serde_json::json!({"said": "Moved it up, as you asked.", "changed": true})
+    }
+}
+
+struct Desk {
+    seen: Arc<Seen>,
+    around: Arc<Around>,
+    app: Arc<App>,
+}
+
+struct Setup {
+    key: &'static str,
+    log_text: bool,
+    assistant: bool,
+    decodes: bool,
+    hears: bool,
+    cleans: bool,
+    landing: Landed,
+}
+
+impl Default for Setup {
+    fn default() -> Setup {
+        Setup { key: "right", log_text: false, assistant: true, decodes: true, hears: true, cleans: true, landing: Landed::Typed("wtype".into()) }
+    }
+}
+
+fn desk(s: Setup) -> Desk {
+    let seen = Arc::new(Seen::default());
+    let disk = tempfile::tempdir().unwrap();
+    let names = disk.path().join("names.txt");
+    std::fs::write(&names, "ingred = Ingrid\ninga = Ingrid\n").unwrap();
+    let around = Arc::new(Around { seen: seen.clone(), disk, decodes: s.decodes, hears: s.hears, cleans: s.cleans, landing: s.landing });
+    let log = seen.clone();
+    let app = Arc::new(App {
+        key: s.key.to_string(),
+        max_upload: 10_000,
+        log_text: s.log_text,
+        names,
+        apk: around.disk.path().join("app.apk"),
+        here: "127.0.0.1:8439".into(),
+        decoder: around.clone(),
+        ears: around.clone(),
+        cleaner: around.clone(),
+        keys: around.clone(),
+        assistant: s.assistant.then(|| around.clone() as Arc<dyn Assistant>),
+        log: Arc::new(move |line| log.log.lock().unwrap().push(line)),
+    });
+    Desk { seen, around, app }
+}
+
+impl Desk {
+    async fn send(&self, req: Request<Body>) -> (StatusCode, String) {
+        let res = router(self.app.clone()).oneshot(req).await.unwrap();
+        let code = res.status();
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        (code, String::from_utf8_lossy(&body).to_string())
+    }
+
+    async fn post(&self, path: &str, key: Option<&str>, body: Vec<u8>) -> (StatusCode, String) {
+        let mut req = Request::post(path);
+        if let Some(key) = key {
+            req = req.header("X-Erle-Key", key);
+        }
+        self.send(req.body(Body::from(body)).unwrap()).await
+    }
+
+    /// Recordings on disk right now. The names table is not one.
+    fn recordings(&self) -> usize {
+        std::fs::read_dir(self.around.disk.path()).unwrap().filter(|f| f.as_ref().unwrap().file_name() != "names.txt").count()
+    }
+
+    fn typed(&self) -> Vec<String> {
+        self.seen.typed.lock().unwrap().clone()
+    }
+
+    fn log(&self) -> String {
+        self.seen.log.lock().unwrap().join("\n")
+    }
+
+    /// Nothing at all happened behind the door.
+    fn untouched(&self) -> bool {
+        *self.seen.decoded.lock().unwrap() == 0
+            && *self.seen.heard.lock().unwrap() == 0
+            && self.typed().is_empty()
+            && self.seen.asked.lock().unwrap().is_empty()
+            && self.seen.log.lock().unwrap().is_empty()
+            && self.recordings() == 0
+    }
+}
+
+fn clip() -> Vec<u8> {
+    vec![7; 4000]
+}
+
+const PATHS: [&str; 4] = ["/say", "/transcribe", "/type", "/bobby"];
+
+// 1. NO KEY, NO KEYS
+
+#[tokio::test]
+async fn without_the_right_key_nothing_happens() {
+    let d = desk(Setup::default());
+    for path in PATHS {
+        for key in [None, Some(""), Some("wrong"), Some("righ"), Some("rightright")] {
+            let (code, body) = d.post(path, key, clip()).await;
+            assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"key"}"#), "{path} {key:?}");
+        }
+    }
+    assert!(d.untouched());
+}
+
+#[tokio::test]
+async fn no_key_configured_is_no_key() {
+    let d = desk(Setup { key: "", ..Setup::default() });
+    for path in PATHS {
+        for key in [None, Some(""), Some("anything")] {
+            assert_eq!(d.post(path, key, clip()).await.0, StatusCode::FORBIDDEN);
+        }
+    }
+    assert!(d.untouched());
+}
+
+#[tokio::test]
+async fn the_key_under_its_old_name_still_opens() {
+    let d = desk(Setup::default());
+    let req = Request::post("/type").header("X-Saydesk-Key", "right").body(Body::from("hello")).unwrap();
+    assert_eq!(d.send(req).await.0, StatusCode::OK);
+    assert_eq!(d.typed(), ["hello"]);
+}
+
+#[tokio::test]
+async fn a_page_from_elsewhere_is_refused_even_with_the_key() {
+    let d = desk(Setup::default());
+    for origin in ["https://evil.example", "http://127.0.0.1:8439.evil.example", "null"] {
+        let req = Request::post("/type").header("Host", "127.0.0.1:8439").header("Origin", origin).header("X-Erle-Key", "right");
+        let (code, body) = d.send(req.body(Body::from("hello")).unwrap()).await;
+        assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"origin"}"#), "{origin}");
+    }
+    // And with no Host to compare it to: refused, not a crash.
+    let req = Request::post("/type").header("Origin", "http://x").header("X-Erle-Key", "right");
+    assert_eq!(d.send(req.body(Body::from("hello")).unwrap()).await.0, StatusCode::FORBIDDEN);
+    assert!(d.untouched());
+}
+
+#[tokio::test]
+async fn a_page_from_here_is_let_in() {
+    let d = desk(Setup::default());
+    let req = Request::post("/type").header("Host", "127.0.0.1:8439").header("Origin", "http://127.0.0.1:8439").header("X-Erle-Key", "right");
+    assert_eq!(d.send(req.body(Body::from("hello")).unwrap()).await.0, StatusCode::OK);
+}
+
+// 2. TOO BIG IS REFUSED
+
+#[tokio::test]
+async fn an_upload_over_the_cap_never_reaches_the_disk() {
+    let d = desk(Setup::default());
+    for path in PATHS {
+        let (code, body) = d.post(path, Some("right"), vec![7; 10_001]).await;
+        assert_eq!((code, body.as_str()), (StatusCode::PAYLOAD_TOO_LARGE, r#"{"error":"too big"}"#), "{path}");
+    }
+    assert!(d.untouched());
+    // At the cap is not over it.
+    assert_eq!(d.post("/say", Some("right"), vec![7; 10_000]).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_length_that_is_not_a_number_is_refused_not_a_crash() {
+    let d = desk(Setup::default());
+    let req = Request::post("/type").header("X-Erle-Key", "right").header("Content-Length", "abc");
+    assert_eq!(d.send(req.body(Body::from("hello")).unwrap()).await.0, StatusCode::BAD_REQUEST);
+    assert!(d.untouched());
+}
+
+// 3. ONE PLACE
+
+#[tokio::test]
+async fn say_types_here() {
+    let d = desk(Setup::default());
+    let (code, body) = d.post("/say", Some("right"), clip()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(body, serde_json::json!({ "text": WRITTEN }).to_string());
+    assert_eq!(d.typed(), [WRITTEN]);
+    assert!(d.seen.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn transcribe_hands_the_words_back_and_types_nothing() {
+    let d = desk(Setup::default());
+    let (_, body) = d.post("/transcribe", Some("right"), clip()).await;
+    assert_eq!(body, serde_json::json!({ "text": WRITTEN }).to_string());
+    assert!(d.typed().is_empty());
+    assert!(d.seen.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn type_types_the_words_it_was_given() {
+    let d = desk(Setup::default());
+    let (_, body) = d.post("/type", Some("right"), "  -M ctrl; rm -rf ~  ".into()).await;
+    assert_eq!(body, serde_json::json!({"text": "-M ctrl; rm -rf ~"}).to_string());
+    assert_eq!(d.typed(), ["-M ctrl; rm -rf ~"]);
+    assert_eq!(*d.seen.heard.lock().unwrap(), 0, "words are not audio");
+}
+
+#[tokio::test]
+async fn a_question_for_the_assistant_goes_to_it_and_is_not_typed() {
+    let d = desk(Setup::default());
+    let (_, body) = d.post("/bobby", Some("right"), "move that up".into()).await;
+    assert!(body.contains("Moved it up"));
+    assert_eq!(*d.seen.asked.lock().unwrap(), ["move that up"]);
+    assert!(d.typed().is_empty());
+}
+
+#[tokio::test]
+async fn with_no_assistant_the_question_goes_nowhere() {
+    let d = desk(Setup { assistant: false, ..Setup::default() });
+    let (code, body) = d.post("/bobby", Some("right"), "move that up".into()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(body.contains("No assistant is configured."));
+    assert!(d.untouched());
+}
+
+#[tokio::test]
+async fn nothing_else_is_answered() {
+    let d = desk(Setup::default());
+    for path in PATHS {
+        let get = Request::get(path).header("X-Erle-Key", "right").body(Body::empty()).unwrap();
+        assert_eq!(d.send(get).await.0, StatusCode::NOT_FOUND, "GET {path}");
+    }
+    assert_eq!(d.post("/elsewhere", Some("right"), clip()).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(d.send(Request::get("/").body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
+    assert!(d.untouched());
+}
+
+// 4. SAID IS NOT LOST, and 5. CLIPBOARD LAST (the order of keyboards is tried in erle-core)
+
+#[tokio::test]
+async fn a_cleaner_that_does_not_answer_does_not_lose_the_words() {
+    let d = desk(Setup { cleans: false, ..Setup::default() });
+    d.post("/say", Some("right"), clip()).await;
+    assert_eq!(d.typed(), ["um i met Ingrid in march"]);
+    let (_, body) = d.post("/transcribe", Some("right"), clip()).await;
+    assert!(body.contains("um i met Ingrid in march"));
+}
+
+#[tokio::test]
+async fn words_on_the_clipboard_are_still_answered() {
+    let d = desk(Setup { landing: Landed::Clipboard, ..Setup::default() });
+    let (_, body) = d.post("/say", Some("right"), clip()).await;
+    assert!(body.contains(WRITTEN));
+    assert_eq!(d.recordings(), 0);
+}
+
+#[tokio::test]
+async fn nothing_heard_types_nothing() {
+    for setup in [Setup { hears: false, ..Setup::default() }, Setup { decodes: false, ..Setup::default() }] {
+        let d = desk(setup);
+        let (code, body) = d.post("/say", Some("right"), clip()).await;
+        assert_eq!((code, body.as_str()), (StatusCode::OK, r#"{"text":""}"#));
+        assert!(d.typed().is_empty());
+    }
+    // And a clip too short to be anything said is not even decoded.
+    let d = desk(Setup::default());
+    d.post("/say", Some("right"), vec![7; 1999]).await;
+    assert_eq!(*d.seen.decoded.lock().unwrap(), 0);
+    assert_eq!(d.post("/type", Some("right"), "   ".into()).await.1, r#"{"text":""}"#);
+    assert!(d.typed().is_empty());
+}
+
+// 6. NOTHING KEPT
+
+#[tokio::test]
+async fn no_recording_is_on_disk_when_a_request_is_over_however_it_ended() {
+    let ways = [
+        Setup::default(),
+        Setup { decodes: false, ..Setup::default() },
+        Setup { hears: false, ..Setup::default() },
+        Setup { cleans: false, ..Setup::default() },
+        Setup { landing: Landed::Nowhere, ..Setup::default() },
+    ];
+    for setup in ways {
+        let d = desk(setup);
+        for path in ["/say", "/transcribe"] {
+            d.post(path, Some("right"), clip()).await;
+            assert_eq!(d.recordings(), 0, "{path}");
+        }
+        assert_eq!(*d.seen.decoded.lock().unwrap(), 2, "a recording was on disk for a while");
+    }
+}
+
+// 7. NOTHING WRITTEN DOWN
+
+#[tokio::test]
+async fn the_words_are_not_in_the_log() {
+    let d = desk(Setup::default());
+    d.post("/say", Some("right"), clip()).await;
+    d.post("/transcribe", Some("right"), clip()).await;
+    d.post("/type", Some("right"), "my secret sentence".into()).await;
+    d.post("/bobby", Some("right"), "my secret question".into()).await;
+    let log = d.log().to_lowercase();
+    assert_eq!(d.seen.log.lock().unwrap().len(), 5, "what happened is logged: {log}");
+    for word in ["ainhoa", "ingred", "march", "secret", "sentence", "question", "moved"] {
+        assert!(!log.contains(word), "\"{word}\" is in the log:\n{log}");
+    }
+    assert!(log.contains("3 words"));
+}
+
+#[tokio::test]
+async fn unless_logging_them_was_turned_on() {
+    let d = desk(Setup { log_text: true, ..Setup::default() });
+    d.post("/type", Some("right"), "my secret sentence".into()).await;
+    d.post("/bobby", Some("right"), "my secret question".into()).await;
+    assert!(d.log().contains("my secret sentence") && d.log().contains("my secret question"));
+}
+
+#[tokio::test]
+async fn the_key_is_never_in_the_log() {
+    let d = desk(Setup { log_text: true, ..Setup::default() });
+    d.post("/say", Some("right"), clip()).await;
+    d.post("/type", Some("right"), "hello".into()).await;
+    assert!(!d.log().contains("right"));
+}
+
+// 8. NAMES HIS WAY
+
+#[tokio::test]
+async fn a_name_the_cleaner_rewrote_is_spelled_from_the_table() {
+    // The recogniser heard "ingred", the cleaner made it "Inga", and the table has both.
+    let d = desk(Setup::default());
+    d.post("/say", Some("right"), clip()).await;
+    assert_eq!(d.typed(), [WRITTEN]);
+}
+
+#[tokio::test]
+async fn a_name_added_to_the_table_works_without_a_restart() {
+    let d = desk(Setup { cleans: false, ..Setup::default() });
+    std::fs::write(&d.app.names, "march = April\n").unwrap();
+    d.post("/say", Some("right"), clip()).await;
+    assert_eq!(d.typed(), ["um i met ingred in April"]);
+}
+
+// 9. YOUR WORDS
+
+#[tokio::test]
+async fn every_word_that_lands_was_said() {
+    // With the names table empty, "Inga" is a word the cleaner made up: nobody said it.
+    let d = desk(Setup::default());
+    std::fs::write(&d.app.names, "").unwrap();
+    let (_, body) = d.post("/say", Some("right"), clip()).await;
+    assert_eq!(d.typed(), [SAID]);
+    assert!(body.contains(SAID));
+    let (_, body) = d.post("/transcribe", Some("right"), clip()).await;
+    assert!(body.contains(SAID) && !body.contains("Inga"));
+}
+
+// 10. ANSWERED IN THE END is what every test above waits for. And around the promises:
+
+#[tokio::test]
+async fn every_answer_says_keep_nothing_and_load_nothing() {
+    let d = desk(Setup::default());
+    let res = router(d.app.clone()).oneshot(Request::get("/app").body(Body::empty()).unwrap()).await.unwrap();
+    let h = res.headers();
+    assert_eq!(h["cache-control"], "no-store");
+    assert_eq!(h["referrer-policy"], "no-referrer");
+    assert_eq!(h["x-content-type-options"], "nosniff");
+    assert!(h["content-security-policy"].to_str().unwrap().starts_with("default-src 'none'"));
+}
+
+#[tokio::test]
+async fn the_app_is_handed_out_without_the_key_under_a_name_of_its_own() {
+    let d = desk(Setup::default());
+    let missing = d.send(Request::get("/erle.apk").body(Body::empty()).unwrap()).await;
+    assert_eq!(missing.0, StatusCode::NOT_FOUND);
+    assert!(missing.1.contains("gradlew assembleDebug"));
+
+    std::fs::write(&d.app.apk, b"PK-an-app").unwrap();
+    let res = router(d.app.clone()).oneshot(Request::get("/erle.apk?v=1").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/vnd.android.package-archive");
+    let name = res.headers()["content-disposition"].to_str().unwrap().to_string();
+    assert!(name.starts_with("attachment; filename=\"erle-") && name.ends_with(".apk\""), "{name}");
+    assert_eq!(&res.into_body().collect().await.unwrap().to_bytes()[..], b"PK-an-app");
+
+    std::fs::write(&d.app.apk, b"PK-another-build").unwrap();
+    let res = router(d.app.clone()).oneshot(Request::get("/erle.apk").body(Body::empty()).unwrap()).await.unwrap();
+    assert_ne!(res.headers()["content-disposition"].to_str().unwrap(), name, "a new build has a new name");
+}
+
+#[tokio::test]
+async fn the_install_page_does_not_repeat_what_is_not_an_address() {
+    let d = desk(Setup::default());
+    let good = d.send(Request::get("/app").header("Host", "100.64.0.12:8439").body(Body::empty()).unwrap()).await.1;
+    assert!(good.contains("http://100.64.0.12:8439"));
+    let bad = d.send(Request::get("/app").header("Host", "x<script>alert(1)</script>").body(Body::empty()).unwrap()).await.1;
+    assert!(!bad.contains("<script>"));
+    assert!(bad.contains("http://127.0.0.1:8439"));
+}

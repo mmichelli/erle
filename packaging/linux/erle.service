@@ -1,0 +1,19 @@
+# A user service: it types into your session, so it runs as you, after you log in.
+#
+#   install -Dm755 target/release/erle ~/.local/bin/erle
+#   install -Dm644 packaging/linux/erle.service ~/.config/systemd/user/erle.service
+#   install -Dm600 /dev/null ~/.config/erle/env      # then put ERLE_KEY=... and ERLE_BIND=... in it
+#   systemctl --user enable --now erle
+[Unit]
+Description=Erle: what the phone hears, typed here
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+EnvironmentFile=%h/.config/erle/env
+ExecStart=%h/.local/bin/erle
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

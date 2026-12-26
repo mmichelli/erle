@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Break Erle.tla in one deliberate way at a time, and see that TLC notices.
+
+A promise is only worth trusting when breaking it is caught.
+
+Usage: ./mutants.py /path/to/tla2tools.jar ["part of a name" ...]
+"""
+import os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# (what is broken, text to find, replacement, promises of which one must catch it)
+MUTANTS = [
+ ("with no key configured the door is open", "Opens(r) == env.keySet /\\ req[r].key", "Opens(r) == ~env.keySet \\/ req[r].key", {"NoKeyNoKeys"}),
+ ("the wrong key is let in", "Opens(r) == env.keySet /\\ req[r].key", "Opens(r) == env.keySet", {"NoKeyNoKeys"}),
+ ("an upload that is too big is taken", "IF Opens(r) /\\ ~req[r].big THEN \"in\"", "IF Opens(r) THEN \"in\"", {"TooBigIsRefused"}),
+ ("an upload that is too big is left hanging", "THEN \"in\" ELSE \"refused\"]", "THEN \"in\" ELSE IF req[r].big THEN \"away\" ELSE \"refused\"]", {"AnsweredInTheEnd"}),
+ ("words for the phone are typed here as well", "IF req[r].path = \"say\" THEN Land ELSE \"phone\"", "Land", {"OnePlace", "SaidIsNotLost"}),
+ ("a question for the assistant is typed here", "IF env.assistant THEN \"assistant\" ELSE \"nowhere\"", "Land", {"OnePlace"}),
+ ("the cleaner not answering loses the words", "         /\\ stage' = [stage EXCEPT ![r] = \"ready\"]",
+  "         /\\ stage' = [stage EXCEPT ![r] = IF answered THEN \"ready\" ELSE \"done\"]", {"SaidIsNotLost", "NothingKept"}),
+ ("no keyboard, and the clipboard is not tried", "ELSE IF env.clip THEN \"clipboard\" ELSE \"nowhere\"", "ELSE \"nowhere\"", {"SaidIsNotLost"}),
+ ("the clipboard is used though a keyboard works", "IF env.typer THEN \"typed\" ELSE IF env.clip THEN \"clipboard\" ELSE \"nowhere\"",
+  "IF env.clip THEN \"clipboard\" ELSE IF env.typer THEN \"typed\" ELSE \"nowhere\"", {"ClipboardLast"}),
+ ("a recording that cannot be decoded stays on disk", "DecodeFails(r) ==\n    /\\ stage[r] = \"decoding\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
+  "DecodeFails(r) ==\n    /\\ stage[r] = \"decoding\"\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
+ ("a recording nobody could hear stays on disk", "HearNothing(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
+  "HearNothing(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
+ ("a recording stays on disk after it is typed", "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ disk' = [disk EXCEPT ![r] = FALSE]",
+  "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ disk' = disk", {"NothingKept"}),
+ ("what was typed is logged with logging off", "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ stage'", "/\\ logged' = [logged EXCEPT ![r] = TRUE]\n    /\\ stage'", {"NothingWrittenDown"}),
+ ("a question for the assistant is logged with logging off", "env.assistant /\\ env.logText]", "env.assistant]", {"NothingWrittenDown"}),
+ ("a name the cleaner rewrote is left as it wrote it", "IF used /\\ rewrote THEN Fix(\"raw\") ELSE @", "IF used /\\ rewrote THEN \"raw\" ELSE @", {"NamesHisWay"}),
+ ("a word the cleaner made up is typed", "/\\ own' = [own EXCEPT ![r] = FALSE]", "/\\ own' = [own EXCEPT ![r] = answered /\\ invented]", {"YourWords"}),
+]
+
+def run(jar, d):
+    out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
+                          "-metadir", os.path.join(d, "states"), "-config", "Erle.cfg", "Erle"], cwd=d, capture_output=True, text=True).stdout
+    hit = set(re.findall(r"(?:Invariant|Action property|Temporal property) (\w+) (?:is|was) violated", out))
+    # Older versions do not say which: only this one is about what happens in the end.
+    if "Temporal properties were violated" in out: hit.add("AnsweredInTheEnd")
+    if not hit and "No error has been found" not in out:
+        hit.add("TLC-ERROR: " + " | ".join(l for l in out.splitlines() if "rror" in l or "violated" in l)[:300])
+    return hit
+
+def main():
+    jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
+    spec = open(os.path.join(HERE, "Erle.tla")).read()
+    for what, old, new, expect in MUTANTS:
+        if only and not any(o in what for o in only): continue
+        if spec.count(old) != 1:
+            print(f"BROKEN   {what}: its text is there {spec.count(old)} times"); survived += 1; continue
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "Erle.tla"), "w").write(spec.replace(old, new))
+            shutil.copy(os.path.join(HERE, "Erle.cfg"), d)
+            hit = run(jar, d)
+        ok = bool(hit & expect)
+        survived += not ok
+        print(f"{'caught  ' if ok else 'SURVIVED'} {what} -> {', '.join(sorted(hit)) or 'nothing'}", flush=True)
+    print(f"\n{survived} not caught as expected" if survived else "\nall mutants caught")
+    sys.exit(1 if survived else 0)
+
+main()

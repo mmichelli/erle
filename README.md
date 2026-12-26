@@ -1,1 +1,112 @@
-# erle
+# Erle
+
+Talk into your phone, and the words are typed on your laptop, into whatever window has focus.
+
+Everything runs on your own machines. The audio goes from the phone to the laptop over your own
+network and no further, and nothing is written down at either end.
+
+Erle is the rewrite, in Rust, of two projects that had become one: saydesk (dictation from the
+phone to the laptop) and Cairn (working on one Markdown article by voice, while walking). Erle is
+Norwegian for wagtail, the small bird that walks along the path beside you.
+
+## Where it stands
+
+| part | state |
+|---|---|
+| The laptop end of dictation (`/say`, `/transcribe`, `/type`, `/bobby`, handing out the app) | in Rust, here |
+| What it promises (`spec/Erle.tla`) | checked, and tried on the real service |
+| The Android app | still Kotlin, in saydesk; talks to this service unchanged |
+| Cairn (the document, the walk, undo, the assistant) | still Python, in cairn |
+
+## What you need
+
+On the laptop, none of it from this project: a speech recogniser with the OpenAI
+`/v1/audio/transcriptions` shape, an [ollama](https://ollama.com) model that turns speech into
+prose (the default is s1-mini), one of `wtype`, `ydotool` or `xdotool`, and `ffmpeg`.
+
+## Running it
+
+```sh
+cargo build --release
+export ERLE_KEY=$(target/release/erle key)   # you type it into the phone once
+export ERLE_BIND=100.64.0.12                  # your VPN address
+target/release/erle
+```
+
+To have it running whenever you are logged in, see `packaging/linux/erle.service`.
+
+**Use a VPN, not port forwarding.** It listens on `127.0.0.1` unless told otherwise, and it talks
+plain HTTP: over Tailscale or WireGuard the transport is already encrypted. Anywhere else, the key
+and your voice would be on the wire in clear.
+
+## What it promises
+
+`spec/Erle.tla` says it exactly; `crates/service/tests/promises.rs` tries each on the real code.
+
+1. **No key, no keys.** Without the right key nothing is written to disk, heard, typed, forwarded
+   or logged. No key configured is no key, and it will not start without one.
+2. **Too big is refused.** An upload over the cap never reaches the disk.
+3. **One place.** Words go where the request said: typed here, back to the phone, or to the assistant.
+4. **Said is not lost.** What the recogniser heard lands, whether or not the cleaner answers.
+5. **Clipboard last.** Used only when no keyboard works.
+6. **Nothing kept.** No recording is on disk once a request is over, however it ended.
+7. **Nothing written down.** The log counts words. It holds them only with `ERLE_LOG_TEXT=1`.
+8. **Names your way.** `heard = spelling` lines in `~/.config/erle/names.txt` are put back before
+   and after cleaning. The file is read each time, so a new name works at once.
+9. **Answered in the end.** Every request gets an answer.
+
+What it does not promise: anything once somebody else has the key, and a recording on disk when
+the service is killed in the middle of one.
+
+## Settings
+
+Each is also read under its old `SAYDESK_` name, and the phone's old `X-Saydesk-Key` header opens
+the door as `X-Erle-Key` does.
+
+| variable | default | |
+|---|---|---|
+| `ERLE_KEY` | *none, required* | shared secret |
+| `ERLE_BIND` | `127.0.0.1` | address to listen on |
+| `ERLE_PORT` | `8439` | |
+| `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
+| `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | the cleaner |
+| `ERLE_CLEAN_MODEL` | `hf.co/superwhisper/s1-mini-GGUF:latest` | |
+| `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
+| `ERLE_TYPERS` | `wtype,ydotool,xdotool` | tried in order, then the clipboard |
+| `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
+| `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
+| `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/app` |
+| `ERLE_LOG_TEXT` | `0` | log the words, while you debug your own setup |
+| `ERLE_MAX_UPLOAD` | `8388608` | bytes |
+
+## Differences from saydesk
+
+- No TLS and no browser page: the phone end is the app, which never needed either.
+- The assistant is asked over plain HTTP only.
+- The names table has no default path into anybody's home folder.
+- A sentence that starts with a dash is typed, not read as an option to the keyboard program.
+
+## Checking it
+
+```sh
+cargo test --workspace
+spec/check.sh /path/to/tla2tools.jar        # the promises hold
+spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
+```
+
+## Layout
+
+- `crates/core`: what Erle knows and decides, with no network, microphone or keyboard.
+- `crates/service`: the laptop end, the binary `erle`.
+- `spec/`: the TLA+ specification.
+- `packaging/linux`: the systemd user service.
+
+MIT.
+
+## Where things are
+
+- `docs/product/` what Erle is for, the user stories and the workflows
+- `docs/design.md` how it is built, and what is decided
+- `design/` the design system and every screen
+- `site/` the website
+- `spec/` the promises, and the scripts that check them

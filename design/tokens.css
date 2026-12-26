@@ -1,0 +1,75 @@
+/* Erle's design system: the values. Every size, space and colour on a screen is one of these.
+   The method is Svale's (named by what a thing is for), the faces are Elg's and Ravn's, and the
+   colours are Elg's: snow, paper, the navy ink, antler for a mark, and its blue for the one hue. 1rem is 16dp on the phone. */
+@font-face { font-family: "Space Grotesk"; font-weight: 500; font-display: swap; src: url(fonts/space-grotesk-500.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 700; font-display: swap; src: url(fonts/space-grotesk-700.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url(fonts/inter-400.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url(fonts/inter-600.woff2) format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+
+  /* Type: whole pixels, on lines that are multiples of four. Weight, size and lead go together.
+     Six sizes, in two groups by how far the phone is from the eye. Between the groups there is a
+     jump, so that it is seen at once which is which. */
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --body: "Inter", system-ui, sans-serif;
+  --reads: 400; --presses: 600; --heads: 700;
+  /* At arm's length, walking: one word, one sentence. */
+  --glance:  var(--heads) 2.5rem/2.75rem var(--display);     /* 40/44: how it stands, in one word */
+  --said:    var(--reads) 1.3125rem/2rem var(--body);        /* 21/32: what was just said */
+  /* In the hand, standing still. */
+  --title:   var(--heads) 1.75rem/2rem var(--display);       /* 28/32: the document, the page */
+  --heading: var(--heads) 1.3125rem/1.75rem var(--display);  /* 21/28: a section of the document */
+  --text:    var(--reads) 1.0625rem/1.75rem var(--body);     /* 17/28: the document, read */
+  --name:    var(--presses) 1.0625rem/1.5rem var(--body);    /* 17/24: a thing in a list, what is pressed */
+  --label:   var(--presses) .9375rem/1.25rem var(--body);    /* 15/20: a field's name, where the words go */
+  --meta:    var(--reads) .9375rem/1.25rem var(--body);      /* 15/20: how it stands, help */
+  --small:   var(--reads) .8125rem/1rem var(--body);         /* 13/16: a time, a count */
+  --tighter: -.035em; --tight: -.025em; --snug: -.01em;
+
+  /* The grid: four columns on a base of four. The first column is the margin of a list (a time,
+     a mark); the other three are what it is about. */
+  --unit: .25rem; --side: 1.5rem; --gutter: 1rem; --columns: 4;
+  --bar: 3.5rem;      /* 56: the top band, which says where you are */
+  --reach: 10.5rem;   /* 168: the bottom band, where a thumb is. What is pressed on a walk is here and nowhere else. */
+
+  /* Space: how far apart things are says how much they have to do with each other. */
+  --joined: .25rem;   /*  4: a name and the line that belongs to it */
+  --close: .5rem;     /*  8: a label and its field, one button and the next */
+  --inside: .75rem;   /* 12: from the edge of a thing to what is in it */
+  --apart: 1rem;      /* 16: one of a kind and the next */
+  --group: 1.5rem;    /* 24: one row and the next, the side of the screen */
+  --part: 2rem;       /* 32: parts of one screen */
+  --section: 3rem;    /* 48: before a heading */
+
+  /* Shape: what can be pressed is round. What cannot be pressed has no corners to speak of. */
+  --round: .5rem; --corner: .75rem; --pill: 999px;
+  --press: 3rem;      /* 48: the least a finger needs */
+  --control: 4.5rem;  /* 72: the one control */
+  --hair: 1px; --ring: 3px;
+
+  /* Colour, by what it is for. Three levels of ground, three of ink, and one hue. */
+  --ground: #F5F6F3;  /* level 0: the screen. Elg's snow. */
+  --sheet: #FFFFFF;   /* level 1: what is written in or picked from. Elg's paper. */
+  --float: #FFFFFF;   /* level 2: what lies over another app, or over the screen for a moment */
+  --lift: 0 6px 24px rgb(24 35 58 / .16), 0 0 0 1px rgb(24 35 58 / .12);
+  --ink: #18233A;     /* what is read */
+  --soft: #5A6577;    /* what goes with it */
+  --edge: #858D9B;    /* the edge of a field, a sign that is not pressed now */
+  --line: #DCE1E6;    /* a hairline, where the eye must follow a row across */
+  --fill: #18233A; --on-fill: #FFFFFF;   /* the one likely button: ink, because colour is spoken for */
+  --live: #2F63B0; --on-live: #FFFFFF; --live-wash: #E2EBF8;   /* the microphone is open. Nothing else is this colour. Elg's tick. */
+  --mark: #EEDDC0;    /* what changed just now. Elg's antler. */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #12161E; --sheet: #1A2030; --float: #232B3D;
+    --lift: 0 6px 24px rgb(0 0 0 / .5), 0 0 0 1px rgb(238 241 246 / .14);
+    --ink: #EEF1F6; --soft: #A3ADBE; --edge: #6B7382; --line: #2B3446;
+    --fill: #EEF1F6; --on-fill: #12161E;
+    --live: #8FB1EA; --on-live: #12161E; --live-wash: #22314D;
+    --mark: #4A3A22;
+  }
+}
+}
