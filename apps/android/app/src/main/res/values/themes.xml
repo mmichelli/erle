@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Erle" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">@bool/day</item>
+        <item name="android:windowLightNavigationBar">@bool/day</item>
+        <!-- A switch that is on is ink. Colour is the microphone being open. -->
+        <item name="colorAccent">@color/ink</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textColorHint">@color/faint</item>
+    </style>
+    <style name="Unseen" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

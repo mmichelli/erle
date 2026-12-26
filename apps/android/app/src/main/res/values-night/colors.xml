@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From design/tokens.css, dark. -->
+<resources>
+    <color name="page">#12161E</color>
+    <color name="ink">#EEF1F6</color>
+    <color name="faint">#A3ADBE</color>
+    <color name="rule">#2B3446</color>
+    <color name="live">#8FB1EA</color>
+    <color name="on_ink">#12161E</color>
+    <color name="calm">#A3ADBE</color>
+    <bool name="day">false</bool>
+</resources>

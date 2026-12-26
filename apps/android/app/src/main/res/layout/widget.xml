@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One control, thumb sized, in the place a thumb already is. The point of
+     this is not to look at it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:id="@+id/root">
+
+    <ImageView
+        android:id="@+id/dot"
+        android:layout_width="88dp"
+        android:layout_height="88dp"
+        android:src="@drawable/ic_dot"
+        android:contentDescription="@string/tap"/>
+
+</LinearLayout>

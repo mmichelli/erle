@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One key. The point is that you press it, talk, and press it again; a
+     second row of anything would be a second decision. The switcher is there
+     only so you are not stuck without a way to type a correction. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/page">
+
+<!-- The height is on this one: Android ignores a height on the outermost view of a keyboard. -->
+<RelativeLayout
+    android:layout_width="match_parent"
+    android:layout_height="220dp">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:orientation="vertical"
+        android:gravity="center">
+
+        <no.michelli.erle.Halo
+            android:id="@+id/dot"
+            android:layout_width="120dp"
+            android:layout_height="120dp"
+            android:contentDescription="@string/tap"/>
+
+        <TextView
+            android:id="@+id/word"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/faint"
+            android:textSize="13sp"
+            android:gravity="center"/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/switcher"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_alignParentStart="true"
+        android:padding="16dp"
+        android:textColor="@color/faint"
+        android:textSize="22sp"
+        android:contentDescription="@string/back"
+        android:text="⌨"/>
+</RelativeLayout>
+</FrameLayout>

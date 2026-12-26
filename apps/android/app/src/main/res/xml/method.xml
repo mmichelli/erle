@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every label here is a resource reference, not a literal.
+     android:label="erle" as a raw string compiles, ships, and then throws
+     when Android parses InputMethodInfo, and a keyboard that fails to parse is
+     dropped without a word: it simply never appears in the keyboard list.
+     Nothing in the build says anything is wrong. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="no.michelli.erle.Setup"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/app_name"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeLocale="en_US"
+        android:isAsciiCapable="true"/>
+</input-method>
