@@ -48,6 +48,7 @@ impl Refused {
             Refused::NotYourWords => "that would bring a word you did not say",
             Refused::ByHand => "you changed that by hand",
             Refused::NothingToUndo => "there is nothing of Erle's to take back",
+            Refused::Properties => "the note's properties are changed in the note itself",
         }
     }
 }
@@ -103,6 +104,8 @@ pub enum Refused {
     ByHand,
     /// There is nothing of Erle's to take back.
     NothingToUndo,
+    /// The note's properties stay first and are not changed from here.
+    Properties,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -141,8 +144,21 @@ impl Spine {
     }
 
     /// Where a block lands when it goes after `after`.
+    /// First is after the note's properties, which only count as properties at the very top.
     fn slot(&self, after: Option<BlockId>) -> Result<usize, Refused> {
-        after.map_or(Ok(0), |id| self.at(id).map(|at| at + 1))
+        after.map_or(Ok(usize::from(self.properties().is_some())), |id| self.at(id).map(|at| at + 1))
+    }
+
+    /// The note's properties, if it has them: a first block that opens with a line of `---`.
+    pub fn properties(&self) -> Option<BlockId> {
+        let first = self.blocks.first()?;
+        let mut lines = first.text.lines();
+        (self.lead.is_empty() && first.level == 0 && lines.next() == Some("---") && lines.next().is_some()).then_some(first.id)
+    }
+
+    /// The place of a block that may be changed from here.
+    fn open(&self, id: BlockId) -> Result<usize, Refused> {
+        if self.properties() == Some(id) { Err(Refused::Properties) } else { self.at(id) }
     }
 
     /// The note. Every block as it stands, with what stood between them.
@@ -326,7 +342,7 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             format!("add {id} {}, {} words", kind.name(), count(text))
         }
         Op::Rework { id, text, kind } => {
-            let at = spine.at(*id)?;
+            let at = spine.open(*id)?;
             let text = text.trim();
             if text.is_empty() {
                 return Err(Refused::Empty);
@@ -347,7 +363,7 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             format!("rework {id} {}, {} words to {}", kind.name(), count(&was.text), count(text))
         }
         Op::Move { id, after } => {
-            let from = spine.at(*id)?;
+            let from = spine.open(*id)?;
             if *after == Some(*id) {
                 return Err(Refused::NoSuchBlock);
             }
@@ -358,7 +374,7 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             format!("move {id}")
         }
         Op::Promote { id, level } => {
-            let at = spine.at(*id)?;
+            let at = spine.open(*id)?;
             if *level > 3 || (*level > 0 && spine.blocks[at].text.contains('\n')) {
                 return Err(Refused::Empty); // a heading is one line
             }
@@ -366,7 +382,7 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             format!("promote {id} to {level}")
         }
         Op::Cut { id } => {
-            let at = spine.at(*id)?;
+            let at = spine.open(*id)?;
             let cut = next.lift(at);
             format!("cut {id} {}, {} words", cut.kind.name(), count(&cut.text))
         }
@@ -541,7 +557,6 @@ mod tests {
     fn adding_to_a_real_note_touches_nothing_else_and_undo_puts_back_every_byte() {
         let s = absorbed(REAL);
         let first = apply(&s, &Op::Add { after: None, level: 0, text: "New first line".into(), kind: Kind::Hand }).unwrap();
-        assert_eq!(first.markdown(), format!("New first line\n\n{REAL}"));
         assert_eq!(apply(&first, &Op::Undo).unwrap().markdown(), REAL);
 
         let last = s.blocks().last().unwrap().id;
@@ -579,6 +594,30 @@ mod tests {
                 assert!(next.blocks().iter().any(|b| b.id == was.id && b.text == was.text && b.level == was.level), "{op:?} changed block {}", was.id);
             }
         }
+    }
+
+    #[test]
+    fn the_properties_stay_first_and_are_not_changed_from_here() {
+        let s = absorbed(REAL);
+        let props = s.properties().unwrap();
+        let first = apply(&s, &Op::Add { after: None, level: 0, text: "New first line".into(), kind: Kind::Hand }).unwrap();
+        assert!(first.markdown().starts_with("---\ntags: [x]\naliases:\n  - Pricing\n---\n\n\nNew first line\n\n# Pricing\n"), "{:?}", first.markdown());
+        assert_eq!(apply(&first, &Op::Undo).unwrap().markdown(), REAL);
+        let moved = apply(&s, &Op::Move { id: s.blocks()[3].id, after: None }).unwrap();
+        assert_eq!((moved.blocks()[0].id, moved.blocks()[1].id), (props, s.blocks()[3].id));
+        assert_eq!(apply(&moved, &Op::Undo).unwrap().markdown(), REAL);
+        for op in [
+            Op::Move { id: props, after: Some(s.blocks()[2].id) },
+            Op::Cut { id: props },
+            Op::Promote { id: props, level: 1 },
+            Op::Rework { id: props, text: "words".into(), kind: Kind::Hand },
+        ] {
+            assert_eq!(apply(&s, &op), Err(Refused::Properties), "{op:?}");
+        }
+        // The same lines lower down are a rule and some text, not properties.
+        let lower = absorbed("text\n\n---\ntags: [x]\n---\n");
+        assert_eq!(lower.properties(), None);
+        assert_eq!(absorbed("\n---\na: b\n---\n").properties(), None, "nor after a blank line");
     }
 
     #[test]

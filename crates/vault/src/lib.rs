@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&note).unwrap(), REAL, "opening writes nothing");
 
         vault.change("Real", &Op::Add { after: None, level: 0, text: "New first line".into(), kind: Kind::Hand }, "then").unwrap();
-        assert_eq!(std::fs::read_to_string(&note).unwrap(), format!("New first line\n\n{REAL}"));
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), REAL.replacen("---\n\n", "---\n\nNew first line\n\n", 1));
         vault.change("Real", &Op::Undo, "then").unwrap();
         assert_eq!(std::fs::read_to_string(&note).unwrap(), REAL, "and undo puts back every byte");
 

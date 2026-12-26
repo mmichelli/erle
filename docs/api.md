@@ -54,7 +54,8 @@ A change is one of:
 {"undo":    {}}
 ```
 
-`after: null`, or no `after`, is first. Refusals, as the screen can show them: "you changed that
+`after: null`, or no `after`, is first: after the note's properties, if it has them. The
+properties are not changed from here ("the note's properties are changed in the note itself"). Refusals, as the screen can show them: "you changed that
 by hand", "that would bring a word you did not say", "that is not there any more", "there is
 nothing of Erle's to take back", "there is nothing to put there".
 
