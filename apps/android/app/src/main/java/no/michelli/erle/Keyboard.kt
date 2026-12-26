@@ -8,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * A keyboard with one key on it.
@@ -38,6 +40,11 @@ class Keyboard : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val v = layoutInflater.inflate(R.layout.keyboard, null)
+        // Android's own buttons are drawn over the bottom of a keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+            view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
+            insets
+        }
         halo = v.findViewById(R.id.dot)
         word = v.findViewById(R.id.word)
         halo.setOnClickListener { toggle() }
@@ -109,7 +116,10 @@ class Keyboard : InputMethodService() {
                 // laptop is working, and then commitText returns quietly
                 // having done nothing. That silence was the bug. Every step
                 // down from here is reported.
-                val put = currentInputConnection?.commitText(heard.text, 1) ?: false
+                val field = currentInputConnection
+                val before = field?.getTextBeforeCursor(1, 0)
+                val gap = if (before.isNullOrBlank()) "" else " "
+                val put = field?.commitText(gap + heard.text, 1) ?: false
                 when {
                     put -> rest(getString(R.string.tap))
                     Inserter.insert(heard.text) -> rest(getString(R.string.tap))
@@ -125,11 +135,12 @@ class Keyboard : InputMethodService() {
 
     override fun onFinishInput() {
         super.onFinishInput()
+        val m = mic ?: return
+        mic = null
         ui.removeCallbacks(watch)
         // Stopped, not sent. The field this was recording for has gone, so
         // there is nowhere for the words to land.
-        mic?.stop()
-        mic = null
-        if (state == Halo.Mood.LISTENING) state = Halo.Mood.WAITING
+        m.stop()
+        rest(getString(R.string.tap))
     }
 }
