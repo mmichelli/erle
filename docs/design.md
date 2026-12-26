@@ -531,6 +531,8 @@ Looked up, not yet tried on the phone (December 2026):
 - Handwriting into a text field is done by the phone's keyboard on Android 14 and later. Whether
   that keyboard works with no network is not known. So a heading keeps its ink as well as its
   letters.
+- Tried since: `crates/phone` runs as a helper process on Android 15 (emulator) and checks
+  spelling with no laptop. It loads in 0.7 s, then takes about 1.5 ms a line. Not yet on a real phone.
 - The Rust core can run on the phone as a helper process, as Syncthing does, but Android may
   kill such a process in the background. Calling the core as a library inside the app is
   sturdier. This changes "the phone is a view" from a helper process to a library, with the same

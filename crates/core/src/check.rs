@@ -36,6 +36,14 @@ pub struct Found {
     pub offers: Vec<String>,
 }
 
+/// What was found, as it is told to a phone.
+pub fn told(found: &[Found]) -> serde_json::Value {
+    found.iter().map(|f| serde_json::json!({
+        "start": f.start, "end": f.end, "why": f.why, "offers": f.offers,
+        "kind": match f.kind { Kind::Spelling => "spelling", Kind::Grammar => "grammar", Kind::Marks => "marks", Kind::Yours => "yours" },
+    })).collect()
+}
+
 /// Everything found in `text`, in the order it stands. Nothing of it is kept in memory.
 pub fn check(text: &str, names: &Table) -> Vec<Found> {
     Checker::default().check(text, names)
@@ -83,6 +91,11 @@ impl Checker {
         }
         found.sort_by_key(|f| f.start);
         found
+    }
+
+    /// Keep nothing of what was read. The rules stay loaded.
+    pub fn forget(&mut self) {
+        self.seen.clear();
     }
 
     /// What the rules and the dictionary find, before the style sheet is asked.

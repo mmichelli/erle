@@ -205,11 +205,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let words = String::from_utf8_lossy(&raw).to_string();
             let found = check::check(&words, &Table::load(&app.names));
             (app.log)(format!("  checked  {}, {} found", told(app, &words), found.len()));
-            let found: Vec<_> = found.iter().map(|f| serde_json::json!({
-                "start": f.start, "end": f.end, "why": f.why, "offers": f.offers,
-                "kind": match f.kind { check::Kind::Spelling => "spelling", check::Kind::Grammar => "grammar", check::Kind::Marks => "marks", check::Kind::Yours => "yours" },
-            })).collect();
-            json(StatusCode::OK, serde_json::json!({"found": found}))
+            json(StatusCode::OK, serde_json::json!({"found": check::told(&found)}))
         }
         // Words, for the editor to read. It suggests; nothing here is changed or typed.
         "/edit" => {

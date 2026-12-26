@@ -297,6 +297,11 @@ object Shelf {
             val note = ask(c, "/doc", JSONObject().put("name", open).put("brief", true))
             if (note is Laptop.Reply.Body) { read(c, open, note.text); seen[open] = JSONObject(note.text).optLong("stamp", stamp) }
         }
+        val now = SystemClock.elapsedRealtime()
+        if (now >= spell) {
+            spell = now + SPELLS
+            (ask(c, "/note", JSONObject().put("name", "Style sheet")) as? Laptop.Reply.Body)?.let { spelled(c, JSONObject(it.text).getString("text")) }
+        }
         return null
     }
 
@@ -307,19 +312,38 @@ object Shelf {
         override fun removeEldestEntry(eldest: Map.Entry<String, List<Find>>) = size > 20_000
     }
 
+    /** How the writer spells names, from the note that says so. */
+    private fun spelled(c: Context) = c.getSharedPreferences("erle", Context.MODE_PRIVATE).getString("spelled", "")!!
+
+    private fun spelled(c: Context, note: String) {
+        if (note == spelled(c)) return
+        c.getSharedPreferences("erle", Context.MODE_PRIVATE).edit().putString("spelled", note).apply()
+        synchronized(known) { known.clear() }      // found with the old spellings
+    }
+
+    /** When to ask for it again: it changes seldom. */
+    private var spell = 0L
+    private const val SPELLS = 60_000L
+
     /** What was found in the lines of this text so far. */
     fun found(text: String): Map<String, List<Find>> = synchronized(known) { Finds.lines(text).mapNotNull { line -> known[line]?.let { line to it } }.toMap() }
+
+    /** Load the rules before they are needed, so that the first word is not waited for. */
+    fun warm(c: Context) {
+        val app = c.applicationContext
+        checker.execute { Helper.check(app, "", spelled(app)) }
+    }
 
     /** Ask about the lines not asked about yet, and tell when there is an answer. */
     fun check(c: Context, text: String) {
         val app = c.applicationContext
         val new = synchronized(known) { Finds.lines(text).filter { it !in known } }
-        if (new.isEmpty() || !Config.ready(app)) return
+        if (new.isEmpty()) return
         checker.execute {
             // A few pages at a time, so that a long note is marked from the top while it is read.
             for (some in synchronized(known) { new.filter { it !in known } }.chunked(100)) {
-                val reply = ask(app, "/check", Finds.asked(some).toByteArray(), "text/plain") as? Laptop.Reply.Body ?: return@execute
-                val answer = Finds.answer(some, reply.text)
+                val found = Helper.check(app, Finds.asked(some), spelled(app)) ?: return@execute
+                val answer = Finds.answer(some, found)
                 synchronized(known) { known.putAll(answer) }
                 tell()
             }

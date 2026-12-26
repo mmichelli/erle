@@ -2015,6 +2015,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "erle-phone"
+version = "0.1.0"
+dependencies = [
+ "erle-core",
+ "serde_json",
+]
+
+[[package]]
 name = "erle-service"
 version = "0.1.0"
 dependencies = [

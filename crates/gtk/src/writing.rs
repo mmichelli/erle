@@ -3,14 +3,20 @@
 use super::*;
 use erle_core::merge;
 use erle_vault::Written;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// How long after the last key: the words are checked, and the note is written down.
 const CHECKED: u64 = 150;
 const WRITTEN: u64 = 500;
+/// Checking a long document: how long at a time before the window gets its turn, and how often
+/// what was found so far is shown.
+const TURN: Duration = Duration::from_millis(6);
+const SHOWN: Duration = Duration::from_millis(400);
 /// How long until a note that could not be written is tried again.
 const AGAIN: u64 = 5000;
 /// How long a program that is writing a note leaves it empty, at most.
-const EMPTIED: std::time::Duration = std::time::Duration::from_millis(50);
+const EMPTIED: Duration = Duration::from_millis(50);
 
 /// Something that could stand in place of some words on the page.
 #[derive(Clone, PartialEq)]
@@ -172,7 +178,7 @@ impl Ui {
             before.remove();
         }
         let gone = timer.clone();
-        timer.set(Some(glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || {
+        timer.set(Some(glib::timeout_add_local_once(Duration::from_millis(wait), move || {
             gone.set(None);
             act();
         })));
@@ -394,15 +400,16 @@ impl Ui {
         let parts = self.sheet.prose();
         let cursor = self.sheet.cursor();
         let mut all = Vec::new();
-        let mut waiting = None;
+        let mut waiting = VecDeque::new();
         {
             let mut checked = self.checked.borrow_mut();
-            checked.retain(|text, _| parts.iter().any(|(_, part)| part == text));
+            let there: HashSet<&str> = parts.iter().map(|(_, text)| text.as_str()).collect();
+            checked.retain(|text, _| there.contains(text.as_str()));
+            // From the cursor on, and then what is above it.
+            let here = parts.iter().position(|(at, text)| at + long(text) >= cursor).unwrap_or(0);
+            waiting.extend(parts[here..].iter().chain(&parts[..here]).map(|(_, text)| text).filter(|text| !checked.contains_key(*text)).cloned());
             for (at, text) in &parts {
-                let Some(found) = checked.get(text) else {
-                    waiting = waiting.or(Some(text.clone()));
-                    continue;
-                };
+                let Some(found) = checked.get(text) else { continue };
                 let kept = self.kept.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
                     start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand,
@@ -416,11 +423,28 @@ impl Ui {
             }
         }
         self.findings.replace(all);
-        let Some(text) = waiting else { return self.footer() };
+        self.footer();
+        let more = !waiting.is_empty();
+        self.unchecked.replace(waiting);
+        if more && !self.at_it.replace(true) {
+            self.check_on(Instant::now());
+        }
+    }
+
+    /// Check what waits, a little at a time. `shown` is when the page last showed what was found.
+    fn check_on(self: &Rc<Self>, shown: Instant) {
         let on = self.clone();
         glib::idle_add_local_once(move || {
-            let found = on.checker.borrow_mut().check(&text, &on.table.borrow());
-            on.checked.borrow_mut().insert(text, found);
+            let began = Instant::now();
+            while began.elapsed() < TURN {
+                let Some(text) = on.unchecked.borrow_mut().pop_front() else { break };
+                let found = on.checker.borrow_mut().check(&text, &on.table.borrow());
+                on.checked.borrow_mut().insert(text, found);
+            }
+            if !on.unchecked.borrow().is_empty() && shown.elapsed() < SHOWN {
+                return on.check_on(shown);
+            }
+            on.at_it.set(false);
             on.check();
         });
     }
@@ -432,6 +456,7 @@ impl Ui {
         if self.named_at.replace(Some((sheet.clone(), changed))) != Some((sheet.clone(), changed)) {
             self.table.replace(Table::load(&sheet));
             self.checked.borrow_mut().clear();
+            self.unchecked.borrow_mut().clear();
         }
     }
 

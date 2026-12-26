@@ -15,7 +15,7 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 |---|---|
 | The laptop end of dictation (`/say`, `/transcribe`, `/type`, `/bobby`, handing out the app) | in Rust, here |
 | What it promises (`spec/Erle.tla`) | checked, and tried on the real service |
-| The Android app | `apps/android`: the documents, the ring, a keyboard and a floating button |
+| The Android app | `apps/android`: the documents, the ring, a keyboard and a floating button. `native.sh` builds the part in Rust, before Gradle |
 | Cairn (the document, the walk, undo, the assistant) | still Python, in cairn |
 
 ## What you need

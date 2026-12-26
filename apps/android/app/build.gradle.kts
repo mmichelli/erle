@@ -23,6 +23,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
+    // Unpacked on the phone, so that the helper in it can be started. See native.sh.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 

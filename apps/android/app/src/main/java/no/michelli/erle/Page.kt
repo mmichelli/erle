@@ -62,6 +62,7 @@ class Page : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Shelf.warm(this)
         Bubble.here(true)
         Shelf.told += told
         ui.post(look)

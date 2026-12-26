@@ -44,6 +44,7 @@ class Home : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Shelf.warm(this)
         Bubble.asWanted(this)
         Bubble.here(true)
         Shelf.told += told
@@ -56,7 +57,13 @@ class Home : AppCompatActivity() {
     private val told: () -> Unit = {
         val has = Shelf.has(this)
         val now = if (has) found(fresh.text.toString().trim()) else emptyList()
-        if (now != docs) { docs = now; rows.notifyDataSetChanged() }
+        if (now != docs) {
+            // What is new comes in above. At the top it is seen, and further down nothing moves.
+            val top = !list.canScrollVertically(-1)
+            docs = now
+            rows.notifyDataSetChanged()
+            if (top) list.setSelection(0)
+        }
         list.visibility = if (has) View.VISIBLE else View.GONE
         fresh.visibility = list.visibility
         above.visibility = if (has) View.GONE else View.VISIBLE
@@ -85,6 +92,7 @@ class Home : AppCompatActivity() {
         if (typed.isEmpty()) return
         val name = docs.firstOrNull()?.name?.takeIf { Sheet.answers(it, typed) == 0 } ?: typed
         fresh.text.clear()
+        (fresh.parent as View).requestFocus()       // or the keyboard is up again on the way back
         Shelf.new(this, name)
         startActivity(Page.of(this, name))
     }
@@ -156,6 +164,7 @@ class Home : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(Look.page(this@Home))
+            isFocusableInTouchMode = true
             addView(fresh, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 6f))
             addView(above, LinearLayout.LayoutParams(0, 0, 1f))
