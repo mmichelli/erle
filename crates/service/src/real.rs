@@ -104,7 +104,30 @@ fn run(cmd: &[String], input: Option<&str>, limit: Duration) -> bool {
     }
 }
 
-/// wtype for Wayland, ydotool where wtype cannot reach, xdotool for X11, then the clipboard.
+/// What a program prints, if it ran and worked.
+fn ask(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Whether Hyprland's answer leaves room for the screen being locked. Anything but a plain no does:
+/// words on the clipboard by mistake cost less than words in the box for the password.
+fn may_be_locked(answer: Option<&str>) -> bool {
+    let answer = answer.and_then(|a| serde_json::from_str::<serde_json::Value>(a).ok());
+    answer.and_then(|a| a.get("locked")?.as_bool()) != Some(false)
+}
+
+/// Whether the screen is locked. Hyprland is asked itself, because logind is not told there.
+/// Elsewhere logind is asked, and a desktop that does not tell it is taken to be unlocked.
+fn locked() -> bool {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        return may_be_locked(ask("hyprctl", &["locked", "-j"]).as_deref());
+    }
+    let Ok(session) = std::env::var("XDG_SESSION_ID") else { return false };
+    ask("loginctl", &["show-session", &session, "-p", "LockedHint", "--value"]).is_some_and(|a| a.trim() == "yes")
+}
+
+/// wtype for Wayland, xdotool for X11, ydotool for those who ask for it, then the clipboard.
 pub struct ProcessKeys {
     pub typers: Vec<String>,
     pub log: Log,
@@ -112,7 +135,11 @@ pub struct ProcessKeys {
 
 impl Keys for ProcessKeys {
     fn put(&self, text: &str) -> Landed {
-        let landed = typing::put(&self.typers, text, &|cmd, input| {
+        let locked = locked();
+        if locked {
+            (self.log)("  type     the screen is locked, or may be: not typing".to_string());
+        }
+        let landed = typing::put(&self.typers, text, locked, &|cmd, input| {
             run(cmd, input, Duration::from_secs(if input.is_some() { 10 } else { 30 }))
         });
         if landed == Landed::Nowhere {
@@ -207,5 +234,18 @@ impl Editor for ClaudeEditor {
         }
         let reading = reply.parsed_output.map_err(short)?;
         Ok(reading.suggestions.into_iter().map(|m| Raw { sort: m.sort, was: m.was, offers: m.offers, why: m.why }).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_no_means_the_screen_is_not_locked() {
+        assert!(!may_be_locked(Some("{\n    \"locked\": false\n}\n")));
+        for answer in [None, Some(""), Some("unknown request"), Some("{}"), Some("{\"locked\": true}")] {
+            assert!(may_be_locked(answer), "{answer:?}");
+        }
     }
 }

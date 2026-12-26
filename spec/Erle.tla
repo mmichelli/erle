@@ -23,9 +23,12 @@
 (*  9. YOUR WORDS - every word that lands was said.  The cleaner may take  *)
 (*     words out; an answer with a word of its own in it is not used.      *)
 (* 10. ANSWERED IN THE END - every request gets an answer.                 *)
+(* 11. NOT INTO A LOCK - nothing is typed while the screen is locked: the  *)
+(*     window with focus is then the one that asks for the password.       *)
 (*                                                                         *)
 (* WHAT IT DOES NOT PROMISE: anything once somebody else has the key, and  *)
-(* a recording on disk when the server is killed in the middle of one.     *)
+(* a recording on disk when the server is killed in the middle of one, and *)
+(* a screen that locks while a sentence is already being typed.            *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -48,7 +51,8 @@ VARIABLES
 
 vars == <<env, req, stage, disk, heard, text, landed, logged, own>>
 
-Envs == [keySet : BOOLEAN, logText : BOOLEAN, assistant : BOOLEAN, typer : BOOLEAN, clip : BOOLEAN]
+Envs == [keySet : BOOLEAN, logText : BOOLEAN, assistant : BOOLEAN, typer : BOOLEAN, clip : BOOLEAN,
+         locked : BOOLEAN]
 Final == {"refused", "done"}
 
 TypeOK ==
@@ -86,8 +90,10 @@ Arrive(r) ==
 (* Words that are already words.                                           *)
 (***************************************************************************)
 
+CanType == env.typer /\ ~env.locked
+
 \* The keyboards in order, then the clipboard, then nothing.
-Land == IF env.typer THEN "typed" ELSE IF env.clip THEN "clipboard" ELSE "nowhere"
+Land == IF CanType THEN "typed" ELSE IF env.clip THEN "clipboard" ELSE "nowhere"
 
 TypeIt(r) ==
     /\ stage[r] = "in" /\ req[r].path = "type"
@@ -183,12 +189,14 @@ OnePlace == \A r \in Reqs : landed[r] \in
 
 SaidIsNotLost == \A r \in Reqs : stage[r] = "done" =>
     /\ (req[r].path = "say" /\ heard[r]) \/ req[r].path = "type" =>
-          (env.typer \/ env.clip => landed[r] \in {"typed", "clipboard"})
+          (CanType \/ env.clip => landed[r] \in {"typed", "clipboard"})
     /\ req[r].path = "transcribe" /\ heard[r] => landed[r] = "phone"
 
 ClipboardLast == \A r \in Reqs :
-    /\ landed[r] = "typed" => env.typer
-    /\ landed[r] = "clipboard" => ~env.typer /\ env.clip
+    /\ landed[r] = "typed" => CanType
+    /\ landed[r] = "clipboard" => ~CanType /\ env.clip
+
+NotIntoALock == \A r \in Reqs : landed[r] = "typed" => ~env.locked
 
 NothingKept == \A r \in Reqs : stage[r] \in Final => ~disk[r]
 
