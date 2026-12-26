@@ -1,0 +1,392 @@
+# Erle: the design
+
+Erle is saydesk and Cairn as one program. This is what is wrong with how the two fit together
+today, and the shape that fixes it. It follows Elg, Ravn and Svale: one core that decides, thin
+views, helper processes for anything written in C++, and promises written as a specification
+before the code.
+
+## What is wrong today
+
+Found by reading both repositories and the first Rust stage.
+
+1. **Two services, two doors.** saydesk (port 8439) refuses everything without a key. Cairn (port
+   8437) listens on every interface (`0.0.0.0`) and has no key at all: anybody who can reach the
+   port can read, rewrite and delete documents in the vault. The phone app keeps four addresses
+   (laptop, the same laptop nearby, Cairn, the assistant) and two rules about `http` and `https`.
+2. **The phone decides where words go.** The app posts audio to `/transcribe`, reads the words,
+   decides whether the assistant was named, and then posts again to `/type` or `/bobby`. The
+   decision that matters most (typed into a message to somebody, or handed to something that
+   writes to your documents) is made in Kotlin, and made again in Cairn's `speech.py` and
+   `bobby.py` with rules that are not the same.
+3. **Every rule exists two or three times.** The names table is read by saydesk, by Cairn's
+   `repair.py` and by a cleanup script. Where one thing said ends is in the browser client and in
+   `Detector.kt`. Speech into prose is `clean` (s1-mini) in saydesk and `repair` in Cairn.
+   Transcription is an outside server in saydesk and a resident model in Cairn.
+4. **Two opposite promises, and nothing says which applies.** Dictation promises that nothing is
+   kept. A walk promises that nothing is lost: raw audio on disk before anything can fail. Both
+   are right. Merged into one program they contradict each other unless each request carries
+   which one it is under.
+5. **"Local" is not true of Cairn.** The audio stays, but the words go to a rewrite model in the
+   cloud (deepseek, through `pi`). The README of saydesk says nothing leaves; Cairn's design says
+   "local everything except the rewrite model". One program needs one honest sentence.
+6. **The document's identity is reconstructed from prose.** Cairn's own `docs/architecture.md`
+   says so and designs the fix (the spine). The migration stopped at step 3 of 6: the spine is
+   written and tested and wired to nothing.
+7. **The assistant is three languages deep.** Python starts `pi` (Node), which loads tools written
+   in TypeScript, which call back into the Python service. Each layer was added to remove a
+   start-up cost.
+8. **Nothing checks any of it automatically.** No CI in either repository, a private key and
+   compiled files committed in Cairn, a debug build handed out as the app.
+
+And of the first Rust stage, honestly: it is a faithful port, so it kept faults 2 and 3. It still
+has `/transcribe`, `/type` and `/bobby` as three calls the phone strings together.
+
+## The folder
+
+Install asks one thing: which folder. It is an Obsidian vault, the same one Elg uses if you like,
+and everything Erle keeps that is yours is a note in it. Nothing of yours is anywhere else.
+
+```
+Notes/                      the folder you chose
+  Board paper.md            a document: plain Markdown, where you put it
+  Walks/
+    2026-12-26 0802.md      everything said on one walk, as it was said
+  Templates/
+    Writing/
+      Board paper.md        a kind of document: its headings, in your words
+  Style sheet.md            how you write names, numbers and terms
+  .erle/                    Erle's own: the journal of what changed, and by whom
+```
+
+- **A document is only a note.** It opens in Obsidian, and what is changed there is seen by Erle
+  the next time it looks. Erle writes a file whole or not at all.
+- **A walk is kept as said.** What is left out of a document is still in its walk.
+- **A template is a note you wrote.** Its title is the name of a kind of document and its headings
+  are the sections to talk into. "New document" lists them. Nothing in a template is put into
+  the document but its headings, which are your words. Elg reads only the notes directly in
+  `Templates`, so Erle's sit one folder down and the two do not see each other's.
+- **The style sheet is a note.** It is the names table, readable and editable by hand:
+  `heard = spelling`, one to a line, as today.
+- **The key and the settings are not in the folder.** A vault is often synced, and a key must not
+  be. They stay in `~/.config/erle`.
+- **The phone has no folder of its own.** It asks the laptop, which has the vault.
+
+Elg's `vault.rs` (the index) and `templates.rs` (reading the folder) are the code to start from.
+
+## Spelling and grammar, as you type
+
+The control at the edge of the screen shows what is wrong in the field you are typing in, in any
+app. It takes the place of Grammarly's button.
+
+- **Checked on the phone, by rules.** `crates/core/src/check.rs` wraps Harper, a grammar checker
+  written in Rust (Apache-2.0, English, no model, no network). On a rough sentence here it took
+  25 ms and found the misspellings, `its` for `it's` and `their` for `they're`. It did not find
+  `wont` for `won't` or a double negative. It is a spelling and grammar check, not an editor.
+- **The style sheet comes first.** A word you have said how to spell is never called a mistake,
+  and a name heard wrong is offered your spelling, not the dictionary's nearest word. Harper
+  offered "aloha" for a name; the style sheet offers the name.
+- **Four kinds, in the screen's words:** Spelling, Grammar, Marks (a capital, an apostrophe),
+  Yours (the style sheet).
+- **Nothing is changed until a fix is pressed.** The editor, which is the big model, is a separate
+  press, and the only step where words leave the phone.
+- **What this costs.** To check as you type, the accessibility service must be told when the
+  text in the focused field changes. The old one listened for nothing. It still never reads a
+  password field, reads only the field in focus, and keeps none of it.
+
+Other open-source checkers, and why not: LanguageTool has many more rules and languages, but it
+is Java and is run as a server, so it would live on the laptop and the phone would have to send
+what you type. nlprule is LanguageTool's rules in Rust, and is no longer kept up. Vale and
+proselint check style in prose files, not grammar in a field. Hunspell is spelling only. If
+Harper proves too thin, LanguageTool on the laptop is the fallback, for when the laptop answers.
+
+## Malleable: the app is adjusted by notes, and an assistant can adjust it
+
+How Erle behaves is not compiled in where it can be a note. Everything below is a plain file in
+the folder, so you can change it in Obsidian, and so can an assistant you ask.
+
+| What | Where | Changes |
+|---|---|---|
+| Kinds of document | `Templates/Writing/*.md` | the headings a new document starts with |
+| How you write things | `Style sheet.md` | names, numbers, terms; what is never a mistake |
+| What the editor looks for | `Erle/Editor.md` | its brief, in your words: "leave my short sentences alone" |
+| What is checked | `Erle/Checks.md` | which kinds of check are on, words to ignore |
+| The pen's marks | `Erle/Marks.md` | which mark means what |
+| The assistant's name | `Erle/Assistant.md` | the word that means "do this, do not type it" |
+
+An assistant reaches these through `erle-mcp`, built as Elg's is: it can read and change the
+notes above and the documents, and it cannot set the key, an address or a command. Every change
+it makes is one line in the journal and can be taken back, the same as a change to a document.
+The app reads a note again when it changes; nothing is restarted.
+
+What is not malleable: the rule that no unsaid word lands, the key, and what leaves the phone.
+
+## Phones: Android and iOS
+
+One Rust core, called as a library by both apps, so the rules are written once. The views differ,
+because the two systems allow different things.
+
+| | Android | iOS |
+|---|---|---|
+| Speak, Order, Edit in the app | yes | yes |
+| Walk with the phone in a pocket | a foreground service | background audio |
+| The pen | S Pen and others | none on a phone; Pencil on an iPad |
+| A control over other apps | yes | **no**: iOS does not allow it |
+| Check the field you type in, in any app | yes, through accessibility | **only as a keyboard** |
+| Speak into another app's field | yes | **not from a keyboard**: an iOS keyboard cannot use the microphone |
+| Home screen, lock screen | widget, tile | widget, Control Centre, Action button |
+
+So on iOS the "Elsewhere" screens become a keyboard that checks spelling and grammar, and
+speaking happens in Erle itself or from the Action button, with the words copied or shared
+across. That is a real difference in what the product can do, not a detail.
+
+The iOS app needs a Mac to build. This repository's checks can build and test it on a Mac
+runner; it cannot be built or tried where this design was written.
+
+## Public
+
+The repository is public and under the MIT licence, as Elg is. Nothing personal is in it: test
+names are invented, and the key, addresses and the folder's path are settings, never files here.
+
+## The website
+
+In this repository, in `site/`, as in Elg and Ravn. It shares `design/tokens.css` and the fonts with
+the app, so the two cannot drift apart. Not started.
+
+## What the sister projects already have
+
+Elg is the same technology pointed at meetings. Most of what the helpers below need exists
+there, or in Ravn, written and checked. Erle takes it and does not write it again.
+
+| Erle needs | Already there | In |
+|---|---|---|
+| `erle-ears`, one clip at a time | an engine that is handed a recording and prints what it hears as lines of JSON | `ravn/crates/engine` |
+| `erle-ears`, live with words while they are said | microphone, voice detection, Parakeet, and a fall-back to a service with the OpenAI shape | `elg/crates/engine` |
+| a model that decides and never writes | `elg-checker`: two small models turn text into numbers, a few trained weights on top decide. "It never writes, only scores." | `elg/crates/checker` |
+| a model that writes prose, if that is ever turned on | `elg-writer`: llama.cpp and one small model file | `elg/crates/writer` |
+| the core as a helper for a native app | one JSON object per line, the whole state in every reply | `elg/crates/service` |
+| notes as plain Markdown in a vault | the vault index and crash-safe storage | `elg/crates/core` (`vault.rs`) |
+| an assistant that can look after it | an MCP server that reads and changes what is on disk, and cannot set a command or an address | `elg/crates/mcp` |
+| real runs checked against the specification | traces, and the scripts that drive the apps | `elg/spec` |
+
+What Erle has that Elg does not: a phone, words that land in another window or on another
+machine, the door that guards that, and a document changed by voice.
+
+Two things follow.
+
+- **The decider is `elg-checker`'s kind, not a language model.** It scores each choice the core
+  offers. Its weights are fitted to examples (`crates/checker/train/fit.py` in Elg), and Cairn's
+  recorded walks are the examples: what was said, and where it ended up.
+- **The engine is shared by copying today.** Elg, Ravn and Svale each carry their own. Erle would
+  be the fourth copy. Start from Ravn's, which is the nearest fit; when it is in, the four are
+  worth making one.
+
+## The shape
+
+```
+ phone                                    laptop
+ ─────                                    ──────
+ apps/android   Kotlin: screens, mic,     erle            one port, one door
+   │            widget, keyboard            │
+   │ lines of JSON                          ├─ core        decides everything
+   ▼                                        ├─ store       vault, journal, timeline
+ erle-phone    the core, as a helper       │
+   core         process on the phone        │ lines of JSON, one helper process each
+   │                                        ├─ erle-ears    speech into words   (C++)
+   │  one protocol, over the VPN            ├─ erle-writer  words into prose    (C++ or remote)
+   └────────────────────────────────────────┴─ erle-voice   prose into speech   (C++)
+```
+
+### 1. One unit: the utterance
+
+Everything either program does starts with one thing said. So there is one message for it, and
+the sender says where it was said, not what to do with it:
+
+```rust
+struct Utterance { id: Id, audio: Audio, said_in: Place }
+
+enum Place {
+    Field,            // the keyboard or the floating button: the words belong in the phone's field
+    Desk,             // the widget or the tile: the words belong in the laptop's focused window
+    Walk(Document),   // the walk: the words belong to a document
+}
+```
+
+### 2. One decision, made once, in the core
+
+```rust
+fn route(place: &Place, heard: &str, names: &Names) -> Route
+
+enum Route {
+    Insert,     // back to the phone, into its field
+    Type,       // into the laptop's focused window
+    Ask,        // the assistant was named: answer, and type nothing anywhere
+    File,       // "note ...": into the document, as said
+    Edit,       // a thought for the open document
+    Silent,     // heard, kept if on a walk, and nothing done
+}
+```
+
+One pure function with one table of tests, in place of `Names.kt`, `speech.gate` and `bobby.py`.
+The phone gets back one `Outcome` and does what it says. `/transcribe`, `/type` and `/bobby`
+become one call, with one round trip.
+
+### 3. Keeping is part of the type
+
+```rust
+enum Keep { Nothing, Everything }
+
+impl Place { fn keep(&self) -> Keep }   // Field, Desk: Nothing.   Walk: Everything.
+```
+
+`Nothing`: the recording lives in a value that deletes it when dropped, and the log counts words.
+`Everything`: the raw audio is on disk before it is heard, and the transcript is only ever added
+to. No flag scattered through the code can get this wrong, because code that handles a walk and
+code that handles dictation are given different types.
+
+### 4. One door
+
+Every request carries the key, the document endpoints included. Localhost unless told otherwise.
+One address on the phone (plus the nearby one, chosen by the core). `spec/Erle.tla` already says
+this for dictation; it is extended to everything.
+
+### 5. One stream back
+
+The phone asks `/health` every second and holds a long request on `/speech` for audio. Both become
+one stream of events from the laptop: `Heard`, `Changed`, `Say(audio)`, `Needs(question)`,
+`State`. The walk screen draws what arrives.
+
+### 6. The document is the spine
+
+Finish what Cairn's architecture document designed. The spine is the truth; the Markdown in the
+vault is rendered from it and stays plain.
+
+```rust
+struct Block { id: BlockId, kind: Kind, level: u8, text: String, src: Vec<Id> }
+enum Kind { Said, Repaired, Written, Hand }      // who put the words there
+
+enum Op { Add, Rework, Move, Promote, Cut, Absorb, Undo }
+fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused>     // pure
+```
+
+The model never edits text. It proposes an `Op`; the core refuses one that does not name exactly
+one block. Every applied `Op` is a line in a journal and a commit in the vault. Undo takes back
+the last `Op` in the journal, so it cannot reach past Erle's own work or over a hand edit.
+
+### 7. Engines are helper processes
+
+As in Elg: each speaks lines of JSON on standard input and output, each is the only place its
+C++ runs, and each has a scripted stand-in so every test and every specification run works with
+no model.
+
+| helper | does | today |
+|---|---|---|
+| `erle-ears` | speech into words, as said, "um" included | parakeet in Python; canary over HTTP |
+| `erle-writer` | words into prose; proposes `Op`s | s1-mini in ollama; `pi` and deepseek |
+| `erle-voice` | prose into speech | piper in Python |
+
+Each can also be "somewhere else over HTTP" (the first stage does this for ears and writer). A
+writer that is not on this machine is a setting, off by default, and the start-up lines say that
+the words leave, the way `ERLE_LOG_TEXT` says the words are logged.
+
+### 8. The phone is a view
+
+`apps/android` keeps what only Android can do: the screens, the microphone, the widget, the tile,
+the keyboard, the accessibility service. Everything it decides today moves into the core, which
+runs on the phone as `erle-phone`, a helper process the app starts and talks to in lines of JSON:
+where one thing said ends, whether the assistant was named, which address is nearer, what waits
+in the outbox through a dead zone, what the walk screen shows.
+
+**The one thing here not yet tried:** starting a helper binary from an Android app. It is allowed
+from the app's native library folder, and it keeps the rule of the sister projects (no FFI, no
+`unsafe`). If it does not hold on a real phone, the fallback is the same core behind a generated
+binding, which costs that rule in one crate. Try this first, before anything is built on it.
+
+## Layout
+
+```
+crates/core      protocol, door, route, names, settle, segment, spine, ops, what to say and when
+crates/desk      `erle`: the laptop service (today: crates/service)
+crates/phone     `erle-phone`: the core as a helper for the Android app
+crates/ears      + ears-demo
+crates/writer    + writer-demo
+crates/voice     + voice-demo
+apps/android     the Kotlin views
+spec/            Erle.tla (the door, dictation), Route.tla, Walk.tla, Document.tla
+packaging/linux  the user service
+```
+
+## What is promised, and where it is written
+
+| specification | promises |
+|---|---|
+| `Erle.tla` (exists) | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
+| `Route.tla` | every utterance has exactly one route; a sentence for a person never reaches the assistant, and the other way round |
+| `Walk.tla` | nothing said on a walk is lost through a dead zone, a restart or a full disk; nothing is heard twice; order is kept |
+| `Document.tla` | yours stays yours (a `Written` block never replaces a `Said` one unasked); undo takes back exactly Erle's last change; a hand edit is never written over |
+
+A change to a rule changes its specification first, each has deliberate breaks that must be
+caught, and the real programs are run against them with the stand-in engines.
+
+## Order of work
+
+Each step leaves something that runs.
+
+1. **Done:** the laptop end of dictation, with its specification.
+2. **Try the helper process on a real phone.** A day, and it decides step 4.
+3. **The protocol and `route` in the core**, with `Route.tla`. The service answers one call; the
+   three old ones stay for the old app until step 4.
+4. **The Android app as a view** over `erle-phone`. Dictation is whole again, in the new shape.
+5. **A walk that only captures:** segments, raw audio first, ears, timeline, the outbox, the
+   event stream. `Walk.tla`. No model is needed, and it is already useful.
+6. **The spine, `Op`s, the journal and undo.** `Document.tla`. Hand edits absorbed.
+7. **The writer and the voice.** Settling a thought, repair, review levels, earcons.
+8. **Retire the Python**, and the browser client with it.
+
+## Decided
+
+What Erle is for is in `docs/product/jobs.md`. The first job, sounding like yourself, decides the
+rest of this list.
+
+- **English only, for now.** One language in the recogniser, the cleaner, the names table's rules
+  and every screen. Nothing is built that assumes there will never be a second, and nothing is
+  built for one.
+- **Nothing lands unattended that was not said.** While you speak, the cleaner may take words out
+  and put punctuation in; an answer with a word of its own in it is not used
+  (`crates/core/src/yours.rs`, and YourWords in `spec/Erle.tla`).
+- **The big model is a copy editor.** It marks, queries, suggests other words and suggests restructures; it applies none of them. Each mark is an
+  `Op` that waits: it holds what stood and what is offered, and it is applied only when accepted.
+  "Stet" refuses it. An accepted mark is journalled as the editor's, so the document always knows
+  which words are yours as said and which you let an editor correct. It keeps a style sheet (the
+  names table, grown: names, numbers, terms as you write them).
+- **A small model decides the small things.** Of `elg-checker`'s kind: which `Route`, which block,
+  while walking. The line between the two is cost and whether the words may leave the laptop.
+- **Structure is the person's, made by hand.** Groups, headings and order are made with the pen:
+  marks in the margin of the list first, a map later if the list is not enough. A model may
+  offer; the pen decides.
+- **Every decision is one line, and can be taken back.** What was chosen is shown in words
+  ("Filed under Pricing", "Left out") beside the sentence it was about, on the phone and in the
+  journal. See `design/index.html`.
+
+Looked up, not yet tried on the phone (December 2026):
+
+- The pen is told from a finger by the system, and `androidx.ink` draws with low delay. Circle,
+  strike, arrow and bracket can be told apart by plain geometry, with no model.
+- Handwriting into a text field is done by the phone's keyboard on Android 14 and later. Whether
+  that keyboard works with no network is not known. So a heading keeps its ink as well as its
+  letters.
+- The Rust core can run on the phone as a helper process, as Syncthing does, but Android may
+  kill such a process in the background. Calling the core as a library inside the app is
+  sturdier. This changes "the phone is a view" from a helper process to a library, with the same
+  messages.
+- Nothing found compares a map with margin marks on a phone. Outlining has better evidence than
+  clustering for writing, a list needs no panning, and brackets and arrows are marks people
+  already know. That is why margin marks come first.
+
+Not yet measured: how small the deciding model can be. Cairn's recorded walks are the test:
+replay them, and count the decisions a person would have made differently.
+
+## What this does not decide
+
+- Which small model the writer is. It has to choose from a list reliably; it does not have to write.
+- Whether `erle-ears` is parakeet in the process (as Ravn and Elg run it) or stays a service
+  over HTTP for the GPU model. The protocol is the same either way.

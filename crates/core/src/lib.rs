@@ -1,0 +1,10 @@
+//! What Erle knows and decides. Nothing in here opens a socket, runs a program or reads a clock:
+//! the service and the phone hand it what they heard and do what it answers.
+
+pub mod address;
+pub mod check;
+pub mod door;
+pub mod names;
+pub mod pipe;
+pub mod typing;
+pub mod yours;

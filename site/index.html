@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erle: say it, and it is written in your words</title>
+<meta name="description" content="Erle turns what you say on a walk into writing that sounds like you. Every word that lands is one you said. An editor suggests; you decide. Being built in the open.">
+<meta name="theme-color" content="#F5F6F3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12161E" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="docs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="keys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+</svg>
+<header class="wrap bar">
+  <a class="brand" href="./">Erle</a>
+  <nav><a href="#speak">Speak</a><a href="#order">Order</a><a href="#edit">Edit</a><a href="https://github.com/mmichelli/erle">Source</a></nav>
+</header>
+
+<main>
+<section class="wrap hero">
+  <div>
+    <h1>Say it. It is written in your&nbsp;words.</h1>
+    <p class="lede">Erle turns what you say on a walk into writing that sounds like you. Every word that lands is one you said.</p>
+    <p><span class="state">Being built. Nothing to download yet.</span></p>
+  </div>
+  <div class="shot"><div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Board paper</p><p class="heading">Pricing</p><p class="text">The lira moved twenty per cent against us in March. <mark>We do not reprice until April.</mark></p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth. Nobody on the board has been told.</p></div>
+      <div class="reach"><div class="keys"><span class="icon"><svg width="24" height="24"><use href="#undo"/></svg></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span class="icon"><svg width="24" height="24"><use href="#keys"/></svg></span></div></div>
+    </div></div>
+</section>
+
+<section class="part"><div class="wrap">
+  <div class="rule"><h2>No word lands that you did not say.</h2><p>Erle may take words out: an “um”, a word said twice. It may put in a capital and a full stop. It may not put in a word. This is checked by the program, with no model, each time you speak.</p></div>
+</div></section>
+
+<section class="part"><div class="wrap two"><div><p class="kicker">Get thoughts out of your head</p><h2 id="speak">Speak</h2><p>Press once and talk, with the phone in your pocket. Erle waits while you finish a thought, then writes it down as you said it.</p><p>It works in other apps too: speak into the field you are in, and the words appear on your laptop or your phone.</p></div><div class="shot"><div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><div style="margin-top: var(--part)"><svg width="240" height="240" viewBox="0 0 200 200" style="display:block;margin:0 auto"><circle cx="100" cy="100" r="84" fill="none" stroke="var(--live)" stroke-width="10"/><text x="100" y="116" text-anchor="middle" style="font: var(--heads) 48px/1 var(--display); fill: var(--ink); font-feature-settings: 'tnum'"></text></svg></div><p class="said" style="text-align:center; margin-top: var(--group)">“nobody on the board has been told”</p></div>
+      <div class="reach"><div class="keys"><span></span><span class="control open"><svg width="28" height="28"><use href="#stop"/></svg></span><span></span></div></div>
+    </div></div></div></section>
+
+<section class="part"><div class="wrap two flip"><div class="shot"><div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Order</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Board paper</p><div class="rows marked" style="margin-top: var(--group); position:relative"><div class="rowi"><span class="small">08:02</span><span class="span"><span class="text ">The lira moved twenty per cent.</span></span></div><div class="rowi"><span class="small">08:03</span><span class="span"><span class="text ">We do not reprice until April.</span></span></div><div class="rowi"><span class="small">08:09</span><span class="span"><span class="text ">The hiring section runs long.</span></span></div><div class="rowi"><span class="small">08:14</span><span class="span"><span class="text soft">um where was I</span></span></div><svg class="pen" width="360" height="352" aria-hidden="true">
+<path d="M98 10 C86 12 86 22 88 60 C90 80 82 86 78 88 C84 90 90 96 88 116 C86 150 86 164 98 166"/>
+<text x="262" y="94" style="font-size: 1.05rem">Pricing</text>
+<path d="M96 296 C150 288 200 300 250 292"/></svg></div></div>
+      <div class="reach"><div class="keys"><span class="icon"><svg width="24" height="24"><use href="#undo"/></svg></span><span class="control"><svg width="28" height="28"><use href="#mic"/></svg></span><span></span></div></div>
+    </div></div><div><p class="kicker">Structure a project</p><h2 id="order">Order</h2><p>Afterwards, everything you said is a list. Bracket a few lines and they are a section. Write a word beside them and that is the heading. Strike a line and it is left out, not lost.</p><p>With a pen or a finger. The order is yours.</p></div></div></section>
+
+<section class="part"><div class="wrap two"><div><p class="kicker">Sound like yourself</p><h2 id="edit">Edit</h2><p>An editor reads what you wrote, as in publishing. It marks a slip, asks a question, offers another word or another order.</p><p>You answer each one. “Stet” leaves it as you said it. Nothing changes until you say so.</p></div><div class="shot"><div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="heading" style="margin-top: 0">Pricing</p><p class="text">The lira moved twenty per cent against us in March. We do not reprice until <s>March</s> <mark>April</mark>.</p><p class="meta">April in Go-live. Which?</p><p class="text" style="margin-top: var(--apart)">That is a big problem for the board.</p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p></div>
+      <div class="reach"><div class="line">1 of 3</div><div style="display:grid; grid-template-columns:1fr 1fr; gap: var(--inside); width:100%"><span class="button wide">Stet</span><span class="button loud wide">Accept</span></div></div>
+    </div></div></div></section>
+
+<section class="part"><div class="wrap two flip"><div class="shot"><div class="phone">
+      <div class="top"><span class="icon" style="margin-left: calc(-1 * var(--inside))"><svg width="24" height="24"><use href="#docs"/></svg></span><span style="flex:1; display:flex; justify-content:center; gap: var(--group)"><span class="label" style="padding: var(--close) 0; color: var(--soft)">Speak</span><span class="label" style="padding: var(--close) 0; color: var(--soft)">Order</span><span class="label" style="padding: var(--close) 0; box-shadow: inset 0 -3px 0 var(--ink)">Edit</span></span><span class="icon"><svg width="24" height="24"><use href="#more"/></svg></span></div>
+      <div class="page" style=""><p class="title">Whose words</p><div class="rows " style="margin-top: var(--group); position:relative"><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Said</span></span><span class="small">209</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">By hand</span></span><span class="small">3</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Editor’s</span></span><span class="small">2</span></div><div class="rowi" style="grid-template-columns: 1fr auto"><span><span class="name">Anyone else’s</span></span><span class="small">0</span></div></div></div>
+      <div class="reach"><span class="button loud wide">Done</span></div>
+    </div></div><div><p class="kicker">The measure</p><h2>Whose words</h2><p>When a document is done, Erle counts where its words came from: said by you, written by your hand, or an editor’s suggestion you accepted.</p><p>The last row is always nought.</p></div></div></section>
+
+
+<section class="part"><div class="wrap">
+  <h2>Yours, on your machines</h2>
+  <div class="three">
+    <div><b>A folder of notes</b><p>Every document is a plain Markdown note in a folder you choose. It opens in Obsidian, or anything else.</p></div>
+    <div><b>Your laptop does the work</b><p>The phone is a microphone and a screen. Hearing and writing happen on your own laptop.</p></div>
+    <div><b>Asked, not assumed</b><p>The editor is a large model elsewhere. It sees your words only when you press Review, and the screen says so.</p></div>
+  </div>
+</div></section>
+</main>
+
+<footer class="wrap">
+  <span>Erle is Norwegian for wagtail, the small bird that walks along the path beside you.</span>
+  <span><a href="https://elg.michelli.no/">Elg</a><a href="https://ravn.michelli.no/">Ravn</a><a href="https://svale.michelli.no/">Svale</a><a href="https://github.com/mmichelli/erle">Source</a></span>
+  <span>Open source, under the MIT licence. No cookies and no tracking on this site.</span>
+</footer>
+</body>
+</html>

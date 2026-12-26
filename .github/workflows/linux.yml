@@ -1,0 +1,23 @@
+name: Linux
+on: [push, pull_request]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release -p erle-service
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check the promises, and that the check notices broken ones
+        run: |
+          mkdir -p target && curl -sSfL -o target/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          spec/check.sh target/tla2tools.jar && python3 spec/mutants.py target/tla2tools.jar
+permissions:
+  contents: read
