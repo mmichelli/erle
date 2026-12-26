@@ -31,6 +31,14 @@ jobs:
           curl -s -X POST -H "X-Erle-Key: $KEY" -H "Content-Type: application/json" -d '{"name":"Board paper","change":{"add":{"text":"Said from the phone.","kind":"by hand"}}}' http://127.0.0.1:8439/doc/change | head -c 200; echo
           sleep 4; shot followed
           grep -q "Said from the phone." "/tmp/vault/Board paper.md"
+          # The page is the field: click in a part, type, Return, and type the next one.
+          osascript -l JavaScript scripts/ci-type.js "I do not want to touch prices before April."
+          sleep 1
+          osascript -e 'tell application "System Events"' -e 'keystroke " Typed on the Mac."' -e 'delay 1' -e 'key code 36' -e 'delay 2' -e 'keystroke "A new paragraph."' -e 'delay 1' -e 'key code 36' -e 'end tell'
+          sleep 4; shot typed
+          cat "/tmp/vault/Board paper.md"
+          grep -q "before April. Typed on the Mac." "/tmp/vault/Board paper.md"
+          grep -q "^A new paragraph.$" "/tmp/vault/Board paper.md"
           pkill Erle || true
   windows:
     runs-on: windows-latest

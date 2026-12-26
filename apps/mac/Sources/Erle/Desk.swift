@@ -225,8 +225,9 @@ final class Desk: ObservableObject {
     }
 
     /// Keep the new paragraph. `stay`: Return was pressed, so the caret goes on to the next one.
-    func add(stay: Bool) {
-        guard !landing, let at = fresh else { return }
+    func add(from: Int, stay: Bool) {
+        // A field that has been left behind by the caret has no say any more.
+        guard !landing, let at = fresh, at == from else { return }
         let text = adding.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             if open?.blocks.isEmpty != true { fresh = nil }
