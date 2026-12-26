@@ -4,8 +4,8 @@
 #   packaging/windows/bundle.sh          makes target/Erle-windows
 set -euo pipefail
 OUT=target/Erle-windows
-# bin beside etc, share and lib: where the parts of GTK look for each other.
-rm -rf "$OUT"; mkdir -p "$OUT/bin" "$OUT/fonts" "$OUT/etc/fonts" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/lib"
+# bin beside share and lib: where the parts of GTK look for each other.
+rm -rf "$OUT"; mkdir -p "$OUT/bin" "$OUT/fonts" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/lib"
 cp target/release/erle-app.exe "$OUT/bin/Erle.exe"
 # What draws pictures, icons among them, is loaded while it runs: bring it and what it needs.
 cp -r "$MINGW_PREFIX/lib/gdk-pixbuf-2.0" "$OUT/lib/"
@@ -19,5 +19,4 @@ mkdir -p "$OUT/share/icons/Adwaita" && cp -r "$MINGW_PREFIX/share/icons/Adwaita/
 cp packaging/fonts/*.ttf "$OUT/fonts/"; cp packaging/fonts/OFL.txt "$OUT/fonts/Space Grotesk OFL.txt"
 curl -sSfL -o "$OUT/inter.zip" https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
 unzip -q -j "$OUT/inter.zip" InterVariable.ttf LICENSE.txt -d "$OUT/fonts"; mv "$OUT/fonts/LICENSE.txt" "$OUT/fonts/Inter OFL.txt"; rm "$OUT/inter.zip"
-cp packaging/windows/fonts.conf "$OUT/etc/fonts/"
 du -sh "$OUT" | cut -f1; ls "$OUT" "$OUT/fonts"
