@@ -78,7 +78,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Actions, "Show all actions", ["Ctrl+Shift+p", ":", "Alt+x"], true),
     action(Act::Speak, "Document: Speak into it, or stop", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
     action(Act::Order, "Document: Order it, each part on one line, or read it again", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
-    action(Act::Editor, "Document: Edit: ask the editor to read it", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
+    action(Act::Editor, "Document: Suggest changes", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
     action(Act::Next, "Go: Next line", ["", "j", "Ctrl+n"], false),
     action(Act::Previous, "Go: Previous line", ["", "k", "Ctrl+p"], false),
     action(Act::NextDocument, "Go: Next document", ["Ctrl+Page_Down", "g t", "Ctrl+x Right"], false),

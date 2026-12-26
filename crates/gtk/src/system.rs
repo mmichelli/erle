@@ -61,6 +61,10 @@ pub const INSIDE: i32 = 12; // from the edge of a thing to what is in it; one pa
 pub const APART: i32 = 16; // before a third heading
 pub const GROUP: i32 = 24; // before a second heading; the title and the document
 pub const PART: i32 = 32; // before a first heading; the top of the page
+/// In the list, the sign that says a folder is open, and how much further in each step is: a
+/// document's name stands right under its folder's.
+pub const SIGN: i32 = 16;
+pub const IN: i32 = SIGN + JOINED;
 /// What is pressed: a row in the list, a button.
 pub const ROW: i32 = 36;
 pub const BUTTON: i32 = 32;
@@ -111,12 +115,11 @@ headerbar button {{ {press} min-height: {BUTTON}px; padding: 0 {INSIDE}px; borde
 headerbar .title {{ {press} margin: 0; }}
 .sidebar {{ background: {ground}; border-right: 1px solid {line}; padding: {CLOSE}px; }}
 .sidebar list {{ background: transparent; }}
-.settings {{ background: transparent; }}
-.sidebar .settings row {{ {aside} min-height: {line20}px; padding: {JOINED}px {INSIDE}px; border-radius: {ROUND}px; }}
-.sidebar .settings row:selected {{ background: {ink}; color: {sheet}; }}
 textview.note, textview.note text {{ {text} background: {ground}; color: {ink}; }}
 textview.note {{ padding: {INSIDE}px; border-radius: {ROUND}px; min-height: 280px; }}
-.sidebar row {{ {press} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
+.sidebar row {{ {aside} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
+.sidebar row.folder {{ {press} }}
+.sidebar row.heading {{ color: {soft}; padding: {JOINED}px {INSIDE}px; }}
 .sidebar row:selected {{ background: {ink}; color: {sheet}; }}
 entry.new {{ {aside} min-height: {ROW}px; margin-top: {CLOSE}px; border-radius: {ROUND}px; }}
 .page {{ padding: {PART}px {edge}px {SIDE}px {edge}px; }}
@@ -155,9 +158,6 @@ textview.writing, textview.writing text {{ {text} line-height: normal; backgroun
 .ordered.h2 {{ margin-left: {INSIDE}px; }}
 .ordered.h3 {{ margin-left: {GROUP}px; }}
 headerbar button.on {{ background: {ink}; color: {sheet}; }}
-.over {{ {aside} color: {soft}; padding: {INSIDE}px {INSIDE}px {JOINED}px {INSIDE}px; }}
-.outline {{ background: transparent; }}
-.outline row {{ {aside} color: {soft}; min-height: {line20}px; padding: {JOINED}px {INSIDE}px; border-radius: {ROUND}px; }}
 .bar {{ {aside} color: {soft}; background: {sheet}; border: 1px solid {line}; min-height: {BUTTON}px; min-width: {LIST}px; padding: 0 {APART}px; border-radius: {ROUND}px; }}
 .footband {{ border-top: 1px solid {line}; }}
 .palette .ask {{ {text} min-height: {BAR}px; margin: {CLOSE}px; border-radius: {ROUND}px; }}
@@ -218,7 +218,7 @@ mod tests {
     fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
         for dark in [false, true] {
             let css = css(dark);
-            for class in ["h1", "h2", "h3", "text", "edited", "plain", "title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "blocks", "good", "live", "over", "outline", "bar", "footband", "palette", "actions", "keys"] {
+            for class in ["h1", "h2", "h3", "text", "edited", "plain", "title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "blocks", "good", "live", "folder", "heading", "bar", "footband", "palette", "actions", "keys"] {
                 assert!(css.contains(&format!(".{class}")), "{class}");
             }
             let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();

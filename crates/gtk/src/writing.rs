@@ -125,13 +125,15 @@ impl Ui {
         let Some(Ok(doc)) = opened else { return };
         self.open.replace(Some(name.to_string()));
         self.tools.set_sensitive(true);
-        self.head.set_label(name);
+        self.head.set_label(tree::leaf(name));
+        self.stand(tree::within(name));
         self.seen.set(self.changed(name));
         let note = doc.markdown();
         let mut open = Open { was: note.clone(), doc, ..Open::default() };
         let body = open.around(&note);
         self.sheet.open(body);
         self.note.replace(open);
+        self.outline();
         let at = select.and_then(|id| self.place(id));
         self.edited();
         self.stack.set_visible_child_name("writing");
@@ -449,18 +451,10 @@ impl Ui {
             let was = self.outlined.borrow();
             was.len() == now.len() && was.iter().zip(&now).all(|(a, b)| (a.1, &a.2) == (b.1, &b.2))
         };
-        if !same {
-            while let Some(row) = self.outline.row_at_index(0) {
-                self.outline.remove(&row);
-            }
-            for (_, level, text) in &now {
-                let heading = gtk::Label::builder().label(text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-                heading.set_margin_start(system::INSIDE * (i32::from(*level) - 1));
-                self.outline.append(&heading);
-            }
-            self.over_outline.set_visible(!now.is_empty());
-        }
         self.outlined.replace(now);
+        if !same {
+            self.head_rows();
+        }
     }
 
     /// What is offered now, on the line above the bar: the words, what could stand there, and
@@ -616,7 +610,7 @@ impl Ui {
         glib::spawn_future_local(async move {
             let of = name.clone();
             let answer = gtk::gio::spawn_blocking(move || service.ask("/doc/edit", &serde_json::json!({"name": of}))).await;
-            named(&on.editor, "Edit");
+            named(&on.editor, "Suggest");
             on.editor.remove_css_class("on");
             match answer {
                 Ok(Ok(answer)) => {

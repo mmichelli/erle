@@ -29,6 +29,9 @@ Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
 | `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |
 | `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was` |
 
+A document in a folder is named with it: `Work/Board paper`. `/doc/new` makes the folder. Hidden
+folders, `Templates`, `Walks` and links are never documents.
+
 The document:
 
 ```json

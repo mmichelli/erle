@@ -597,10 +597,10 @@ same laptop, found from its own settings file (`~/.config/erle/env`); everything
 does itself. Speak records with `pw-record`, `arecord` or `ffmpeg`, whichever is there. Typing into another app is `erle-app say` on a shortcut of the desktop's. The key is made by the app on first setup ("Set it up"); nobody types one. It needs `libgtk-4-dev` and
 `libadwaita-1-dev` to build.
 
-**The same flow as the phone, in one window.** Speak, Order, Edit are the three buttons in the
+**The same flow as the phone, in one window.** Speak, Order, Suggest are the three buttons in the
 bar, in that order. Speak opens the microphone and what is said is added to the document. Order
-shows each part on one line so a long document can be put in order, with the same keys. Edit
-asks the editor, and its suggestions are answered one at a time. Unlike the phone they are not
+shows each part on one line so a long document can be put in order, with the same keys. Suggest
+asks the editor (the phone calls it Edit; here the document itself is edited), and its suggestions are answered one at a time. Unlike the phone they are not
 three screens: the document stays where it is.
 
 **The server is truth.** Where the service keeps a folder, the service alone writes its

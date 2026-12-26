@@ -638,7 +638,7 @@ async fn what_is_typed_is_written_and_never_over_what_somebody_else_wrote() {
 async fn a_name_cannot_leave_the_folder() {
     let desk = desk(Setup::default());
     std::fs::write(desk.around.disk.path().join("secret.md"), "outside").unwrap();
-    for name in ["../secret", "/etc/passwd", ".erle/journal", "a/b", "", ".hidden"] {
+    for name in ["../secret", "/etc/passwd", ".erle/journal", "a/../../secret", "a//b", "Templates/Writing/Memo", "", ".hidden"] {
         let (code, _) = desk.ask("/doc", serde_json::json!({"name": name})).await;
         assert_eq!(code, StatusCode::BAD_REQUEST, "{name}");
         let (code, _) = desk.ask("/doc/new", serde_json::json!({"name": name})).await;

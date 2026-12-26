@@ -75,10 +75,12 @@ The document's own headings are what is biggest, in three steps that are told ap
 and weight second. Then the text. The document's name is in the title bar. Everything that is not
 the document (the list, the bar, the foot) is 14 px, so the document is never competed with.
 
-The list on the left has three groups, each under a small grey label: the documents, in the
-weight of what is pressed; the headings of the open one, lighter and indented by their level,
-each going to its place in the document; and the notes that say how Erle behaves (the style
-sheet, the editor's brief, the kinds of document), lighter again because they are opened least.
+The list on the left is one tree, with no labels over it. Folders come first, in the weight of
+what is pressed, with a sign that says whether they are open; then the documents, lighter. What is
+in a folder stands one step in, right under its name. The headings of the open document stand
+under it in grey, each going to its place; a title that only repeats the document's name is left
+out. Folders start closed, except those the open document is in. The field at the bottom says
+which folder a new document goes in: the one last looked at. A name with a slash makes the folder.
 
 ## Colour
 
@@ -91,7 +93,8 @@ ink.
 
 Everything Erle can do has a name, and the bar in the middle of the title bar finds it by any
 words of that name, as VS Code's does. Each action shows its keys beside it. The three
-steps of the phone, Speak, Order and Edit, are also buttons, in that order, in a bar that floats
+steps of the phone, Speak, Order and Edit (here called Suggest, because the document itself is where one edits), are
+also buttons, in that order, in a bar that floats
 at the bottom of the page with Actions beside them, each showing its keys. What is found
 is offered on one line above that bar. The title bar holds the document's name. Setup, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from

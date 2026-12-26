@@ -16,7 +16,7 @@ pub struct Vault {
 
 #[derive(Debug, PartialEq)]
 pub enum Trouble {
-    /// A name that is not a note's name: empty, hidden, or with a path in it.
+    /// A name that is not a note's name: empty, hidden, or one that leaves the folder.
     Name,
     /// No note of that name, or one already there when a new one was asked for.
     NotThere,
@@ -29,18 +29,35 @@ pub enum Trouble {
     Folder(String),
 }
 
-/// Notes that are Erle's own furniture, not documents.
-const NOT_DOCUMENTS: [&str; 1] = ["Style sheet"];
+/// Notes that are Erle's own furniture, not documents, and folders full of them.
+const NOT_DOCUMENTS: [&str; 2] = ["Style sheet", "Erle/Editor"];
+const NOT_FOLDERS: [&str; 2] = ["Templates", "Walks"];
+
+/// How many folders deep a document can be.
+const DEEP: usize = 8;
 
 fn folder(e: std::io::Error) -> Trouble {
     Trouble::Folder(e.to_string())
 }
 
-/// A note's name is its file name without `.md`: one name, in this folder, not hidden.
+/// One name: not empty, not hidden, and with no path in it.
 fn sound(name: &str) -> Result<&str, Trouble> {
     let name = name.trim();
     let bad = name.is_empty() || name.len() > 120 || name.starts_with('.') || name.contains(['/', '\\', '\0', ':']) || name == "..";
     if bad { Err(Trouble::Name) } else { Ok(name) }
+}
+
+/// A document's name is where it is in the folder, without `.md`: `Board paper`, or
+/// `Work/Board paper` for one in a folder. Every part of it is sound.
+fn placed(name: &str) -> Result<&str, Trouble> {
+    let name = name.trim();
+    let parts: Vec<&str> = name.split('/').collect();
+    if parts.len() > DEEP + 1 || parts.iter().any(|part| sound(part) != Ok(*part)) {
+        return Err(Trouble::Name);
+    }
+    // In any case: on some computers `templates` and `Templates` are one folder.
+    let furniture = parts.len() > 1 && (NOT_FOLDERS.iter().any(|f| f.eq_ignore_ascii_case(parts[0])) || NOT_DOCUMENTS.iter().any(|n| n.eq_ignore_ascii_case(name)));
+    if furniture { Err(Trouble::Name) } else { Ok(name) }
 }
 
 /// Whether `path`, or a folder on the way to it from `root`, is a link. A link can point out of
@@ -91,6 +108,23 @@ fn notes(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The notes under `dir` that a document can be, named from the top of the folder. `at` is how
+/// `dir` is called there: empty, or ending in a slash.
+fn under(dir: &Path, at: &str, deep: usize, all: &mut Vec<String>) {
+    all.extend(notes(dir).into_iter().map(|n| format!("{at}{n}")).filter(|n| placed(n) == Ok(n)));
+    if deep == 0 {
+        return;
+    }
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        // A link is not a folder here, so the walk stays inside and comes to an end.
+        if let (true, Some(name)) = (entry.file_type().is_ok_and(|t| t.is_dir()), entry.file_name().to_str()) {
+            if sound(name) == Ok(name) {
+                under(&entry.path(), &format!("{at}{name}/"), deep - 1, all);
+            }
+        }
+    }
+}
+
 impl Vault {
     fn note(&self, name: &str) -> PathBuf {
         self.root.join(format!("{name}.md"))
@@ -100,9 +134,13 @@ impl Vault {
         self.root.join(".erle").join(format!("{name}.json"))
     }
 
-    /// The documents: the notes directly in the folder.
+    /// The documents: the notes in the folder and in the folders in it.
     pub fn documents(&self) -> Vec<String> {
-        notes(&self.root).into_iter().filter(|n| !NOT_DOCUMENTS.contains(&n.as_str())).collect()
+        let mut all = Vec::new();
+        under(&self.root, "", DEEP, &mut all);
+        all.retain(|n| !NOT_DOCUMENTS.contains(&n.as_str()));
+        all.sort_by_key(|n| n.to_lowercase());
+        all
     }
 
     /// The kinds of document: the notes in `Templates/Writing`.
@@ -117,7 +155,7 @@ impl Vault {
 
     /// A document as it stands now: what Erle kept, with whatever was changed in the note since.
     pub fn open(&self, name: &str) -> Result<Spine, Trouble> {
-        let name = sound(name)?;
+        let name = placed(name)?;
         let markdown = read(&self.root, &self.note(name)).ok_or(Trouble::NotThere)?;
         apply(&self.kept(name), &Op::Absorb { markdown }).map_err(Trouble::Refused)
     }
@@ -143,7 +181,7 @@ impl Vault {
 
     /// A new document. With a template, it starts with the template's headings and nothing else.
     pub fn create(&self, name: &str, template: Option<&str>, when: &str) -> Result<Spine, Trouble> {
-        let name = sound(name)?;
+        let name = placed(name)?;
         if self.note(name).symlink_metadata().is_ok() {
             return Err(Trouble::Taken);
         }
@@ -208,7 +246,7 @@ impl Vault {
 
     /// One change to a document, written down if it was allowed.
     pub fn change(&self, name: &str, op: &Op, when: &str) -> Result<Spine, Trouble> {
-        let name = sound(name)?;
+        let name = placed(name)?;
         let written = self.kept(name).journal().len();
         let now = apply(&self.open(name)?, op).map_err(Trouble::Refused)?;
         self.save(name, written, &now, when)?;
@@ -219,7 +257,7 @@ impl Vault {
     /// began. If it reads so no longer, somebody else has written in it since: nothing is
     /// written, and what stands there now is given back to be brought together with what was typed.
     pub fn write(&self, name: &str, was: &str, now: &str, when: &str) -> Result<Written, Trouble> {
-        let name = sound(name)?;
+        let name = placed(name)?;
         let path = self.note(name);
         match read(&self.root, &path) {
             Some(stands) if stands != was => return Ok(Written::Changed(stands)),
@@ -501,6 +539,34 @@ mod tests {
         assert_eq!(std::fs::read(&note).unwrap(), [0xff, 0xfe]);
     }
 
+    #[test]
+    fn a_document_can_be_in_a_folder_and_nothing_else_can() {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        let put = |name: &str| {
+            let path = disk.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "Words.\n").unwrap();
+        };
+        for name in ["Plan.md", "Work/Board paper.md", "Work/2026/May.md", "Work/list.txt", "Erle/Ideas.md", "Erle/Editor.md", "Style sheet.md", "Templates/Writing/Memo.md", "Walks/2026-12-26.md", ".obsidian/x.md", "Work/.trash/Old.md"] {
+            put(name);
+        }
+        assert_eq!(vault.documents(), ["Erle/Ideas", "Plan", "Work/2026/May", "Work/Board paper"]);
+        for name in vault.documents() {
+            assert_eq!(vault.open(&name).unwrap().markdown(), "Words.\n");
+        }
+        // Written where it is, with what Erle keeps in the same place beside it.
+        assert!(matches!(vault.write("Work/Board paper", "Words.\n", "Words. More.\n", "then"), Ok(Written::Down(_))));
+        assert!(disk.path().join(".erle/Work/Board paper.json").is_file());
+        vault.create("New folder/Boat", None, "then").unwrap();
+        assert!(vault.documents().contains(&"New folder/Boat".to_string()));
+
+        for name in ["", "/", "a/", "/a", "a//b", "../a", "a/../b", "a/./b", "a/.b", ".erle/journal", "a/b\\c", "a / b", "Templates/Writing/Memo", "templates/x", "Walks/2026-12-26", "Erle/Editor", "erle/editor"] {
+            assert_eq!(vault.open(name).unwrap_err(), Trouble::Name, "{name}");
+            assert_eq!(vault.create(name, None, "then").unwrap_err(), Trouble::Name, "{name}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn nothing_is_read_or_written_through_a_link() {
@@ -511,8 +577,11 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("secret.md"), disk.path().join("Link.md")).unwrap();
         std::os::unix::fs::symlink(outside.path().join("secret.md"), disk.path().join("Style sheet.md")).unwrap();
         std::os::unix::fs::symlink(outside.path(), disk.path().join("Templates")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), disk.path().join("Out")).unwrap();
 
-        assert!(!vault.documents().contains(&"Link".to_string()));
+        assert!(vault.documents().is_empty(), "neither a linked note nor one in a linked folder");
+        assert!(matches!(vault.open("Out/secret"), Err(Trouble::NotThere)));
+        assert!(vault.create("Out/New", None, "then").is_err());
         assert!(matches!(vault.open("Link"), Err(Trouble::NotThere)));
         assert!(vault.change("Link", &Op::Add { after: None, level: 0, text: "x".into(), kind: Kind::Hand }, "then").is_err());
         assert!(matches!(vault.create("Link", None, "then"), Err(Trouble::Taken)));

@@ -9,6 +9,7 @@ mod keys;
 mod marks;
 mod page;
 mod system;
+mod tree;
 mod view;
 mod writing;
 
@@ -76,10 +77,13 @@ struct Ui {
     speak: gtk::Button,
     /// The field a new document is named in.
     new: gtk::Entry,
-    /// The headings of the open document, under the list of documents.
-    outline: gtk::ListBox,
-    /// What stands over them, when there are any.
-    over_outline: gtk::Label,
+    /// What the list on the left shows, row by row, the documents it is made from, the folders
+    /// in it that are open, and the one a new document goes in.
+    items: RefCell<Vec<tree::Item>>,
+    documents: RefCell<Vec<String>>,
+    unfolded: RefCell<HashSet<String>>,
+    here: RefCell<String>,
+    /// The headings of the open document: place, level and words.
     outlined: RefCell<Vec<(usize, u8, String)>>,
     /// The actions bar in the middle of the title bar, which says its own keys.
     bar: gtk::Button,
@@ -170,19 +174,6 @@ impl Ui {
         }
     }
 
-    /// The names in the sidebar, as the folder has them now.
-    fn list(&self) {
-        while let Some(row) = self.list.row_at_index(0) {
-            self.list.remove(&row);
-        }
-        let Some(vault) = &*self.vault.borrow() else { return };
-        let row = |name: &str| gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-        for name in vault.documents() {
-            self.list.append(&row(&name));
-        }
-        self.notes.replace(vault.adjustments());
-    }
-
     /// Nothing is open.
     fn empty(&self) {
         self.open.replace(None);
@@ -200,10 +191,7 @@ impl Ui {
         self.ids.borrow_mut().clear();
         self.tools.set_sensitive(false);
         self.outlined.borrow_mut().clear();
-        while let Some(row) = self.outline.row_at_index(0) {
-            self.outline.remove(&row);
-        }
-        self.over_outline.set_visible(false);
+        self.head_rows();
         self.bare();
     }
 
@@ -551,11 +539,11 @@ impl Ui {
 
     /// Ask for a name in the field on the left, for a document, one of a kind, or a new kind.
     fn name(&self, naming: Naming) {
-        self.new.set_placeholder_text(Some(&match &naming {
-            Naming::Document => "New document".to_string(),
-            Naming::From(kind) => format!("New {}", kind.to_lowercase()),
-            Naming::Kind => "New kind of document".to_string(),
-        }));
+        match &naming {
+            Naming::Document => self.ask_name("document"),
+            Naming::From(kind) => self.ask_name(&kind.to_lowercase()),
+            Naming::Kind => self.new.set_placeholder_text(Some("New kind of document")),
+        }
         self.naming.replace(naming);
         self.new.grab_focus();
     }
@@ -563,7 +551,8 @@ impl Ui {
     /// The name was typed: make what it is for, and open it.
     fn named(self: &Rc<Self>, name: &str) {
         let naming = self.naming.replace(Naming::Document);
-        self.new.set_placeholder_text(Some("New document"));
+        self.ask_name("document");
+        let name = &if naming == Naming::Kind { name.to_string() } else { tree::placed(name, &self.here.borrow()) };
         let when = erle_vault::clock();
         let template = if let Naming::From(kind) = &naming { Some(kind.clone()) } else { None };
         // The service makes it, if it keeps this folder and is there.
@@ -588,8 +577,7 @@ impl Ui {
                     self.list.unselect_all();
                     self.setting(&format!("Templates/Writing/{name}"));
                 } else {
-                    let at = self.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d == name));
-                    self.list.select_row(at.and_then(|at| self.list.row_at_index(at as i32)).as_ref());
+                    self.pick(name);
                     self.run(Act::Rewrite);
                 }
             }
@@ -611,14 +599,6 @@ impl Ui {
         if let Some(row) = rows.row_at_index(at) {
             rows.select_row(Some(&row));
             row.grab_focus();
-        }
-    }
-
-    /// Select the document `by` places on in the list.
-    fn document(&self, by: i32) {
-        let at = self.list.selected_row().map_or(0, |r| r.index() + by);
-        if let Some(row) = self.list.row_at_index(at) {
-            self.list.select_row(Some(&row));
         }
     }
 
@@ -837,14 +817,13 @@ impl Ui {
             return;
         }
         self.vault.replace(Some(Vault { root }));
+        self.clear();
+        self.empty();
+        self.unfolded.borrow_mut().clear();
+        self.stand("");
         self.list();
-        match self.list.row_at_index(0) {
-            Some(first) => self.list.select_row(Some(&first)),
-            None => {
-                self.clear();
-                self.empty();
-                self.new.grab_focus();
-            }
+        if !self.pick_first() {
+            self.new.grab_focus();
         }
     }
 }
@@ -861,21 +840,7 @@ fn build(app: &adw::Application) {
     new.add_css_class("new");
     let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side.add_css_class("sidebar");
-    let over = |text: &str| {
-        let label = gtk::Label::builder().label(text).xalign(0.0).build();
-        label.add_css_class("over");
-        label
-    };
-    let outline = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-    outline.add_css_class("outline");
-    let lists = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    lists.append(&over("Documents"));
-    lists.append(&list);
-    let over_outline = over("In this document");
-    over_outline.set_visible(false);
-    lists.append(&over_outline);
-    lists.append(&outline);
-    side.append(&gtk::ScrolledWindow::builder().child(&lists).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
+    side.append(&gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
     side.append(&new);
     let side_bar = adw::ToolbarView::new();
     side_bar.add_top_bar(&adw::HeaderBar::builder().title_widget(&adw::WindowTitle::new("Erle", "")).build());
@@ -909,7 +874,7 @@ fn build(app: &adw::Application) {
     };
     let speak = tool(&tools, "Speak", Act::Speak);
     let order = tool(&tools, "Order", Act::Order);
-    let editor = tool(&tools, "Edit", Act::Editor);
+    let editor = tool(&tools, "Suggest", Act::Editor);
     let float = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
     float.add_css_class("floatbar");
     float.set_halign(gtk::Align::Center);
@@ -944,25 +909,26 @@ fn build(app: &adw::Application) {
     toasts.set_child(Some(&split));
     let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
 
-    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), outline, over_outline, outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, stack, sheet, page, head: name, blocks: RefCell::new(None), ids: RefCell::new(Vec::new()), foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, new: new.clone(), items: RefCell::default(), documents: RefCell::default(), unfolded: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), naming: RefCell::new(Naming::Document), ordering: Cell::new(false), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
     ui.list.connect_row_selected(move |_, row| {
-        if let Some(name) = row.and_then(|r| r.child()).and_then(|c| c.downcast::<gtk::Label>().ok()).map(|l| l.label().to_string()) {
-            if on.open.borrow().as_deref() != Some(name.as_str()) {
-                on.editing.borrow_mut().clear();
-                on.show(&name, None);
-            }
+        if let Some(row) = row {
+            on.selected_row(row.index());
         }
     });
-    // A click on a document is a wish to write in it. Walking the list with the arrows is not.
     let on = ui.clone();
-    ui.list.connect_row_activated(move |_, _| {
-        if !on.ordering.get() {
-            on.sheet.view.grab_focus();
+    ui.list.connect_row_activated(move |_, row| on.pressed(row.index()));
+    // The rows move when a document or a folder opens, so the second press of a double click
+    // would land on another one.
+    let twice = gtk::GestureClick::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+    twice.connect_pressed(|gesture, presses, _, _| {
+        if presses > 1 {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
         }
     });
+    ui.list.add_controller(twice);
     let on = ui.clone();
     style.connect_dark_notify(move |style| on.sheet.dark(style.is_dark()));
     let on = ui.clone();
@@ -975,9 +941,11 @@ fn build(app: &adw::Application) {
             gtk::UriLauncher::new(&to).launch(Some(&on.window), gtk::gio::Cancellable::NONE, |_| {});
             return;
         }
-        let at = on.vault.borrow().as_ref().and_then(|v| v.documents().iter().position(|d| d.to_lowercase() == to.to_lowercase()));
-        match at {
-            Some(at) => on.list.select_row(on.list.row_at_index(at as i32).as_ref()),
+        on.list_again();
+        let from = on.open.borrow().clone().unwrap_or_default();
+        let to = tree::meant(&on.documents.borrow(), &to, &from).cloned();
+        match to {
+            Some(name) => on.pick(&name),
             None => on.say("There is no document of that name"),
         }
     });
@@ -999,19 +967,6 @@ fn build(app: &adw::Application) {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }
-
-    // A heading in the list on the left goes to it in the document.
-    let on = ui.clone();
-    ui.outline.connect_row_activated(move |_, row| {
-        if on.ordering.get() {
-            on.run(Act::Order);
-        }
-        let at = usize::try_from(row.index()).ok().and_then(|at| on.outlined.borrow().get(at).map(|h| h.0));
-        if let Some(at) = at {
-            on.sheet.go(at);
-            on.sheet.view.grab_focus();
-        }
-    });
 
     // The keyboard, in the habit chosen. A press that is nobody's is left for the window.
     let keyboard = gtk::EventControllerKey::new();
@@ -1055,12 +1010,16 @@ fn build(app: &adw::Application) {
     ui.window.connect_is_active_notify(move |window| {
         if window.is_active() {
             on.follow();
+            on.list_again();
         }
     });
     let on = Rc::downgrade(&ui);
     glib::timeout_add_seconds_local(2, move || match on.upgrade() {
         Some(on) => {
             on.follow();
+            if !on.typing.get() {
+                on.list_again();
+            }
             glib::ControlFlow::Continue
         }
         None => glib::ControlFlow::Break,
