@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Erle
+Comment=Your documents, spoken and written
+Exec=erle-app
+Icon=accessories-text-editor
+Categories=Office;
+StartupWMClass=no.michelli.Erle

@@ -1,8 +1,6 @@
 # A user service: it types into your session, so it runs as you, after you log in.
 #
-#   install -Dm755 target/release/erle ~/.local/bin/erle
-#   install -Dm644 packaging/linux/erle.service ~/.config/systemd/user/erle.service
-#   install -Dm600 /dev/null ~/.config/erle/env      # then put ERLE_KEY=... and ERLE_BIND=... in it
+#   packaging/linux/install.sh        # puts it in place and makes a key in ~/.config/erle/env
 #   systemctl --user enable --now erle
 [Unit]
 Description=Erle: what the phone hears, typed here
