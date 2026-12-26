@@ -87,7 +87,7 @@ spec = [
     ("What it reads", [
         "To check, it reads the field you are in and sends it to your laptop. Nowhere else.",
         "0.6 s after you stop typing. Nothing is kept.",
-        "Asked once, when it is set up. Say no and it reads nothing and only speaks.",
+        "Switching it on in Android's settings is the yes. Erle asks nothing more.",
     ]),
     ("Without the laptop", [
         "No number and no wave. The ring is soft.",
