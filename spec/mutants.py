@@ -42,7 +42,7 @@ DOCUMENT = [
  ("undo reaches past a hand edit made outside", "    /\\ ~journal[Len(journal)].wall\n", "", {"NotPastAHandEdit", "UndoIsExact"}),
  ("undo puts back something older than the last change", "    /\\ doc' = journal[Len(journal)].before\n", "    /\\ doc' = journal[1].before\n", {"UndoIsExact"}),
  ("a hand edit made outside can be taken back", "[before |-> doc, wall |-> TRUE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", "[before |-> doc, wall |-> FALSE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", {"NotPastAHandEdit", "UndoIsExact"}),
- ("a taking back can itself be taken back", "[journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> TRUE]]", "[journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> FALSE]]", {"NotPastAHandEdit", "UndoIsExact"}),
+ ("a change taken back stays to be taken back again", "    /\\ journal' = SubSeq(journal, 1, Len(journal) - 1)\n", "    /\\ journal' = journal\n", {"UndoIsExact"}),
 ]
 
 def run(jar, d, name="Erle"):

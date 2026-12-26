@@ -4,7 +4,7 @@
 //! The spine is the truth. The Markdown note in the folder is rendered from it and stays plain,
 //! so it opens in anything. Nothing changes a document except an `Op` through `apply`, and
 //! `apply` is where the rules are: a machine may not write over what was done by hand, a repair
-//! may not bring a word, and undo takes back Erle's own last change and nothing older than a
+//! may not bring a word, and undo takes back Erle's own changes one at a time, the last first, and nothing older than a
 //! hand edit.
 
 use crate::yours;
@@ -410,12 +410,14 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             return Ok(next);
         }
         Op::Undo => {
-            let Some(Entry { before: Some(before), line }) = spine.journal.last().cloned() else {
-                return Err(Refused::NothingToUndo);
-            };
+            // The last change of Erle's still standing. A note of an earlier taking back is
+            // passed over: what it took back is already gone from the journal.
+            let took_back = |e: &Entry| e.before.is_none() && e.line.starts_with("took back: ");
+            let Some(at) = spine.journal.iter().rposition(|e| !took_back(e)) else { return Err(Refused::NothingToUndo) };
+            let Entry { before: Some(before), line } = spine.journal[at].clone() else { return Err(Refused::NothingToUndo) };
             next.blocks = before;
-            next.journal.pop();
-            // What was taken back stays written down, and cannot itself be taken back.
+            next.journal.remove(at);
+            // What was taken back stays written down.
             next.journal.push(Entry { line: format!("took back: {line}"), before: None });
             return Ok(next);
         }
@@ -490,7 +492,13 @@ mod tests {
         let back = apply(&cut, &Op::Undo).unwrap();
         assert_eq!(back.blocks(), s.blocks());
         assert_eq!(back.journal().last().unwrap(), &"took back: cut 1 said, 4 words");
-        assert_eq!(apply(&back, &Op::Undo), Err(Refused::NothingToUndo), "a taking back is not taken back");
+        // The next undo takes back the change before that one, and so on to the start.
+        let mut s = back;
+        for left in [2, 1, 0] {
+            s = apply(&s, &Op::Undo).unwrap();
+            assert_eq!(s.blocks().len(), left);
+        }
+        assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo), "nothing is left to take back");
     }
 
     #[test]

@@ -8,8 +8,9 @@
    Three promises:
      YoursStaysYours        no block ever holds a word that is nobody's but a machine's
      HandIsNotWrittenOver   a machine never changes a block that was done by hand
-     UndoIsExact            undo puts back exactly what stood before Erle's last change,
-     NotPastAHandEdit       and never reaches past a hand edit made outside, or past an undo *)
+     UndoIsExact            undo puts back exactly what stood before Erle's last change still
+                            standing, one change at a time,
+     NotPastAHandEdit       and never reaches past a hand edit made outside *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS MaxBlocks, MaxText, MaxChanges
@@ -88,12 +89,13 @@ Absorb(i) ==
     /\ journal' = Append(journal, [before |-> doc, wall |-> TRUE])
     /\ prev' = "none" /\ last' = "absorb"
 
-\* Take back the last change, if it is Erle's to take back. The taking back stays written down.
+\* Take back the last change still standing, if it is Erle's to take back. Asked again, it takes
+\* back the one before.
 Undo ==
     /\ Len(journal) > 0
     /\ ~journal[Len(journal)].wall
     /\ doc' = journal[Len(journal)].before
-    /\ journal' = [journal EXCEPT ![Len(journal)] = [before |-> doc, wall |-> TRUE]]
+    /\ journal' = SubSeq(journal, 1, Len(journal) - 1)
     /\ next' = next
     /\ prev' = "none" /\ last' = "undo"
 
@@ -115,7 +117,9 @@ YoursStaysYours == \A i \in DOMAIN doc : ~doc[i].foreign
 HandIsNotWrittenOver ==
     [][last' = "machine" => \A i \in DOMAIN doc : doc[i].kind = "hand" => doc'[i] = doc[i]]_vars
 
-UndoIsExact == [][last' = "undo" => prev # "none" /\ doc' = prev]_vars
+UndoIsExact ==
+    [][last' = "undo" => Len(journal) > 0 /\ ~journal[Len(journal)].wall /\ doc' = journal[Len(journal)].before
+                         /\ Len(journal') = Len(journal) - 1]_vars
 
-NotPastAHandEdit == [][(last \in {"absorb", "undo"}) => (last' # "undo")]_vars
+NotPastAHandEdit == [][last = "absorb" => last' # "undo"]_vars
 =============================================================================

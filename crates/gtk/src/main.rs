@@ -250,28 +250,17 @@ impl Ui {
     /// found with what could stand there instead. One at a time.
     fn footer(self: &Rc<Self>, doc: &Spine, found: Vec<(BlockId, Found)>) {
         self.foot.set_visible(true);
-        let label = |text: &str, class: &str| {
-            let label = label(text, class);
-            label.set_wrap(false);
-            label
-        };
-        self.foot.append(&label(&view::whose(doc), "meta"));
         // While the editor's suggestions are being answered, the checks wait.
         let suggested = self.editing.borrow().first().cloned();
         if let Some(first) = suggested {
             return self.suggestion(doc, first);
         }
-        let (line, good) = view::found_line(found.len());
-        let checks = label(&format!("·  {line}"), "meta");
-        if good {
-            checks.add_css_class("good");
-        }
-        self.foot.append(&checks);
+        // Nothing found, nothing said: the line is not there.
+        self.foot.set_visible(false);
         let Some((id, first)) = found.into_iter().next() else { return };
         let Some(text) = doc.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone()) else { return };
+        self.foot.set_visible(true);
         let about = view::about(&text, &first);
-        let gap = gtk::Box::builder().hexpand(true).build();
-        self.foot.append(&gap);
         for (pick, offer) in first.offers.iter().take(3).enumerate() {
             let button = gtk::Button::builder().label(offer).build();
             button.add_css_class("offer");
@@ -464,11 +453,7 @@ impl Ui {
         field.add_controller(keys);
         self.page.append(&field);
 
-        let how = label("Ctrl+Enter keeps it", "meta");
-        how.set_wrap(false);
         self.foot.set_visible(true);
-        self.foot.append(&how);
-        self.foot.append(&gtk::Box::builder().hexpand(true).build());
         let back = gtk::Button::builder().label("Put back").tooltip_text("As it was before it was last kept").build();
         back.add_css_class("offer");
         let (on, note) = (self.clone(), note.to_string());
@@ -543,7 +528,7 @@ impl Ui {
         let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop" }, "text");
         self.page.append(&state);
         if self.stale.get() {
-            self.page.append(&label("It is still running with the settings from before. Restart it.", "meta"));
+            self.page.append(&label("Still running with the old settings", "meta"));
         }
         if let Some(service) = service() {
             let state = state.clone();
@@ -669,9 +654,17 @@ impl Ui {
     fn follow(self: &Rc<Self>) {
         let Some(name) = self.open.borrow().clone() else { return };
         let writing = gtk::prelude::RootExt::focus(&self.window).is_some_and(|f| f.is::<gtk::TextView>() || f.is::<gtk::Text>());
-        if !writing && self.changed(&name) != self.seen.get() {
-            self.show(&name, self.selected());
+        if writing || self.changed(&name) == self.seen.get() {
+            return;
         }
+        if self.changed(&name).is_none() {
+            // It was deleted or renamed elsewhere.
+            self.clear();
+            self.empty();
+            self.list();
+            return;
+        }
+        self.show(&name, self.selected());
     }
 
     /// Select the part `by` places on from the one selected, and bring it into view.
@@ -884,6 +877,7 @@ impl Ui {
         let Some(block) = doc.blocks().iter().find(|b| b.id == id) else { return };
         let field = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
         field.buffer().set_text(&block.text);
+        let was = block.text.clone();
         let keys = gtk::EventControllerKey::new();
         let (on, of) = (self.clone(), field.clone());
         keys.connect_key_pressed(move |_, key, _, held| {
@@ -897,7 +891,7 @@ impl Ui {
             if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && held.contains(gdk::ModifierType::CONTROL_MASK) {
                 let buffer = of.buffer();
                 let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_string();
-                on.change(&Op::Rework { id, text, kind: Kind::Hand }, Some(id));
+                on.reworked(id, &was, text);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -905,7 +899,27 @@ impl Ui {
         field.add_controller(keys);
         row.set_child(Some(&field));
         field.grab_focus();
-        self.say("Ctrl+Enter keeps it. Escape leaves it as it was.");
+    }
+
+    /// Keep a rewrite of the part that read `was` when it was opened. The note may have changed
+    /// since, here or elsewhere. Nothing that changed is written over: the part is found by
+    /// what it read, and if it reads so no longer the rewrite is added beside it.
+    fn reworked(self: &Rc<Self>, id: BlockId, was: &str, text: String) {
+        let Some(name) = self.open.borrow().clone() else { return };
+        let now = self.vault.borrow().as_ref().map(|v| v.open(&name));
+        let Some(Ok(doc)) = now else {
+            return self.say("The note is gone");
+        };
+        let same = |b: &&erle_core::spine::Block| b.text == was;
+        let found = doc.blocks().iter().filter(|b| b.id == id).find(same).or_else(|| doc.blocks().iter().find(same)).map(|b| b.id);
+        match found {
+            Some(id) => self.change(&Op::Rework { id, text, kind: Kind::Hand }, Some(id)),
+            None => {
+                let after = doc.blocks().iter().find(|b| b.id == id).or(doc.blocks().last()).map(|b| b.id);
+                self.change(&Op::Add { after, level: 0, text, kind: Kind::Hand }, None);
+                self.say("That part had changed. Yours is beside it");
+            }
+        }
     }
 
     fn welcome(self: &Rc<Self>) {
@@ -913,10 +927,6 @@ impl Ui {
         self.empty();
         let hello = label("Where are your notes?", "welcome");
                 self.page.append(&hello);
-        let help = label("Erle keeps documents as plain notes in a folder of yours. An Obsidian vault works.", "meta");
-        help.set_margin_top(system::INSIDE);
-        help.set_margin_bottom(system::PART);
-        self.page.append(&help);
         let choose = gtk::Button::builder().label("Choose the folder").halign(gtk::Align::Start).build();
         choose.add_css_class("fill");
         let ui = self.clone();
@@ -947,8 +957,7 @@ impl Ui {
             None => {
                 self.clear();
                 self.empty();
-                self.page.append(&label("Nothing here yet", "title"));
-                self.page.append(&label("Name a document on the left, or speak into one from your phone.", "meta"));
+                self.new.grab_focus();
             }
         }
     }
