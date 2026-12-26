@@ -4,6 +4,7 @@
 pub mod address;
 pub mod check;
 pub mod door;
+pub mod editor;
 pub mod names;
 pub mod pipe;
 pub mod typing;

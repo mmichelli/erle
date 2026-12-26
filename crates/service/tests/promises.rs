@@ -79,6 +79,7 @@ struct Setup {
     key: &'static str,
     log_text: bool,
     assistant: bool,
+    editor: bool,
     decodes: bool,
     hears: bool,
     cleans: bool,
@@ -87,7 +88,7 @@ struct Setup {
 
 impl Default for Setup {
     fn default() -> Setup {
-        Setup { key: "right", log_text: false, assistant: true, decodes: true, hears: true, cleans: true, landing: Landed::Typed("wtype".into()) }
+        Setup { key: "right", log_text: false, assistant: true, editor: true, decodes: true, hears: true, cleans: true, landing: Landed::Typed("wtype".into()) }
     }
 }
 
@@ -110,6 +111,8 @@ fn desk(s: Setup) -> Desk {
         cleaner: around.clone(),
         keys: around.clone(),
         assistant: s.assistant.then(|| around.clone() as Arc<dyn Assistant>),
+        editor: s.editor.then(|| around.clone() as Arc<dyn erle_service::Editor>),
+        house: around.disk.path().join("editor.md"),
         log: Arc::new(move |line| log.log.lock().unwrap().push(line)),
     });
     Desk { seen, around, app }
@@ -459,4 +462,85 @@ async fn the_install_page_does_not_repeat_what_is_not_an_address() {
     let bad = d.send(Request::get("/app").header("Host", "x<script>alert(1)</script>").body(Body::empty()).unwrap()).await.1;
     assert!(!bad.contains("<script>"));
     assert!(bad.contains("http://127.0.0.1:8439"));
+}
+
+// ---- checking and editing: found and suggested, never changed ----
+
+const ROUGH: &str = "happy birtday ingred, the list goes out thursday and its a big list";
+
+impl erle_service::Editor for Around {
+    fn read(&self, brief: &str, text: &str) -> Result<Vec<erle_core::editor::Raw>, String> {
+        self.seen.log.lock().unwrap().push(format!("BRIEF {} TEXT {}", brief.len(), text.len()));
+        if text.contains("fails") {
+            return Err("no answer".into());
+        }
+        let raw = |sort: &str, was: &str, offers: &[&str], why: &str| erle_core::editor::Raw {
+            sort: sort.into(), was: was.into(), offers: offers.iter().map(|o| o.to_string()).collect(), why: why.into(),
+        };
+        Ok(vec![
+            raw("query", "thursday", &["Friday"], "Which day?"),
+            // What a model that had stopped being a copy editor would send:
+            raw("rewrite", ROUGH, &["Many happy returns, Ingrid! The comprehensive list ships Thursday."], "better"),
+            raw("order", "its a big list", &["it is a very big list"], "clearer"),
+            raw("correction", "words that are not there", &["x"], ""),
+        ])
+    }
+}
+
+fn parsed(body: &str) -> serde_json::Value {
+    serde_json::from_str(body).unwrap()
+}
+
+#[tokio::test]
+async fn checking_finds_and_types_nothing() {
+    let desk = desk(Setup::default());
+    let (code, body) = desk.post("/check", Some("right"), ROUGH.into()).await;
+    assert_eq!(code, StatusCode::OK);
+    let found = parsed(&body)["found"].clone();
+    let kinds: Vec<&str> = found.as_array().unwrap().iter().map(|f| f["kind"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"spelling") && kinds.contains(&"yours"), "{body}");
+    let yours = found.as_array().unwrap().iter().find(|f| f["kind"] == "yours").unwrap();
+    assert_eq!(yours["offers"][0], "Ingrid");
+    assert!(desk.typed().is_empty());
+    assert!(!desk.log().contains("birtday"), "the words are not in the log");
+}
+
+#[tokio::test]
+async fn the_editor_suggests_and_only_what_is_allowed_is_passed_on() {
+    let desk = desk(Setup::default());
+    let (code, body) = desk.post("/edit", Some("right"), ROUGH.into()).await;
+    assert_eq!(code, StatusCode::OK);
+    let shown = parsed(&body)["suggestions"].clone();
+    let shown = shown.as_array().unwrap();
+    assert_eq!(shown.len(), 1, "the rewrite, the order with new words and the misquote are dropped: {body}");
+    assert_eq!(shown[0]["sort"], "query");
+    assert_eq!(shown[0]["offers"][0], "Friday");
+    assert!(desk.typed().is_empty(), "the editor never types");
+    assert!(!desk.log().contains("thursday"));
+}
+
+#[tokio::test]
+async fn with_no_editor_nothing_is_sent_anywhere() {
+    let desk = desk(Setup { editor: false, ..Setup::default() });
+    let (code, body) = desk.post("/edit", Some("right"), ROUGH.into()).await;
+    assert_eq!((code, parsed(&body)["error"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("no editor")));
+    assert!(!desk.log().contains("BRIEF"));
+}
+
+#[tokio::test]
+async fn an_editor_that_fails_says_so_and_changes_nothing() {
+    let desk = desk(Setup::default());
+    let (code, _) = desk.post("/edit", Some("right"), "this one fails".into()).await;
+    assert_eq!(code, StatusCode::BAD_GATEWAY);
+    assert!(desk.typed().is_empty());
+}
+
+#[tokio::test]
+async fn checking_and_editing_need_the_key() {
+    let desk = desk(Setup::default());
+    for path in ["/check", "/edit"] {
+        let (code, _) = desk.post(path, Some("wrong"), ROUGH.into()).await;
+        assert_eq!(code, StatusCode::FORBIDDEN);
+    }
+    assert!(!desk.log().contains("BRIEF"));
 }

@@ -38,6 +38,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
     let model = setting("CLEAN_MODEL").unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());
     let assistant = setting("ASSISTANT");
+    // The editor sends the text it is given to Anthropic. It is off unless it is turned on.
+    let editor_model = setting("EDITOR_MODEL").unwrap_or_else(|| "claude-opus-5-6".to_string());
+    let editor = if on("EDITOR") {
+        match anthropic::Client::from_env() {
+            Ok(client) => Some(Arc::new(real::ClaudeEditor { client, model: editor_model.clone(), runtime: tokio::runtime::Handle::current() }) as Arc<dyn erle_service::Editor>),
+            Err(why) => {
+                eprintln!("ERLE_EDITOR is on, but there is no way to sign in to the Claude API: {why}\n  ant auth login   # or set ANTHROPIC_API_KEY");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     let app = Arc::new(App {
         key: secret,
         max_upload: setting("MAX_UPLOAD").and_then(|n| n.parse().ok()).unwrap_or(8 * 1024 * 1024),
@@ -57,6 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             typers: setting("TYPERS").unwrap_or_else(|| "wtype,ydotool,xdotool".to_string()).split(',').map(String::from).collect(),
             log: log.clone(),
         }),
+        editor,
+        house: setting("EDITOR_BRIEF").map(PathBuf::from).unwrap_or_else(|| home.join(".config/erle/editor.md")),
         assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
         log,
     });
@@ -64,6 +79,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("erle on http://{bind}:{port}");
     println!("  asr      {asr}");
     println!("  clean    {model}");
+    match &app.editor {
+        Some(_) => println!("  editor   {editor_model}. Text sent to /edit goes to Anthropic, and nothing else does."),
+        None => println!("  editor   off (ERLE_EDITOR=1 turns it on)"),
+    }
     println!("  keeping  nothing{}", if app.log_text { " EXCEPT a log of every word (ERLE_LOG_TEXT)" } else { "" });
     if bind == "0.0.0.0" || bind == "::" {
         println!("  warning  bound to every interface");
