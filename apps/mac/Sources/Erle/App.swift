@@ -100,7 +100,7 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Documents").font(Sys.aside).foregroundStyle(Sys.soft).padding(.horizontal, Sys.inside).frame(height: Sys.button)
+                    // One tree: the documents, and under the open one its headings.
                     ForEach(desk.documents, id: \.self) { name in
                         let here = desk.open?.name == name
                         Text(name).font(Sys.press).lineLimit(1).foregroundStyle(here ? Sys.sheet : Sys.ink)
@@ -108,14 +108,13 @@ struct Sidebar: View {
                             .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.ink : .clear))
                             .contentShape(Rectangle())
                             .onTapGesture { Task { await desk.show(name) } }
-                    }
-                    if let doc = desk.open {
-                        Text("In this document").font(Sys.aside).foregroundStyle(Sys.soft).padding(.horizontal, Sys.inside).frame(height: Sys.button).padding(.top, Sys.close)
-                        ForEach(doc.blocks.filter { $0.level > 0 }) { heading in
-                            Text(heading.text).font(Sys.aside).lineLimit(1).foregroundStyle(Sys.soft)
-                                .padding(.leading, Sys.inside + CGFloat(heading.level - 1) * Sys.inside).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onTapGesture { desk.selected = heading.id }
+                        if here, let doc = desk.open {
+                            ForEach(doc.blocks.filter { $0.level > 0 }) { heading in
+                                Text(heading.text).font(Sys.aside).lineLimit(1).foregroundStyle(Sys.soft)
+                                    .padding(.leading, Sys.inside + CGFloat(heading.level) * Sys.inside).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { desk.selected = heading.id }
+                            }
                         }
                     }
                 }
@@ -142,10 +141,10 @@ struct Page: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(doc.name).font(Sys.display(29)).foregroundStyle(Sys.ink).padding(.bottom, Sys.close)
-                    if desk.fresh == -1 { Fresh() }
+                    if desk.fresh == -1 { Fresh(at: -1) }
                     ForEach(doc.blocks) { block in
                         Part(block: block).id(block.id)
-                        if desk.fresh == block.id { Fresh() }
+                        if desk.fresh == block.id { Fresh(at: block.id) }
                     }
                     // Below the text the page is still the page: a click puts the caret there.
                     Color.clear.frame(maxWidth: .infinity, minHeight: 240).contentShape(Rectangle())
@@ -165,15 +164,16 @@ struct Page: View {
 /// The next paragraph, where the caret is. No box, no hint.
 struct Fresh: View {
     @EnvironmentObject var desk: Desk
+    let at: Int
     @FocusState private var writing: Bool
 
     var body: some View {
         TextField("", text: $desk.adding, axis: .vertical).textFieldStyle(.plain).font(Sys.text).foregroundStyle(Sys.ink)
             .lineSpacing(6).focused($writing).padding(.top, Sys.close).padding(.vertical, Sys.joined)
             .onAppear { writing = true }
-            .onSubmit { desk.add(stay: true) }
+            .onSubmit { desk.add(from: at, stay: true) }
             .onChange(of: writing) { _, now in
-                if !now { desk.add(stay: false) }
+                if !now { desk.add(from: at, stay: false) }
             }
     }
 }
@@ -187,27 +187,15 @@ struct Part: View {
 
     var body: some View {
         let (face, above) = Sys.face(block.level)
-        let here = desk.selected == block.id
-        Group {
-            if desk.ordering {
-                Text(block.text.split(separator: "\n").first.map(String.init) ?? "").font(block.level > 0 ? Sys.press : Sys.aside).lineLimit(1)
-                    .foregroundStyle(block.level > 0 ? Sys.ink : Sys.soft).padding(.leading, CGFloat(max(block.level - 1, 0)) * Sys.inside)
-                    .frame(maxWidth: .infinity, minHeight: block.level > 0 ? Sys.row : Sys.button, alignment: .leading)
-                    .padding(.horizontal, Sys.close)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.line.opacity(0.7) : .clear))
-                    .padding(.horizontal, -Sys.close)
-                    .contentShape(Rectangle())
-                    .onTapGesture { desk.selected = block.id }
-            } else {
-                TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).font(face).foregroundStyle(Sys.ink)
-                    .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
-                    .onSubmit {
-                        writing = false
-                        desk.fresh = block.id
-                    }
+        // Order is the same page with each part cut to one line. The caret is the only mark.
+        TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).font(face).foregroundStyle(Sys.ink)
+            .lineLimit(desk.ordering ? 1 : 1000)
+            .lineSpacing(block.level == 0 ? 6 : 2).focused($writing)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, above).padding(.vertical, Sys.joined)
+            .onSubmit {
+                writing = false
+                desk.fresh = block.id
             }
-        }
         .onAppear { text = block.text }
         .onChange(of: block.text) { _, now in
             if !writing { text = now }
