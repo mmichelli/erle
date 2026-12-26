@@ -56,6 +56,7 @@ footer a { margin-right: var(--apart); }
 .label { font: var(--label); }
 .soft { color: var(--soft); }
 .live { color: var(--live); }
+.good { color: var(--good); } .control.good { border-color: var(--good); color: var(--good); }
 mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 .1em; }
 
 /* The one control: the same ring on the walk, the keyboard, the floating button, the widget and the tile. */
