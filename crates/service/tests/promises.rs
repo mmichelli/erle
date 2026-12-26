@@ -686,3 +686,43 @@ async fn speaking_into_a_document_adds_it_and_types_nothing() {
     let (code, _) = desk.post("/doc/say?name=Board%20paper", Some("wrong"), clip()).await;
     assert_eq!(code, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn the_editor_reads_a_document_and_an_accepted_suggestion_is_marked_edited() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    let add = |text: &str| serde_json::json!({"name": "Pricing", "change": {"add": {"text": text, "kind": "said"}}});
+    desk.ask("/doc/change", add("happy birtday ingred")).await;
+    desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"add": {"after": 0, "text": "the list goes out thursday and its a big list", "kind": "said"}}})).await;
+
+    let (code, read) = desk.ask("/doc/edit", serde_json::json!({"name": "Pricing"})).await;
+    assert_eq!(code, StatusCode::OK);
+    let shown = read["suggestions"].as_array().unwrap();
+    assert_eq!(shown.len(), 1, "{read}");
+    assert_eq!((shown[0]["block"].as_u64(), shown[0]["sort"].as_str(), shown[0]["start"].as_u64()), (Some(1), Some("query"), Some(18)));
+    let (_, before) = desk.ask("/doc", serde_json::json!({"name": "Pricing"})).await;
+    assert_eq!(before["whose"]["edited"], 0, "reading changes nothing");
+
+    let accept = |was: &str| serde_json::json!({"name": "Pricing", "block": 1, "start": 18, "end": 26, "was": was, "offer": "Friday"});
+    let (code, _) = desk.ask("/doc/accept", accept("tuesday!")).await;
+    assert_eq!(code, StatusCode::CONFLICT, "what stands there is not what the suggestion was about");
+    let (code, doc) = desk.ask("/doc/accept", accept("thursday")).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(doc["blocks"][1]["text"], "the list goes out Friday and its a big list");
+    assert_eq!(doc["blocks"][1]["kind"], "edited");
+    assert_eq!(doc["blocks"][0]["kind"], "said");
+
+    let (_, doc) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"undo": {}}})).await;
+    assert_eq!(doc["blocks"][1]["text"], "the list goes out thursday and its a big list", "and it can be taken back");
+}
+
+#[tokio::test]
+async fn what_is_said_into_a_document_is_also_kept_as_it_was_said() {
+    let desk = desk(Setup::default());
+    desk.ask("/doc/new", serde_json::json!({"name": "Pricing"})).await;
+    desk.post("/doc/say?name=Pricing", Some("right"), clip()).await;
+    let kept = std::fs::read_to_string(desk.notes().join("Walks/2026-12-26.md")).unwrap();
+    assert!(kept.starts_with("10:55 ") && kept.trim().len() > 6, "{kept}");
+    let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
+    assert_eq!(listed["documents"], serde_json::json!(["Pricing"]), "a walk is not a document");
+}

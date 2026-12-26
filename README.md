@@ -109,6 +109,7 @@ MIT.
 
 - `docs/product/` what Erle is for, the user stories and the workflows
 - `docs/design.md` how it is built, and what is decided
+- `docs/api.md` what the phone asks the laptop
 - `design/` the design system and every screen
 - `site/` the website
 - `spec/` the promises, and the scripts that check them

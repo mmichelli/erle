@@ -98,7 +98,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     match (req.method(), path.as_str()) {
         (&Method::GET, "/app") => install(&app, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())),
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/say" | "/doc/edit" | "/doc/accept") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -182,7 +182,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             json(StatusCode::OK, answer)
         }
         // The documents in the folder, and one of them, and changes to it.
-        "/docs" | "/doc" | "/doc/new" | "/doc/change" => documents(app, path, &raw),
+        "/docs" | "/doc" | "/doc/new" | "/doc/change" | "/doc/edit" | "/doc/accept" => documents(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -310,8 +310,63 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
             Err(_) => None, // the change below says what is wrong
         },
     };
+    if let Err(vault::Trouble::Folder(why)) = folder.heard(&(app.now)(), &heard) {
+        (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
+    }
     (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
     answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
+}
+
+/// The editor reads a whole document. Each suggestion it is allowed belongs to one block.
+fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
+    let Some(reader) = &app.editor else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "no editor");
+    };
+    let doc = match folder.open(name) {
+        Ok(doc) => doc,
+        Err(trouble) => return answer(app, "edit", name, Err(trouble)),
+    };
+    // Headings are the writer's plan. The editor reads them and suggests nothing about them.
+    let blocks: Vec<(u32, &str)> = doc.blocks().iter().filter(|b| b.level == 0).map(|b| (b.id, b.text.as_str())).collect();
+    if blocks.is_empty() {
+        return json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": []}));
+    }
+    let house = std::fs::read_to_string(&app.house).unwrap_or_default();
+    let started = std::time::Instant::now();
+    let said = match reader.read(&editor::brief(&house), &doc.markdown()) {
+        Ok(said) => said,
+        Err(why) => {
+            (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
+            return refuse(StatusCode::BAD_GATEWAY, "editor");
+        }
+    };
+    let shown = editor::admit_in(&blocks, &said);
+    (app.log)(format!("  edited   a document, {} suggested, {} shown, in {:.1}s", said.len(), shown.len(), started.elapsed().as_secs_f32()));
+    let shown: Vec<_> = shown.iter().map(|(block, s)| serde_json::json!({
+        "block": block, "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers,
+    })).collect();
+    json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": shown}))
+}
+
+/// The writer accepts one suggestion: its offer goes where it said, and the block is marked as
+/// edited. What stands there must still be what the suggestion was about.
+fn accept(folder: &vault::Vault, name: &str, asked: &serde_json::Value, when: &str) -> Result<erle_core::spine::Spine, vault::Trouble> {
+    use erle_core::spine::{Kind, Op, Refused};
+    use vault::Trouble;
+    let number = |key: &str| asked.get(key).and_then(|n| n.as_u64()).and_then(|n| usize::try_from(n).ok());
+    let (Some(block), Some(start), Some(end), Some(was), Some(offer)) =
+        (number("block"), number("start"), number("end"), asked.get("was").and_then(|w| w.as_str()), asked.get("offer").and_then(|o| o.as_str()))
+    else {
+        return Err(Trouble::Refused(Refused::Empty));
+    };
+    let doc = folder.open(name)?;
+    let id = u32::try_from(block).map_err(|_| Trouble::Refused(Refused::NoSuchBlock))?;
+    let text: Vec<char> = doc.blocks().iter().find(|b| b.id == id).ok_or(Trouble::Refused(Refused::NoSuchBlock))?.text.chars().collect();
+    if start > end || end > text.len() || text[start..end].iter().collect::<String>() != was {
+        return Err(Trouble::Refused(Refused::NoSuchBlock)); // it has changed since the editor read it
+    }
+    let now: String = text[..start].iter().collect::<String>() + offer + &text[end..].iter().collect::<String>();
+    folder.change(name, &Op::Rework { id, text: now, kind: Kind::Edited }, when)
 }
 
 fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spine, vault::Trouble>) -> Response {
@@ -345,7 +400,11 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     let Some(name) = asked.get("name").and_then(|n| n.as_str()) else {
         return refuse(StatusCode::BAD_REQUEST, "name");
     };
+    if path == "/doc/edit" {
+        return read_document(app, &folder, name);
+    }
     let done = match path {
+        "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),
         "/doc" => folder.open(name),
         "/doc/new" => folder.create(name, asked.get("template").and_then(|t| t.as_str()), &(app.now)()),
         _ => match asked.get("change").and_then(vault::op) {
