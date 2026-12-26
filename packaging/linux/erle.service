@@ -14,6 +14,8 @@ EnvironmentFile=%h/.config/erle/env
 ExecStart=%h/.local/bin/erle
 Restart=on-failure
 RestartSec=2
+# 78 is "not set up": no key, or no sign-in for the editor. Starting it again will not help.
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=graphical-session.target
