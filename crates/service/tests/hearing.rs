@@ -167,13 +167,15 @@ async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
     assert_eq!(say(&laptop, "/doc/say?name=Plan&after=0&later=1", &[1; 4000]).await.0, 200);
     let after = note();
     assert!(after.starts_with("First.\n\nSaid 1.\n\nSaid 2.\n\nSaid "), "{after}");
+    // Made anew first, and then said into.
+    let gone = || std::fs::read_to_string(here.join("Gone.md")).unwrap_or_default();
     for _ in 0..60 {
-        if here.join("Gone.md").exists() {
+        if gone().starts_with("Said ") {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    assert!(std::fs::read_to_string(here.join("Gone.md")).unwrap().starts_with("Said "));
+    assert!(gone().starts_with("Said "), "{}", gone());
 }
 
 fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
