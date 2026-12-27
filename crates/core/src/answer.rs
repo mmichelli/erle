@@ -121,6 +121,19 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_is_taken_as_it_is_on_the_phone() {
+        // The Android app reads the same cases. "to" is what it goes to stand before, or the end.
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("../tests/cases/taken.json")).unwrap();
+        for case in cases {
+            let (text, was) = (case["text"].as_str().unwrap(), case["was"].as_str().unwrap());
+            let place = |words: &str| long(&text[..text.find(words).unwrap()]);
+            let to = case["to"].as_str().map(|to| if to.is_empty() { long(text) } else { place(to) });
+            let now = taken(text, place(was), place(was) + long(was), to, case["offer"].as_str().unwrap_or(""));
+            assert_eq!(now, case["now"].as_str().unwrap(), "{case}");
+        }
+    }
+
+    #[test]
     fn every_part_is_where_it_says() {
         let doc = doc();
         for (place, block) in places(&doc).iter().zip(doc.blocks()) {

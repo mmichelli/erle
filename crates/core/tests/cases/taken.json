@@ -1,0 +1,31 @@
+[
+  {"text": "We walk in the rain.\n\nAgain.", "was": "walk in the rain", "offer": "get wet", "now": "We get wet.\n\nAgain."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "One.\n\nTwo.", "offer": "Both.", "now": "Both.\n\nThree."},
+  {"text": "Blåbær 🫐 og te no.", "was": "te no", "offer": "te nå", "now": "Blåbær 🫐 og te nå."},
+
+  {"text": "Well we go", "was": "Well", "offer": "", "now": "we go"},
+  {"text": "One.\nWell we go", "was": "Well", "offer": "", "now": "One.\nwe go"},
+  {"text": "a big dog", "was": "big ", "offer": "", "now": "a dog"},
+  {"text": "a big dog", "was": "big", "offer": "", "now": "a dog"},
+  {"text": "I think we should keep it.", "was": "think", "offer": "", "now": "I we should keep it."},
+  {"text": "we go now.", "was": "now", "offer": "", "now": "we go."},
+  {"text": "we go now", "was": "now", "offer": "", "now": "we go"},
+  {"text": "we go now\nand then", "was": "now", "offer": "", "now": "we go\nand then"},
+  {"text": "We meet on Friday, again.", "was": ", again", "offer": "", "now": "We meet on Friday."},
+  {"text": "🫐 a big dog", "was": "big", "offer": "", "now": "🫐 a dog"},
+
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "One.", "offer": "", "now": "Two.\n\nThree."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Two.", "offer": "", "now": "One.\n\nThree."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Three.", "offer": "", "now": "One.\n\nTwo."},
+  {"text": "One.", "was": "One.", "offer": "", "now": ""},
+  {"text": "- one\n- two\n\nAfter.", "was": "- two", "offer": "", "now": "- one\n\nAfter."},
+
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Three.", "to": "Two.", "now": "One.\n\nThree.\n\nTwo."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Three.", "to": "One.", "now": "Three.\n\nOne.\n\nTwo."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "One.", "to": "Three.", "now": "Two.\n\nOne.\n\nThree."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "One.", "to": "", "now": "Two.\n\nThree.\n\nOne."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Two.", "to": "Two.", "now": "One.\n\nTwo.\n\nThree."},
+  {"text": "One.\n\nTwo.\n\nThree.", "was": "Two.", "to": "Three.", "now": "One.\n\nTwo.\n\nThree."},
+  {"text": "🫐 One.\n\nTwo.\n\nThree.", "was": "🫐 One.", "to": "Three.", "now": "Two.\n\n🫐 One.\n\nThree."},
+  {"text": "# A plan\n\nOne.\n\n## Rain\nIt was warm.", "was": "## Rain\nIt was warm.", "to": "One.", "now": "# A plan\n\n## Rain\nIt was warm.\n\nOne."}
+]

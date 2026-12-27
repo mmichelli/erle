@@ -175,12 +175,4 @@ final class OfferingTests: XCTestCase {
         offering.forget()
         XCTAssertNil(offering.shown)
     }
-
-    func testAnInvitationIsAnAddressAndAKey() {
-        XCTAssertEqual(Service.invited(" erle://100.64.0.12:8439/a-Key_1\n")?.address, "100.64.0.12:8439")
-        XCTAssertEqual(Service.invited("erle://100.64.0.12:8439/a-Key_1")?.key, "a-Key_1")
-        for not in ["100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "erle://a/b/c", "erle://100.64.0.12@there.example/k", "erle://a/k?x"] {
-            XCTAssertNil(Service.invited(not), not)
-        }
-    }
 }

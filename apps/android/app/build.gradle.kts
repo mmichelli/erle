@@ -42,7 +42,13 @@ android {
     // Unpacked on the phone, so that the helper in it can be started. See native.sh.
     packaging { jniLibs { useLegacyPackaging = true } }
 
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // A test that is skipped is said to be.
+        unitTests.all { it.testLogging { events("failed", "skipped") } }
+    }
+    // The cases that the other apps are tried on as well.
+    sourceSets["test"].resources.srcDir("../../../crates/core/tests/cases")
 }
 
 // No networking library. A POST of some bytes with one header is what
