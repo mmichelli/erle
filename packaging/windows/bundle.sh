@@ -17,6 +17,15 @@ done | sort -u | xargs -I{} cp {} "$OUT/bin/"
 cp "$MINGW_PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$OUT/share/glib-2.0/schemas/"
 cp -r "$MINGW_PREFIX/share/icons/hicolor" "$OUT/share/icons/"
 mkdir -p "$OUT/share/icons/Adwaita" && cp -r "$MINGW_PREFIX/share/icons/Adwaita/symbolic" "$MINGW_PREFIX/share/icons/Adwaita/index.theme" "$OUT/share/icons/Adwaita/"
+# What each part is given out under goes with it: GTK and most of what it stands on is LGPL.
+mkdir -p "$OUT/licences"
+cp LICENSE "$OUT/licences/Erle.txt"; cp crates/tidy/NOTICE.md "$OUT/licences/Erle cleaner.md"
+packages="$(find "$OUT/bin" -name '*.dll' -printf "$MINGW_PREFIX/bin/%f\n" | xargs pacman -Qqo | sort -u)"
+for package in $packages; do
+    from="$MINGW_PREFIX/share/licenses/${package#"$MINGW_PACKAGE_PREFIX-"}"
+    if [ -d "$from" ]; then cp -r "$from" "$OUT/licences/"; else echo "$package: no licence file"; fi
+done
+test -d "$OUT/licences/gtk4"
 # The faces: Space Grotesk is in the repository, Inter is fetched (both under the Open Font License).
 cp packaging/fonts/*.ttf "$OUT/fonts/"; cp packaging/fonts/OFL.txt "$OUT/fonts/Space Grotesk OFL.txt"
 curl -sSfL -o "$OUT/inter.zip" https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
