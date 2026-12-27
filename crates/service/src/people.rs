@@ -217,6 +217,14 @@ pub fn reached(here: &str) -> Option<String> {
     }
 }
 
+/// The address in `https://erle.example`, for an invitation. That has no place for a path, nor for
+/// saying that it is not encrypted.
+pub fn named_at(url: &str) -> Option<String> {
+    let address = url.trim().trim_start_matches("https://").trim_end_matches('/');
+    let odd = |c: char| c.is_whitespace() || "/@?#\\".contains(c);
+    (!address.is_empty() && !address.contains(odd)).then(|| address.to_string())
+}
+
 pub fn invitation(address: &str, key: &str) -> String {
     format!("erle://{address}/{key}")
 }

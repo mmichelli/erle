@@ -65,6 +65,9 @@ fn of_the_service(name: &str) -> Option<String> {
 
 /// Where another device reaches the service, or what to do about it.
 fn reached() -> Result<String, String> {
+    if let Some(url) = of_the_service("URL") {
+        return people::named_at(&url).ok_or_else(|| format!("ERLE_URL is {url}, and has to be like https://erle.example, with nothing after the name."));
+    }
     let bind = of_the_service("BIND").unwrap_or_else(|| "127.0.0.1".into());
     let port = of_the_service("PORT").unwrap_or_else(|| "8439".into());
     people::reached(&format!("{bind}:{port}")).ok_or_else(|| {

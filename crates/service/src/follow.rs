@@ -292,6 +292,16 @@ pub(crate) fn may_go_to(address: &str) -> bool {
     !name.is_empty() && (!name.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".ts.net"].iter().any(|end| name.ends_with(end)))
 }
 
+/// An address as it was given, with how to go there: plainly on a private network, and over https
+/// anywhere else. The phone does the same.
+fn whole(address: &str) -> String {
+    if address.contains("://") {
+        return address.to_string();
+    }
+    let plain = format!("http://{address}");
+    if may_go_to(&plain) { plain } else { format!("https://{address}") }
+}
+
 /// How long the server has for anything but reading a text.
 const QUICK: Duration = Duration::from_secs(20);
 
@@ -305,7 +315,7 @@ pub struct Http {
 impl Http {
     pub fn new(address: &str, key: &str) -> Self {
         let address = address.trim().trim_end_matches('/');
-        let address = if address.contains("://") { address.to_string() } else { format!("http://{address}") };
+        let address = whole(address);
         let agent = crate::real::reaching(QUICK).http_status_as_error(false).build().into();
         Self { address, key: key.to_string(), agent }
     }
@@ -536,6 +546,15 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
 mod tests {
     use super::*;
     use erle_core::spine::{Kind, Op};
+
+    #[test]
+    fn an_address_with_nothing_said_goes_over_https_unless_it_is_private() {
+        assert_eq!(whole("erle.example"), "https://erle.example");
+        assert_eq!(whole("100.64.0.12:8439"), "http://100.64.0.12:8439");
+        assert_eq!(whole("laptop:8439"), "http://laptop:8439");
+        // Said to go plainly, it is refused and not changed.
+        assert_eq!(whole("http://erle.example"), "http://erle.example");
+    }
 
     #[test]
     fn the_key_and_the_notes_go_in_the_clear_only_on_a_private_network() {

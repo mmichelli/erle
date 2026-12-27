@@ -107,6 +107,7 @@ the door as `X-Erle-Key` does.
 |---|---|---|
 | `ERLE_KEY` | *none, required* | shared secret |
 | `ERLE_BIND` | `127.0.0.1` | address to listen on |
+| `ERLE_URL` | | where other devices reach it, if something with https is in front, such as `https://erle.example`: what `erle add` puts in a code |
 | `ERLE_PORT` | `8439` | |
 | `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
 | `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | where ollama is, for the model below |

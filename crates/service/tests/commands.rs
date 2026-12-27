@@ -40,6 +40,17 @@ fn somebody_is_added_with_a_link_and_removed_with_all_their_devices() {
     }
     // One's own devices have one's own key.
     assert_eq!(words(&erle(home, &["add"]).stdout).lines().next(), Some("erle://100.64.0.12:8500/the-owners"));
+    // Behind a name of its own, that is where a device goes, wherever the service listens.
+    for (url, address) in [("https://erle.example/", "erle.example"), ("erle.example:8443", "erle.example:8443")] {
+        settings(&format!("ERLE_KEY=the-owners\nERLE_URL={url}\n"));
+        assert_eq!(words(&erle(home, &["add"]).stdout).lines().next(), Some(format!("erle://{address}/the-owners").as_str()));
+    }
+    for odd in ["http://erle.example", "erle.example/there", "me@erle.example", "https://"] {
+        settings(&format!("ERLE_KEY=the-owners\nERLE_URL={odd}\n"));
+        let said = erle(home, &["add"]);
+        assert!(!said.status.success() && words(&said.stderr).contains("ERLE_URL"), "{odd}");
+    }
+    settings("ERLE_KEY=the-owners\nERLE_BIND=100.64.0.12\n");
     let picture = words(&erle(home, &["add", "Ola", "--svg"]).stdout);
     assert!(picture.starts_with("<svg ") && !picture.contains("erle://"));
     assert_eq!(words(&erle(home, &["people"]).stdout), "Kari Nes\nOla\n");
