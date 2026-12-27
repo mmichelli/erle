@@ -85,6 +85,8 @@ app. It takes the place of Grammarly's button.
   `wont` for `won't` or a double negative. It is a spelling and grammar check, not an editor.
   Its rules about taste are off (`TASTE` in `check.rs`): "gonna" stays, "very good" does not become
   "excellent", no comma before "and", no longer dashes. A sentence that is not English is not checked.
+  Off too are rules that were nearly always wrong in fifty thousand words of recorded talk, and four
+  that print the words they read, which would have put them in the service's log (`tests/quiet.rs`).
 - **The style sheet comes first.** A word you have said how to spell is never called a mistake,
   and a name heard wrong is offered your spelling, not the dictionary's nearest word. Harper
   offered "aloha" for a name; the style sheet offers the name.

@@ -54,10 +54,18 @@ pub fn check(text: &str, names: &Table) -> Vec<Found> {
 /// "excellent", and no dash is made longer. The rules that write out what was shortened ("ctrl",
 /// "btw") are left out with them.
 const TASTE: &[&str] = &[
-    "AvoidAndAlso", "AvoidCurses", "CondenseAllThe", "Dashes", "EllipsisLength", "Excellent", "FatalOutcome", "FillerWords",
-    "FootInchMinuteSecondSymbols", "Freezing", "Gonna", "Gotta", "Hedging", "LongSentences", "NumericRangeEnDash", "OkToOkay", "OxfordComma",
-    "SendAnEmailTo", "Starving", "UseEllipsisCharacter", "VeryMuchSo", "VeryUnique", "Wanna",
+    "AvoidAndAlso", "AvoidCurses", "CompoundNouns", "CondenseAllThe", "Dashes", "DayOneNames", "EllipsisLength", "Excellent", "FatalOutcome",
+    "FillerWords", "FootInchMinuteSecondSymbols", "Freezing", "Gonna", "Gotta", "Hedging", "LongSentences", "NumericRangeEnDash", "OkToOkay",
+    "OxfordComma", "RedundantThat", "Regionalisms", "SendAnEmailTo", "Starving", "UpdatePlaceNames", "UseEllipsisCharacter", "VeryMuchSo",
+    "VeryUnique", "Wanna",
 ];
+
+/// Rules that were wrong nearly every time in fifty thousand words of recorded talk.
+const WRONG: &[&str] = &["FindOut", "MassNouns", "ProgressiveNeedsBe", "TheirToThere", "Therein", "ThisTypeOfThing", "ToTwoToo"];
+
+/// Rules that print what they read. The service checks what is written in any app, and its log
+/// holds no words.
+const PRINTS: &[&str] = &["ChickenAndEgg", "ExpandIme", "LookingForwardTo", "SeemsLikeAdjective"];
 
 /// For a window with a document open: the rules are loaded once, and a part that has not changed
 /// is not checked again. It keeps what it has read, so the service must not hold one.
@@ -72,7 +80,7 @@ impl Default for Checker {
         let dict = FstDictionary::curated();
         let mut rules = LintGroup::new_curated(dict.clone(), Dialect::British);
         for (rule, says) in rules.all_descriptions().into_iter().map(|(rule, says)| (rule.to_string(), says.to_string())).collect::<Vec<_>>() {
-            if TASTE.contains(&rule.as_str()) || rule.starts_with("Expand") || says.starts_with("Expands ") {
+            if [TASTE, WRONG, PRINTS].concat().contains(&rule.as_str()) || rule.starts_with("Expand") || says.starts_with("Expands ") {
                 rules.config.set_rule_enabled(rule, false);
             }
         }
@@ -134,16 +142,54 @@ impl Checker {
                 LintKind::Capitalization | LintKind::Punctuation | LintKind::Formatting => Kind::Marks,
                 _ => Kind::Grammar,
             };
+            // "The dog wagged it's tail", and not "Anything goes, it's fine": there it says "it is".
+            let before = chars[..lint.span.start].iter().rev().find(|c| !c.is_whitespace());
+            if offers.iter().any(|o| o.eq_ignore_ascii_case("its")) && !before.is_some_and(|c| c.is_alphanumeric()) {
+                return None;
+            }
             if kind == Kind::Spelling && a_name(&chars, lint.span.start, lint.span.end, &offers, |word| self.dict.contains_exact_word(word)) {
                 return None;
             }
             readable(&chars, Found { start: lint.span.start, end: lint.span.end, kind, why: lint.message, offers })
         };
-        let all: Vec<(Found, bool)> = self.rules.lint(&doc).into_iter().filter_map(found).collect();
+        let all: Vec<(Found, bool)> = slips(&chars).into_iter().map(|one| (one, false)).chain(self.rules.lint(&doc).into_iter().filter_map(found)).collect();
         // A sign waits for the word beside it to be put right.
         let first = |one: &Found| !all.iter().any(|(other, wider)| !wider && one.start < other.end && other.start < one.end);
         all.iter().filter(|(one, wider)| !wider || first(one)).map(|(one, _)| one.clone()).collect()
     }
+}
+
+/// Two slips Harper's own rules are not to be trusted with: "their is", and "looking forward to
+/// see you".
+fn slips(text: &[char]) -> Vec<Found> {
+    const DO: &[(&str, &str)] = &[
+        ("see", "seeing"), ("meet", "meeting"), ("hear", "hearing"), ("work", "working"), ("get", "getting"), ("go", "going"), ("be", "being"),
+        ("have", "having"), ("talk", "talking"), ("speak", "speaking"), ("read", "reading"), ("try", "trying"), ("start", "starting"),
+        ("visit", "visiting"), ("come", "coming"), ("learn", "learning"), ("discuss", "discussing"), ("join", "joining"), ("receive", "receiving"),
+    ];
+    let mut words: Vec<(usize, usize, String)> = Vec::new();
+    let mut at = 0;
+    for run in text.split(|c| !(c.is_alphanumeric() || matches!(c, '\'' | '’'))) {
+        if !run.is_empty() {
+            words.push((at, at + run.len(), run.iter().collect::<String>().to_lowercase().replace('’', "'")));
+        }
+        at += run.len() + 1;
+    }
+    let found = |start, end, why: &str, offer: String| Found { start, end, kind: Kind::Grammar, why: why.to_string(), offers: vec![offer] };
+    let mut out = Vec::new();
+    for (i, (start, end, word)) in words.iter().enumerate() {
+        let said = |back: usize| i.checked_sub(back).map_or("", |i| words[i].2.as_str());
+        let next = words.get(i + 1).filter(|n| n.0 == end + 1).map_or("", |n| n.2.as_str());
+        if word == "their" && matches!(next, "is" | "are" | "was" | "were" | "isn't" | "aren't" | "wasn't" | "weren't") {
+            out.push(found(*start, *end, "There, as in here and there", if text[*start].is_uppercase() { "There" } else { "there" }.to_string()));
+        }
+        if said(1) == "to" && said(2) == "forward" && matches!(said(3), "look" | "looks" | "looking" | "looked") {
+            if let Some((_, doing)) = DO.iter().find(|(verb, _)| verb == word) {
+                out.push(found(*start, *end, "Looking forward to doing it", (*doing).to_string()));
+            }
+        }
+    }
+    out
 }
 
 /// Whether a word in no dictionary is somebody's name, or a place's: it has a capital, and either
@@ -288,10 +334,32 @@ mod tests {
     }
 
     #[test]
+    fn slips_people_make_are_found_and_what_is_right_is_not() {
+        for (text, was, to) in [
+            ("Their is a problem here.", "Their", "There"),
+            ("I think their was a boat.", "their", "there"),
+            ("I am looking forward to see you.", "see", "seeing"),
+            ("The dog wagged it's tail.", "it's", "its"),
+            ("He is taller then me.", "then", "than"),
+            ("I could of gone.", "could of", "could have"),
+            ("She don't know.", "don't", "doesn't"),
+        ] {
+            assert_eq!(kinds(text, &Table::default()).iter().map(|f| (f.0.as_str(), f.2.as_str())).collect::<Vec<_>>(), [(was, to)], "{text}");
+        }
+        for text in [
+            "It's real easy to get there.", "As with anything, it's preparation.", "It's their right to say so.", "Most of them were, not in their right mind.",
+            "I look forward to the see-saw.", "We grow carrots, and that sort of goes to waste.", "And right from day one, she was teaching me.",
+            "You are going to find out for yourself.", "I have interesting conversations with a lot of these people.", "Every flower bed here is mine.",
+        ] {
+            assert_eq!(kinds(text, &Table::default()), [], "{text}");
+        }
+    }
+
+    #[test]
     fn every_rule_left_out_is_one_there_is() {
         let rules = LintGroup::new_curated(FstDictionary::curated(), Dialect::British);
-        for rule in TASTE {
-            assert!(rules.all_descriptions().contains_key(*rule), "{rule}");
+        for rule in [TASTE, WRONG, PRINTS].concat() {
+            assert!(rules.all_descriptions().contains_key(rule), "{rule}");
         }
     }
 
