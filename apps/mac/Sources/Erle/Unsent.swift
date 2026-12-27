@@ -162,3 +162,33 @@ struct Unsent {
         after == -1 ? 0 : blocks.firstIndex { $0.id == after }.map { $0 + 1 } ?? blocks.count
     }
 }
+
+/// What was said into documents, until the service has answered for it: held in memory, the oldest
+/// first. The file it was recorded in is gone by then.
+struct Spoken {
+    struct One {
+        let name: String
+        /// The part it goes after. None is last.
+        var after: Int?
+        let wav: Data
+        /// Made up once, so that one that is sent again is written once.
+        let once = UUID().uuidString
+
+        var path: String {
+            let after = self.after.map { "&after=\($0)" } ?? ""
+            return "/doc/say?name=\(Service.percent(name))\(after)&later=1&once=\(once)"
+        }
+    }
+
+    private(set) var all: [One] = []
+
+    mutating func add(_ wav: Data, after: Int?, in name: String) { all.append(One(name: name, after: after, wav: wav)) }
+
+    /// The oldest is answered for, and has become this part, if any. What was said after it, at the
+    /// same place, goes after its words.
+    mutating func answered(_ new: Int?) {
+        let done = all.removeFirst()
+        guard let new else { return }
+        for at in all.indices where all[at].name == done.name && all[at].after == done.after { all[at].after = new }
+    }
+}

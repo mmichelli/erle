@@ -185,6 +185,9 @@ final class Desk: ObservableObject {
     /// read once more then, in case somebody else changed it too.
     private var seen: UInt64?
     private var recorder: AVAudioRecorder?
+    /// What was said into a document and nobody has answered for yet, and whether it is being sent.
+    private var spoken = Spoken()
+    private var saying = false
     private var follow: Timer?
 
     func start() {
@@ -215,7 +218,7 @@ final class Desk: ObservableObject {
         Task {
             await flush(leaving: true)
             // What waits belongs in the folder it was typed in.
-            guard unsent.next == nil || chosen.path == folder?.path else {
+            guard unsent.next == nil && spoken.all.isEmpty || chosen.path == folder?.path else {
                 tell("Erle isn't running on this computer")
                 return
             }
@@ -791,8 +794,10 @@ final class Desk: ObservableObject {
             recorder.stop()
             self.recorder = nil
             listening = false
-            defer { try? FileManager.default.removeItem(at: wav) }
-            guard let heard = try? Data(contentsOf: wav) else { return tell("Didn't catch that. Try again") }
+            let sound = try? Data(contentsOf: wav)
+            // At once: the next recording is made in the same file.
+            try? FileManager.default.removeItem(at: wav)
+            guard let heard = sound else { return tell("Didn't catch that. Try again") }
             if asking != nil {
                 // It is about the page, and not in it.
                 struct Said: Decodable { let text: String }
@@ -807,20 +812,8 @@ final class Desk: ObservableObject {
                 }
                 return
             }
-            let after = selected.map { "&after=\($0)" } ?? ""
-            do {
-                struct Later: Decodable { let later: Bool }
-                let said = try await service.ask("/doc/say?name=\(Service.percent(name))\(after)&later=1", recording: heard)
-                if (try? JSONDecoder().decode(Later.self, from: said)) != nil { return tell("Recording saved. Erle will write it up as soon as it can") }
-                let doc = try JSONDecoder().decode(Doc.self, from: said)
-                guard open?.name == name else { return }
-                // The place moves on, so that what is said next goes after this.
-                let new = doc.blocks.map(\.id).max()
-                if selected != nil, new != open?.blocks.map(\.id).max() { selected = new }
-                open = doc
-            } catch {
-                tell((error as? Trouble)?.why ?? "Didn't catch that. Try again")
-            }
+            spoken.add(heard, after: selected, in: name)
+            await sendSpoken()
             return
         }
         guard await AVCaptureDevice.requestAccess(for: .audio) else { return tell("Erle isn't allowed to use the microphone") }
@@ -832,6 +825,40 @@ final class Desk: ObservableObject {
         Task { [weak self] in
             while self?.recorder === started, started.isRecording { try? await Task.sleep(for: .seconds(1)) }
             if self?.recorder === started { await self?.speak() }
+        }
+    }
+
+    /// Send what was said, the oldest first, again and again until the service answers.
+    private func sendSpoken() async {
+        guard !saying else { return }
+        saying = true
+        defer { saying = false }
+        struct Later: Decodable { let later: Bool }
+        let kept = "Recording saved. Erle will write it up as soon as it can"
+        var told = false
+        while let service, let one = spoken.all.first {
+            do {
+                let said = try await service.ask(one.path, recording: one.wav)
+                told = false
+                let answer = try? JSONDecoder().decode(Doc.self, from: said)
+                let new = answer?.blocks.map(\.id).max()
+                spoken.answered(new)
+                if (try? JSONDecoder().decode(Later.self, from: said)) != nil { tell(kept) }
+                guard let doc = answer, open?.name == one.name else { continue }
+                // The place moves on, so that what is said next goes after this.
+                if selected != nil, new != open?.blocks.map(\.id).max() { selected = new }
+                open = doc
+            } catch {
+                if let trouble = error as? Trouble, !trouble.answered {
+                    if !told { tell(kept) }
+                    told = true
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    continue
+                }
+                told = false
+                spoken.answered(nil)
+                tell((error as? Trouble)?.why ?? "Didn't catch that. Try again")
+            }
         }
     }
 }

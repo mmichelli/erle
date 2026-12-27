@@ -219,4 +219,19 @@ final class UnsentTests: XCTestCase {
         }
         XCTAssertTrue(lost > 1000 && beside > 300 && refused > 100, "it hardly did anything: \(lost) \(beside) \(refused)")
     }
+
+    func testWhatWasSaidInOnePlaceStandsInTheOrderItWasSaid() {
+        var spoken = Spoken()
+        spoken.add(Data(), after: 1, in: "A b")
+        XCTAssertEqual(spoken.all[0].path, "/doc/say?name=A%20b&after=1&later=1&once=\(spoken.all[0].once)")
+        spoken.add(Data(), after: 1, in: "A b")
+        spoken.add(Data(), after: nil, in: "A b")
+        spoken.add(Data(), after: 1, in: "C")
+        XCTAssertEqual(Set(spoken.all.map(\.once)).count, 4)
+        spoken.answered(7)
+        XCTAssertEqual(spoken.all.map(\.after), [7, nil, 1])
+        // Held by the service, which keeps the order itself, or refused.
+        spoken.answered(nil)
+        XCTAssertEqual(spoken.all.map(\.after), [nil, 1])
+    }
 }
