@@ -1,6 +1,9 @@
 package no.michelli.erle
 
 import android.content.Context
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** What came of one thing said. */
 sealed class Heard {
@@ -36,7 +39,22 @@ object Desk {
 
     /** What the laptop's editor suggests about [text]. */
     fun suggests(c: Context, text: String): Suggested {
-        val reply = Laptop.ask(Config.host(c), "/edit", Config.key(c), text.toByteArray(), "text/plain; charset=utf-8", READS)
+        return read(text, Laptop.ask(Config.host(c), "/edit", Config.key(c), text.toByteArray(), "text/plain; charset=utf-8", READS))
+    }
+
+    /** What it suggests when it is asked about the marks on a text. */
+    fun asks(c: Context, request: Request): Suggested {
+        val text = request.text
+        fun at(place: Int) = text.codePointCount(0, place)
+        val marks = JSONArray(request.marks.map { JSONObject().put("start", at(it.start)).put("end", at(it.end)).put("to", it.to?.let(::at)) })
+        val body = JSONObject().put("text", text).put("marks", marks).put("note", request.note).toString().toByteArray()
+        val began = SystemClock.elapsedRealtime()
+        val read = read(text, Laptop.ask(Config.host(c), "/ask", Config.key(c), body, "application/json", READS))
+        // It was reached and never answered. Asking the same again would take as long.
+        return if (SystemClock.elapsedRealtime() - began >= READS) Suggested(read.finds, read.why) else read
+    }
+
+    private fun read(text: String, reply: Laptop.Reply): Suggested {
         if (reply is Laptop.Reply.Failed) return Suggested(null, when (reply.error) {
             "no editor" -> "Suggestions are off on the laptop"
             "no sign-in" -> "The laptop is not signed in to its model"

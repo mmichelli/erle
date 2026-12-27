@@ -37,7 +37,8 @@ pub trait Assistant: Send + Sync {
 /// The large model, asked to read as a copy editor. What it answers is not trusted: only what
 /// `erle_core::editor::admit` lets through is ever sent on.
 pub trait Editor: Send + Sync {
-    fn read(&self, brief: &str, text: &str) -> Result<Vec<editor::Raw>, String>;
+    /// `request` is what the writer asks about the text, told in words, if this is an answer to one.
+    fn read(&self, brief: &str, text: &str, request: Option<&str>) -> Result<Vec<editor::Raw>, String>;
     fn about(&self) -> Result<editors::About, String>;
 }
 
@@ -105,7 +106,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/editor" | "/editor/ask") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/editor" | "/editor/ask") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -224,7 +225,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
                 return json(StatusCode::OK, serde_json::json!({"suggestions": []}));
             }
             let started = std::time::Instant::now();
-            let said = match reads(app, editor_for(app).as_deref(), &words) {
+            let said = match reads(app, editor_for(app).as_deref(), &words, None) {
                 Ok(said) => said,
                 Err(refused) => return refused,
             };
@@ -232,6 +233,29 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             (app.log)(format!("  edited   {}, {} suggested, {} shown, in {:.1}s", told(app, &words), said.len(), shown.len(), started.elapsed().as_secs_f32()));
             let shown: Vec<_> = shown.iter().map(|s| serde_json::json!({
                 "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers,
+            })).collect();
+            json(StatusCode::OK, serde_json::json!({"suggestions": shown}))
+        }
+        // The writer asks about places they marked. The editor may rephrase those, and it is
+        // still the writer who changes the page.
+        "/ask" => {
+            let Ok(asked) = serde_json::from_slice::<Asking>(&raw) else {
+                return refuse(StatusCode::BAD_REQUEST, "text, marks and note");
+            };
+            let marks = asked.marks.iter().map(|m| editor::Mark { start: m.start, end: m.end, to: m.to }).collect();
+            let request = editor::Request { marks, note: asked.note };
+            if asked.text.trim().is_empty() || (request.marks.is_empty() && request.note.trim().is_empty()) {
+                return refuse(StatusCode::BAD_REQUEST, "nothing asked");
+            }
+            let started = std::time::Instant::now();
+            let said = match reads(app, editor_for(app).as_deref(), &asked.text, Some(&editor::told(&asked.text, &request))) {
+                Ok(said) => said,
+                Err(refused) => return refused,
+            };
+            let shown = editor::admit_asked(&asked.text, &request, &said);
+            (app.log)(format!("  asked    {}, {} marks, {} suggested, {} shown, in {:.1}s", told(app, &request.note), request.marks.len(), said.len(), shown.len(), started.elapsed().as_secs_f32()));
+            let shown: Vec<_> = shown.iter().map(|s| serde_json::json!({
+                "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers, "to": s.to,
             })).collect();
             json(StatusCode::OK, serde_json::json!({"suggestions": shown}))
         }
@@ -377,6 +401,23 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
     answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
 }
 
+/// What `/ask` is sent: the page, and what the writer marked and said about it.
+#[derive(serde::Deserialize)]
+struct Asking {
+    text: String,
+    #[serde(default)]
+    marks: Vec<Marked>,
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Marked {
+    start: usize,
+    end: usize,
+    to: Option<usize>,
+}
+
 /// The server's editor for a computer that follows one: it is set up there, once. Else its own.
 fn editor_for(app: &App) -> Option<Arc<dyn Editor>> {
     follow::server().map(|server| Arc::new(editors::Theirs(server)) as Arc<dyn Editor>).or_else(|| app.editor.clone())
@@ -384,9 +425,10 @@ fn editor_for(app: &App) -> Option<Arc<dyn Editor>> {
 
 /// The editor reads this, with the writer's brief. What it said, not yet let through, or the
 /// answer that says there is none or that it could not.
-fn reads(app: &App, reader: Option<&dyn Editor>, text: &str) -> Result<Vec<editor::Raw>, Response> {
+fn reads(app: &App, reader: Option<&dyn Editor>, text: &str, request: Option<&str>) -> Result<Vec<editor::Raw>, Response> {
     let house = std::fs::read_to_string(&app.house).unwrap_or_default();
-    let said = reader.map_or(Err(editors::NONE.to_string()), |reader| reader.read(&editor::brief(&house), text));
+    let brief = if request.is_some() { editor::asked_brief(&house) } else { editor::brief(&house) };
+    let said = reader.map_or(Err(editors::NONE.to_string()), |reader| reader.read(&brief, text, request));
     said.map_err(|why| {
         if why == editors::NONE {
             return refuse(StatusCode::SERVICE_UNAVAILABLE, editors::NONE);
@@ -411,7 +453,7 @@ fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
         return json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": []}));
     }
     let started = std::time::Instant::now();
-    let said = match reads(app, editor_for(app).as_deref(), &doc.markdown()) {
+    let said = match reads(app, editor_for(app).as_deref(), &doc.markdown(), None) {
         Ok(said) => said,
         Err(refused) => return refused,
     };

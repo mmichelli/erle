@@ -86,7 +86,7 @@ async fn any_model_reads_and_why_it_could_not_is_said() {
     let (at, asked) = a_model().await;
     let read = |model: &'static str, key: &'static str| {
         let at = at.clone();
-        tokio::task::spawn_blocking(move || Chat::new(&at, model, Some(key)).unwrap().read("BRIEF", TEXT).map(|said| said.len()))
+        tokio::task::spawn_blocking(move || Chat::new(&at, model, Some(key)).unwrap().read("BRIEF", TEXT, None).map(|said| said.len()))
     };
     assert_eq!(read("good", "sesame").await.unwrap(), Ok(2));
     let first = asked.lock().unwrap()[0].clone();
@@ -103,7 +103,7 @@ async fn any_model_reads_and_why_it_could_not_is_said() {
     ] {
         assert_eq!(read(model, key).await.unwrap(), Err(why.to_string()));
     }
-    let nobody = tokio::task::spawn_blocking(|| Chat::new("127.0.0.1:1", "m", None).unwrap().read("", TEXT).map(|_| ())).await.unwrap();
+    let nobody = tokio::task::spawn_blocking(|| Chat::new("127.0.0.1:1", "m", None).unwrap().read("", TEXT, None).map(|_| ())).await.unwrap();
     assert_eq!(nobody, Err("out of reach".into()));
 }
 
@@ -135,6 +135,18 @@ async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
     assert_eq!((code, answer["suggestions"].as_array().unwrap().len()), (200, 1), "only what is allowed: {answer}");
     let brief = asked.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().to_string();
     assert!(brief.contains("THE SERVER'S BRIEF"));
+
+    // What is asked about the text goes the same way, outside the text, with a brief of its own.
+    asked.lock().unwrap().clear();
+    let request = |marks: Value, note: &str| json!({"text": TEXT, "marks": marks, "note": note}).to_string();
+    let (code, answer) = ask(&laptop, "/ask", request(json!([{"start": 29, "end": 37}]), "IT IS ON FRIDAY")).await;
+    assert_eq!((code, &answer["suggestions"][1]["offers"][0]), (200, &json!("Friday")), "{answer}");
+    let told = asked.lock().unwrap()[0].clone();
+    assert!(told["messages"][0]["content"].as_str().unwrap().contains("THE SERVER'S BRIEF"));
+    let user = told["messages"][1]["content"].as_str().unwrap();
+    assert!(user.rsplit("-----").next().unwrap().contains("IT IS ON FRIDAY"), "{user}");
+    assert_eq!(ask(&laptop, "/ask", request(json!([]), " ")).await, (400, json!({"error": "nothing asked"})));
+    assert_eq!(ask(&laptop, "/ask", "{}".into()).await.0, 400);
 
     // One that has none has none for those that follow it, and following in a ring ends.
     follow::set(Some((bare, "right".into())));

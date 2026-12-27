@@ -75,6 +75,7 @@ nothing of Erle's to take back", "there is nothing to put back", "there is nothi
 |---|---|---|
 | `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
 | `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
+| `/ask` | `{"text", "marks": [{"start", "end", "to"}], "note"}` | the same, in answer to what the writer asks about the places they marked. `to` is where an arrow points, and may be missing; so may the marks, or the note. 400 `nothing asked` |
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
 | `/editor` | `{}` | `{"editor": {"model", "at"}}`: which model reads, and the machine it is on. `null` for none |
 | `/editor/ask` | `{"address", "model", "key"}` | `{}` if that model answers as an editor. It is not kept: that is the settings' work. 502 with why not, such as `the key was refused` |
@@ -82,6 +83,10 @@ nothing of Erle's to take back", "there is nothing to put back", "there is nothi
 
 `start` and `end` count characters, inside the text or inside the block. `sort` is `correction`,
 `query`, `word` or `order`. A query's `offers` are possible answers and may be none.
+
+An answer to `/ask` is a `query`, a `change` or a `move`, and only about paragraphs with a mark in
+them. An offer that is empty leaves the words out. A `move` has no offers: what is between `start`
+and `end` goes to stand before `to`.
 
 The editor is off unless a model is chosen (`ERLE_EDITOR_URL`, `ERLE_EDITOR_MODEL`): 503 `no editor`. If it did not answer: 502 with why. With `ERLE_EDITOR=1` alone and nobody signed in, or
 a key that is not taken: 503 `no sign-in`. On a computer that follows a server it is the

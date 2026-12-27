@@ -10,9 +10,9 @@ class OutlineTest {
         val all = Outline(plan)
         assertEquals(listOf("Plan" to 0, "Pricing" to 3, "Small" to 1, "Go-live" to 1), all.parts.map { it.title to it.count })
         assertTrue(all.titled)
-        assertNull(all.loose)
+        assertTrue(all.loose.isEmpty())
         assertFalse(Outline("# A\n\n# B").titled)
-        assertEquals("One." to 2, Outline("One.\n\nTwo.\n\n# A\n\n## B").loose)
+        assertEquals(listOf("One.", "- a"), Outline("One.\nMore.\n\n- a\n- b\n\n# A\n\n## B").loose.map { it.words.let { w -> if (w == "a") "- a" else w } })
         assertTrue(Outline("```\n# not one\n```").parts.isEmpty())
     }
 
@@ -49,8 +49,36 @@ class OutlineTest {
                 val moved = all.moved(part, place)
                 assertEquals(text.toList().sorted(), moved.toList().sorted())
                 assertEquals(all.parts.map { it.title to it.count }.sortedBy { it.toString() }, Outline(moved).parts.map { it.title to it.count }.sortedBy { it.toString() })
-                assertEquals(all.loose, Outline(moved).loose)
+                assertEquals(all.loose.map { it.words }, Outline(moved).loose.map { it.words })
             }
+        }
+    }
+
+    @Test fun `a loose paragraph goes last under a heading, or before another`() {
+        val text = "One.\n\n- a\n- b\n\nTwo.\n\n# A\n\n1\n\n## B\n"
+        assertEquals("One.\n\nTwo.\n\n# A\n\n1\n\n- a\n- b\n\n## B\n", Outline(text).put(1, 0, null))
+        assertEquals("- a\n- b\n\nTwo.\n\n# A\n\n1\n\n## B\n\nOne.\n", Outline(text).put(0, 1, null))
+        assertEquals("Two.\n\nOne.\n\n- a\n- b\n\n# A\n\n1\n\n## B\n", Outline(text).put(2, null, 0))
+        assertEquals("- a\n- b\n\nTwo.\n\nOne.\n\n# A\n\n1\n\n## B\n", Outline(text).put(0, null, null))
+        for (stays in listOf(Outline(text).put(1, null, 1), Outline(text).put(0, null, 1), Outline(text).put(2, null, null))) assertEquals(text, stays)
+    }
+
+    @Test fun `a heading is added last, as large as the others`() {
+        assertEquals("## A", Outline("").added(" A "))
+        assertEquals("One.\n\n## A\n", Outline("One.\n").added("A"))
+        assertEquals("# Plan\n\n## A", Outline("# Plan").added("A"))
+        assertEquals("$plan\n\n## A", Outline(plan).added("A"))
+        assertEquals("# A\n\n# B\n\n# C", Outline("# A\n\n# B").added("C"))
+    }
+
+    @Test fun `putting loses nothing`() {
+        val random = java.util.Random(5)
+        val bits = listOf("# A", "## B", "One.", "Two", "- i\n- j", "Æ 🙂")
+        repeat(2000) {
+            val text = List(1 + random.nextInt(8)) { bits[random.nextInt(bits.size)] }.joinToString("\n\n")
+            val all = Outline(text)
+            for (at in all.loose.indices) for (put in all.parts.indices.map { all.put(at, it, null) } + all.loose.indices.map { all.put(at, null, it) } + all.put(at, null, null))
+                assertEquals(text.split("\n\n").sorted(), put.split("\n\n").sorted())
         }
     }
 }

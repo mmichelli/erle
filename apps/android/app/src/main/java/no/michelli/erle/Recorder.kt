@@ -80,14 +80,26 @@ class Recorder : Service() {
         /** Whether a press can record at all. If not, the setup screen is where to go. */
         fun ready(c: Context) = Config.ready(c) && Mic.allowed(c)
 
-        /** The document this is said into, and the words it goes after. Null: typed on the laptop. */
-        @Volatile private var into: Pair<String, String>? = null
+        /** The document this is said into, after the words [near], or [about]. */
+        data class Into(val name: String, val near: String, val about: Boolean = false)
+
+        /** Null: typed on the laptop. */
+        @Volatile private var into: Into? = null
+
+        /** What is said about a document is not sent when it ends. It is kept with the draft. */
+        @Volatile private var held = false
 
         /** Whether the microphone is open for this document. */
-        fun hears(name: String) = state == State.LISTENING && into?.first == name
+        fun hears(name: String) = state == State.LISTENING && into?.name == name
 
-        fun toggle(c: Context, into: Pair<String, String>? = null) {
-            if (state == State.IDLE) this.into = into
+        /** Whether it is open for a request about it. */
+        fun asks(name: String) = hears(name) && into?.about == true
+
+        /** Stop listening to a request, which goes on being a draft. */
+        fun hold(c: Context) { held = true; toggle(c) }
+
+        fun toggle(c: Context, into: Into? = null) {
+            if (state == State.IDLE) { this.into = into; held = false }
             val i = Intent(c, Recorder::class.java)
             // Sending used to be a state you could not press your way out of:
             // a send that never came back left the button dead for good, with
@@ -175,9 +187,10 @@ class Recorder : Service() {
         val m = mic ?: return
         mic = null
         val voice = m.stop()
-        into?.let { (name, near) ->
+        into?.let { (name, near, about) ->
             // Kept on the phone first, and sent when the laptop can be reached.
-            if (voice != null && voice.size >= Desk.ENOUGH) Shelf.say(this, name, near, voice)
+            if (about) Asks.said(this, name, voice, !held)
+            else if (voice != null && voice.size >= Desk.ENOUGH) Shelf.say(this, name, near, voice)
             done(null)
             return
         }

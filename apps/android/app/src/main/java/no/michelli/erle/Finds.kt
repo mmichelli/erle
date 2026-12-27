@@ -2,8 +2,14 @@ package no.michelli.erle
 
 import org.json.JSONObject
 
-/** A word that may be wrong, as a place in a text, and what could stand there instead. An editor says [why]. */
-data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "")
+/**
+ * A word that may be wrong, as a place in a text, and what could stand there instead. An editor
+ * says [why]. One with a [to] is a paragraph that would go to stand before the letter there.
+ */
+data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "", val to: Int? = null) {
+    /** There is one answer to it, so it can be taken without choosing. */
+    val plain get() = to != null || offers.size == 1
+}
 
 /** What the laptop finds in the words of a page. It is asked about each line once. */
 object Finds {
@@ -56,7 +62,7 @@ object Finds {
             val start = text.offsetByCodePoints(0, one.getInt("start"))
             val end = text.offsetByCodePoints(0, one.getInt("end"))
             val offers = one.getJSONArray("offers").let { offers -> (0 until offers.length()).map { offers.getString(it) } }
-            Find(start, end, text.substring(start, end), offers, one.getString("why"))
+            Find(start, end, text.substring(start, end), offers, one.getString("why"), if (one.isNull("to")) null else text.offsetByCodePoints(0, one.getInt("to")))
         }.sortedBy { it.start }
     }
 
@@ -70,12 +76,78 @@ object Finds {
     fun still(from: String, to: String, finds: List<Find>): List<Find> {
         val (start, end, put) = Sheet.change(from, to) ?: return finds
         val moved = put.length - (end - start)
+        fun now(at: Int) = if (at >= end) at + moved else at
         return finds.mapNotNull {
+            // A paragraph that would move can be written in meanwhile. Its place cannot go.
+            val goes = it.to != null && it.to !in start + 1 until end && start >= it.start && end <= it.end
             when {
-                it.end < start -> it
-                it.start > end -> it.copy(start = it.start + moved, end = it.end + moved)
+                it.end < start || it.start > end -> it.copy(start = now(it.start), end = now(it.end), to = it.to?.let(::now))
+                goes -> it.copy(end = it.end + moved, was = to.substring(it.start, it.end + moved), to = it.to?.let(::now))
                 else -> null
             }
+        }
+    }
+
+    /** Those of [finds] about [from] that are still about something in [to], however much was written since. */
+    fun carried(from: String, to: String, finds: List<Find>): List<Find> {
+        val near = still(from, to, finds)
+        if (near.size == finds.size) return near
+        return finds.mapNotNull { find ->
+            fun place(at: Int): Int? {
+                val paragraph = Marked.paragraph(from, at)
+                val words = from.substring(paragraph.first, paragraph.last + 1)
+                val now = to.indexOf(words).takeIf { words.isNotEmpty() && it >= 0 && to.indexOf(words, it + 1) < 0 } ?: return null
+                return now + at - paragraph.first
+            }
+            val start = place(find.start) ?: return@mapNotNull null
+            if (!to.startsWith(find.was, start)) return@mapNotNull null
+            val goes = find.to?.let { if (it >= from.trimEnd().length) to.length else place(it) ?: return@mapNotNull null }
+            find.copy(start = start, end = start + find.was.length, to = goes)
+        }
+    }
+
+    /**
+     * The text when [find] is taken, with [offer] in its place or moved to where it goes, and
+     * where the [others] stand then.
+     */
+    fun taken(text: String, find: Find, offer: String, others: List<Find>): Pair<String, List<Find>> {
+        if (find.to != null) return moved(text, find, others)
+        // Words that are left out take a space with them, or their paragraph.
+        var (start, end) = find.start to find.end
+        if (offer.isEmpty()) {
+            val alone = (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
+            if (alone) while (end < text.length && text[end] == '\n') end++
+            else if (start > 0 && text[start - 1] == ' ') start--
+        }
+        val now = text.replaceRange(start, end, offer)
+        return now to still(text, now, others.filter { it != find && (it.to != null || it.end <= start || it.start >= end) })
+    }
+
+    private fun moved(text: String, find: Find, others: List<Find>): Pair<String, List<Find>> {
+        val words = text.substring(find.start, find.end)
+        var after = find.end
+        while (after < text.length && text[after] == '\n') after++
+        val gap = text.substring(find.end, after)
+        val last = after == text.length
+        val rest = text.removeRange(find.start, after)
+        val to = if (find.to!! >= after) find.to - (after - find.start) else find.to
+        // The note ends as it did, whichever paragraph comes last.
+        val before = rest.substring(0, to).trimEnd('\n')
+        val behind = rest.substring(to).trimStart('\n')
+        val end = if (last) gap else text.substring(text.trimEnd('\n').length)
+        val lead = if (before.isEmpty()) "" else before + "\n\n"
+        val now = lead + words + if (behind.isEmpty()) end else "\n\n" + behind.trimEnd('\n') + end
+        fun place(at: Int) = when {
+            at in find.start..find.end -> lead.length + at - find.start
+            else -> {
+                val left = if (at >= after) at - (after - find.start) else at
+                if (left < to) left else left + (now.length - end.length) - rest.trimEnd('\n').length
+            }
+        }
+        return now to others.filter { it != find }.mapNotNull { other ->
+            val start = place(other.start)
+            if (start + other.was.length > now.length || !now.startsWith(other.was, start)) null
+            else other.copy(start = start, end = start + other.was.length, to = other.to?.let { minOf(place(it), now.length) })
         }
     }
 

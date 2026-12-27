@@ -467,7 +467,7 @@ impl erle_service::Editor for Around {
     fn about(&self) -> Result<erle_service::editors::About, String> {
         Ok(erle_service::editors::About { model: "a-model".into(), at: "127.0.0.1:11434".into() })
     }
-    fn read(&self, brief: &str, text: &str) -> Result<Vec<erle_core::editor::Raw>, String> {
+    fn read(&self, brief: &str, text: &str, _: Option<&str>) -> Result<Vec<erle_core::editor::Raw>, String> {
         self.seen.log.lock().unwrap().push(format!("BRIEF {} TEXT {}", brief.len(), text.len()));
         if text.contains("fails") {
             return Err("no answer".into());
@@ -536,7 +536,7 @@ async fn an_editor_that_fails_says_so_and_changes_nothing() {
 #[tokio::test]
 async fn checking_and_editing_need_the_key() {
     let desk = desk(Setup::default());
-    for path in ["/check", "/edit"] {
+    for path in ["/check", "/edit", "/ask"] {
         let (code, _) = desk.post(path, Some("wrong"), ROUGH.into()).await;
         assert_eq!(code, StatusCode::FORBIDDEN);
     }

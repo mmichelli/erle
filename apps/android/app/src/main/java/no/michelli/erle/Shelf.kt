@@ -42,18 +42,22 @@ object Shelf {
     @Volatile var bare = false
         private set
 
-    private fun tell() = ui.post { told.toList().forEach { it() } }
+    fun tell() = ui.post { told.toList().forEach { it() } }
 
     // ── on the disk ─────────────────────────────────────────────────────────
 
     private fun dir(c: Context, name: String) = File(c.filesDir, name).apply { mkdirs() }
 
-    private fun file(c: Context, name: String): File {
-        val sum = MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
-        return File(dir(c, "notes"), sum.take(16).joinToString("") { "%02x".format(it) } + ".json")
-    }
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+    private fun sum(words: String) = MessageDigest.getInstance("SHA-256").digest(words.toByteArray())
 
-    private fun put(file: File, bytes: ByteArray) {
+    /** The name of a document, as a name for a file on the phone. */
+    fun filed(name: String) = hex(sum(name).copyOf(16))
+
+    private fun file(c: Context, name: String) = File(dir(c, "notes"), filed(name) + ".json")
+
+    /** Written whole or not at all. */
+    fun put(file: File, bytes: ByteArray) {
         val whole = AtomicFile(file)
         val out = whole.startWrite()
         try { out.write(bytes); whole.finishWrite(out) } catch (e: Exception) { whole.failWrite(out); throw e }
@@ -231,16 +235,17 @@ object Shelf {
             Later.wanted(app, left(app))
             tell()
         }
+        Asks.go(app) { Later.wanted(app, left(app)) }
     }
 
     /** The same, for [Later], which has to be told when it is over. True if nothing is left. */
     fun sendNow(c: Context, over: (Boolean) -> Unit) = line.execute {
         try { trouble = sendAll(c) } catch (e: Exception) { }
         tell()
-        over(!left(c))
+        Asks.go(c) { over(!left(c)) }
     }
 
-    private fun left(c: Context) = waits(c).isNotEmpty() || voices(c).isNotEmpty()
+    private fun left(c: Context) = waits(c).isNotEmpty() || voices(c).isNotEmpty() || Asks.waits(c)
 
     /** Everything that waits, oldest first. Why it stopped, or null if it did not. */
     private fun sendAll(c: Context): String? {
@@ -290,8 +295,7 @@ object Shelf {
 
     private fun patch(was: String, change: Triple<Int, Int, String>): JSONObject {
         val (from, to, put) = change
-        val of = MessageDigest.getInstance("SHA-256").digest(was.toByteArray()).joinToString("") { "%02x".format(it) }
-        return JSONObject().put("of", of).put("at", was.codePointCount(0, from)).put("cut", was.codePointCount(from, to)).put("put", put)
+        return JSONObject().put("of", hex(sum(was))).put("at", was.codePointCount(0, from)).put("cut", was.codePointCount(from, to)).put("put", put)
     }
 
     private fun said(c: Context, voice: File): Laptop.Reply? {
@@ -308,10 +312,24 @@ object Shelf {
         val into = "/doc/say?name=${URLEncoder.encode(name, "UTF-8")}&once=${about.getString("once")}" + (after?.let { "&after=$it" } ?: "")
         val reply = ask(c, into, voice.readBytes(), "application/octet-stream")
         val nothing = reply is Laptop.Reply.Failed && reply.error == "nothing said"
-        if (reply is Laptop.Reply.Body) read(c, name, reply.text)
+        if (reply is Laptop.Reply.Body) {
+            read(c, name, reply.text)
+            follow(c, voice, about, blocks, JSONObject(reply.text).getJSONArray("blocks"))
+        }
         if (reply is Laptop.Reply.Body || nothing) { voice.delete(); beside(voice).delete() }
         if (reply is Laptop.Reply.Failed && reply.reached && !nothing) { rest = SystemClock.elapsedRealtime() + REST; unread = reply.why }
         return if (nothing) null else reply
+    }
+
+    /** What was said next in the same place goes after this and not before it. */
+    private fun follow(c: Context, voice: File, about: JSONObject, before: JSONArray, now: JSONArray) {
+        val were = (0 until before.length()).mapTo(HashSet()) { before.getJSONObject(it).getInt("id") }
+        val new = (0 until now.length()).map { now.getJSONObject(it) }.lastOrNull { it.getInt("id") !in were }?.getString("text")?.trimEnd()?.substringAfterLast('\n') ?: return
+        for (next in voices(c)) {
+            if (next == voice) continue
+            val told = json(beside(next)) ?: continue
+            if (told.optString("name") == about.optString("name") && told.optString("near") == about.optString("near")) put(beside(next), told.put("near", new).toString().toByteArray())
+        }
     }
 
     private fun read(c: Context, name: String, answer: String) {

@@ -18,8 +18,7 @@ was heard stands. There is no setting that lets a model write.
 not where it goes, not what it is called. It is kept as it was said, and it can be found again.
 
 **Structure projects.** Order, grouping and headings are decisions, and they are the person's.
-They are made afterwards, by hand: with the pen on a map of what was said, or with marks in the
-margin of the list. A small model may offer a choice; it never makes one that cannot be seen and
+They are made afterwards, by hand, with the document seen as its headings. A small model may offer a choice; it never makes one that cannot be seen and
 taken back.
 
 ## The big model is a copy editor

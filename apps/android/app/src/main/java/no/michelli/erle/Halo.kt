@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
@@ -21,8 +20,9 @@ import kotlin.random.Random
  *
  * One line, bent by the voice and drawn like ink, thicker here and thinner there. Each word comes
  * in at the top and runs down both sides, and in silence it is a plain circle. Every recording
- * bends in its own way. Blue while the microphone is open and never otherwise; an arc
- * going round while the laptop works; a dot when nothing answered.
+ * bends in its own way. Blue while the microphone is open and never otherwise. While the laptop
+ * works the line bends by itself, slowly, with a thick place running round it; a dot when nothing
+ * answered.
  */
 class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     : View(c, attrs) {
@@ -60,9 +60,10 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         const val RESTING = 0.42f
         const val SETTLE = 700f                  // ms from finished to resting
         const val MOVE = 260f                    // ms from one state to the next
-        const val ROUND = 2600f                  // ms for the working arc to go round
+        const val ROUND = 2600f                  // ms for the thick place to go round, working
 
         const val BEND = 0.17f                   // how far the voice may bend the line, of its room
+        const val STIR = 0.45f                   // how much of that it bends by itself, working
         const val THICKEN = 0.036f               // and how much it may add to either side of it
         private const val REACH = 12             // readings from the top of the ring to the bottom
         private const val STEPS = 180
@@ -88,7 +89,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     private var head = 0
     private var heardAt = 0L
     private var gap = 45f                // ms between readings, which differs by who is asking
-    private var phase = 0f
     private var settled = 0f
     private var last = 0L
     private var was = Mood.WAITING       // where the current move came from
@@ -120,7 +120,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val box = RectF()
     private val line = Path()
     private val outer = FloatArray(STEPS)
     private val inner = FloatArray(STEPS)
@@ -212,8 +211,8 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         // out of, so the ring keeps its colour. Only waiting cools to grey.
         val heat = if (mood == Mood.WAITING) settled else 1f
 
-        ring(canvas, cx, cy, span, colour, heat)
-        wait(canvas, cx, cy, span, step)
+        val work = when (Mood.WORKING) { mood -> moved; was -> 1f - moved; else -> 0f }
+        ring(canvas, cx, cy, span, colour, heat, work)
         val secs = seconds
         if (!terse && secs != null && mood != Mood.WORKING) middle(canvas, cx, cy, span, secs)
 
@@ -280,9 +279,9 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
 
     private fun at(i: Int) = levels[(head - i.coerceAtLeast(0) + POINTS) % POINTS]
 
-    /** The sound: one line, bent and inked by the voice. */
+    /** One line, bent and inked by the voice, and by itself as far as it is at [work]. */
     private fun ring(canvas: Canvas, cx: Float, cy: Float, span: Float,
-                     colour: Int, heat: Float) {
+                     colour: Int, heat: Float, work: Float) {
         if (mood != Mood.LISTENING || still) for (i in levels.indices) levels[i] *= 0.86f
         // Small enough that nothing else is drawn means the ring can use the room.
         val r = span * (if (terse) 0.70f else 0.64f)
@@ -293,13 +292,15 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
         // Between two readings the wave keeps moving, or it would step rather than flow.
         val since = 2f - ((now - heardAt) / gap).coerceIn(0f, 1f)
         val voice = maxOf(loud(since), 0.8f * loud(since + 3f))
+        val turn = (now % ROUND.toLong()) / ROUND * ROUND_ONCE
         for (i in 0 until STEPS) {
             val angle = i * ROUND_ONCE / STEPS
             // From the top, nought, to the bottom, one, and the same on both sides.
             val down = (1f - cos(angle)) / 2f
             val swell = 0.5f * voice + 0.5f * loud(since + REACH * down)
-            val middle = r + span * BEND * swell * form.bend(angle, time)
-            val half = thin + span * THICKEN * swell * form.ink(angle, time)
+            val middle = r + span * BEND * (swell + STIR * work) * form.bend(angle, time)
+            val runs = (0.5f + 0.5f * cos(angle - turn)).pow(3)
+            val half = thin + span * THICKEN * (swell * form.ink(angle, time) + work * runs)
             outer[i] = middle + half
             inner[i] = middle - half
         }
@@ -320,22 +321,6 @@ class Halo @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null)
             if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
         }
         line.close()
-    }
-
-    /** While the laptop works: one arc going round. */
-    private fun wait(canvas: Canvas, cx: Float, cy: Float, span: Float, step: Float) {
-        if (mood != Mood.WORKING) return
-        val r = span * 0.78f
-        box.set(cx - r, cy - r, cx + r, cy + r)
-        ink.strokeWidth = span * 0.045f
-        ink.color = BUSY
-        ink.strokeCap = Paint.Cap.BUTT
-        ink.alpha = (255 * 0.18f).toInt()
-        canvas.drawArc(box, 0f, 360f, false, ink)
-        ink.alpha = 255
-        phase = (phase + step / ROUND) % 1f
-        ink.strokeCap = Paint.Cap.ROUND
-        canvas.drawArc(box, phase * 360f - 90f, 58f, false, ink)
     }
 
     /** How long it has been listening. */

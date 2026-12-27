@@ -51,7 +51,7 @@ class Paper(c: Context) : AppCompatEditText(c) {
     private var rows: List<Marks.Row> = emptyList()
     private var lit = -1
 
-    /** Asked for suggestions about the words that are selected. */
+    /** Something is to be asked about the words that are selected. */
     var asked: (IntRange) -> Unit = {}
 
     /** Told when the cursor has moved. */
@@ -67,7 +67,7 @@ class Paper(c: Context) : AppCompatEditText(c) {
         setLineSpacing(0f, 1.3f)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         customSelectionActionModeCallback = object : ActionMode.Callback {
-            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean { menu.add(Menu.NONE, R.id.suggest, 0, "Suggest"); return true }
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean { menu.add(Menu.NONE, R.id.suggest, 0, "Ask"); return true }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
             override fun onDestroyActionMode(mode: ActionMode) {}
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
@@ -220,8 +220,9 @@ class Paper(c: Context) : AppCompatEditText(c) {
         // The words on offer have their ground under them, and every find its line.
         offered?.let { ground(canvas, it) }
         super.onDraw(canvas)
+        offered?.to?.let { place(canvas, it) }
         pen.color = Look.live(context)
-        for (find in finds) each(find) { from, to, _, base -> canvas.drawRect(from, base + dp(4f), to, base + dp(6f), pen) }
+        for (find in finds) lines(find.start, find.end) { from, to, _, base -> canvas.drawRect(from, base + dp(4f), to, base + dp(6f), pen) }
         canvas.restore()
     }
 
@@ -229,18 +230,44 @@ class Paper(c: Context) : AppCompatEditText(c) {
 
     private fun ground(canvas: Canvas, find: Find) {
         pen.color = Look.tint(context)
-        each(find) { from, to, top, base -> canvas.drawRect(from, top, to, base + dp(4f), pen) }
+        lines(find.start, find.end) { from, to, top, base -> canvas.drawRect(from, top, to, base + dp(4f), pen) }
     }
 
-    /** Where the words of a find are drawn: from, to, their top and the line they stand on. A find over two lines has two. */
-    private fun each(find: Find, draw: (Float, Float, Float, Float) -> Unit) {
+    /** Where a paragraph would go: a line between the two it would stand between. */
+    private fun place(canvas: Canvas, at: Int) {
         val lines = layout ?: return
-        if (find.end > lines.text.length) return
+        val y = totalPaddingTop + if (at >= lines.text.trimEnd().length) lines.getLineBottom(lines.getLineForOffset(lines.text.trimEnd().length)) + dp(4f)
+            else lines.getLineTop(lines.getLineForOffset(at)) - dp(4f)
+        pen.color = Look.live(context)
+        canvas.drawRect(totalPaddingLeft.toFloat(), y - dp(1f).toFloat(), (width - totalPaddingRight).toFloat(), y + dp(1f).toFloat(), pen)
+    }
+
+    /** The words with their places on the page, in dp, from the line at [top] to the paragraph after [bottom]. */
+    fun words(text: String, top: Float, bottom: Float): List<Marked.Word> {
+        val lines = layout ?: return emptyList()
+        val dp = resources.displayMetrics.density
+        val from = lines.getLineStart(maxOf(0, lines.getLineForVertical(top.toInt() - totalPaddingTop) - 2))
+        val last = lines.getLineEnd(minOf(lines.lineCount - 1, lines.getLineForVertical(bottom.toInt() - totalPaddingTop) + 1))
+        val next = text.indexOf("\n\n", last).let { if (it < 0) text.length else it + 2 }
+        val end = text.indexOf('\n', next).let { if (it < 0) text.length else it }
+        return Regex("\\S+").findAll(text.substring(from, end)).map { word ->
+            val (start, over) = from + word.range.first to from + word.range.last + 1
+            val line = lines.getLineForOffset(start)
+            val base = totalPaddingTop + lines.getLineBaseline(line)
+            val right = if (over < lines.getLineEnd(line)) lines.getPrimaryHorizontal(over) else lines.getLineRight(line)
+            Marked.Word(start, over, (totalPaddingLeft + lines.getPrimaryHorizontal(start)) / dp, (base + lines.getLineAscent(line)) / dp, (totalPaddingLeft + right) / dp, (base + paint.fontMetrics.descent) / dp)
+        }.toList()
+    }
+
+    /** Where the words from [start] to [end] are drawn: from, to, their top and the line they stand on, for each line. */
+    fun lines(start: Int, end: Int, draw: (Float, Float, Float, Float) -> Unit) {
+        val lines = layout ?: return
+        if (end > lines.text.length) return
         val near = lines.getLineForVertical(drawn.top - totalPaddingTop)..lines.getLineForVertical(drawn.bottom - totalPaddingTop)
-        for (line in lines.getLineForOffset(find.start)..lines.getLineForOffset(find.end)) {
+        for (line in lines.getLineForOffset(start)..lines.getLineForOffset(end)) {
             if (line !in near) continue
-            val from = if (find.start > lines.getLineStart(line)) lines.getPrimaryHorizontal(find.start) else lines.getLineLeft(line)
-            val to = if (find.end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(find.end) else lines.getLineRight(line)
+            val from = if (start > lines.getLineStart(line)) lines.getPrimaryHorizontal(start) else lines.getLineLeft(line)
+            val to = if (end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(end) else lines.getLineRight(line)
             val base = (totalPaddingTop + lines.getLineBaseline(line)).toFloat()
             if (to > from) draw(totalPaddingLeft + from, totalPaddingLeft + to, base + paint.fontMetrics.ascent, base)
         }

@@ -8,9 +8,11 @@ The values are in `design/tokens.css`. 1rem there is 16 dp here; type is in sp. 
 - Structure and type carry it. No colour bars, dots, chips, badges, tinted cards or pager dots.
 - Behaviour over text. A label is a word or two. No hints, no explanations, no settings screen.
 - The page is the field: tap, type. Nothing to confirm.
-- One mark on a word: a thin wave in soft ink, 1 dp, about 4 dp under the baseline. Full ink on
-  the one being offered. No fill, no red.
-- Blue means the microphone is open, and nothing else.
+- One mark on a word: a straight blue line, 2 dp, 4 dp under the baseline. The one being offered has
+  `tint` under it, and so has what could stand there. Over other apps it is a thin wave in soft ink.
+- Blue means the microphone is open, or that these words are on offer for those. Never both at
+  once: offers are put away while the microphone is open.
+- What is drawn is ink, 2.5 dp, and half as strong when the pencil is down.
 - Waiting to be sent is lighter ink. Out of reach is not a mode.
 
 ## Type
@@ -72,6 +74,7 @@ Top band 56 dp. Bottom band 168 dp: everything pressed on a walk is there.
 | edge | `#858D9B` | `#6B7382` | the edge of a field |
 | line | `#DCE1E6` | `#2B3446` | a hairline |
 | live | `#2F63B0` | `#8FB1EA` | the microphone is open |
+| tint | `#D5E0F0` | `#2C405F` | words on offer, and what could stand there |
 | on live | `#FFFFFF` | `#12161E` | the stop square |
 | good | `#1E7A4C` | `#6FD0A0` | the ring, when the field is clean |
 
@@ -80,10 +83,14 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 
 ## Parts
 
-- **Top band:** the documents sign at the left; Speak, Order, Edit as words, the one you are in
-  underlined 3 dp in ink. Nothing at the right.
-- **The control:** a ring with a microphone; filled blue with a square while listening. Undo at
-  its left, keyboard at its right, both 48 dp signs without a ring.
+- **Top band:** the documents sign at the left, the headings at the right.
+- **The control:** a ring with a microphone; filled blue with a square while listening, and with an
+  arrow when it is a request, which is sent. Filled ink with the arrow when a note is written. The
+  ring bends by itself while the laptop works, is green when nothing was found, and pale when the
+  laptop is out of reach. The number of finds stands on it.
+- **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
+  it is on. All stands beside the control when there are two answers or more to take.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
 - **A row in Order:** the time in `small` in the first column, the line in `text`.
-- **Offers:** above the control, plain words: the fixes, then "Keep mine".
+- **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
+  answers, a cross), the note of a request, or why there was no answer and Again.

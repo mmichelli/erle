@@ -5,14 +5,23 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** The floating control: a circle with a ring, and what the ring says. Its edge is the voice. */
-class Control(c: Context) : View(c) {
+/** The control: a circle with a ring, and what the ring says. Its edge is the voice. On a page it is larger. */
+class Control(c: Context, private val large: Boolean = false) : View(c) {
+    /** What is said or written is sent when it is pressed, and not put into the page. */
+    var sends = false
+        set(to) { if (to != field) { field = to; invalidate() } }
+
+    /** There is something written to send. */
+    var loaded = false
+        set(to) { if (to != field) { field = to; invalidate() } }
+
     var mood = Halo.Mood.WAITING
         set(to) {
             if (to == field) return
@@ -30,6 +39,7 @@ class Control(c: Context) : View(c) {
     private var level = 0f
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val line = Path()
+    private val still by lazy { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 
     fun hear(loud: Float) { heard = loud.coerceIn(0f, 1f) }
 
@@ -38,51 +48,73 @@ class Control(c: Context) : View(c) {
     override fun onDraw(canvas: Canvas) {
         val x = width / 2f
         val y = height / 2f
-        val r = dp(RADIUS)
-        val now = SystemClock.uptimeMillis()
+        val r = dp(if (large) LARGE else RADIUS)
+        val thick = dp(if (large) 3f else 2f)
+        val time = (SystemClock.uptimeMillis() % 1_000_000L) / 1000f
         pen.style = Paint.Style.FILL
         if (mood == Halo.Mood.LISTENING) {
             level += (heard - level) * .25f
-            edge(x, y, r, (now % 1_000_000L) / 1000f)
+            edge(x, y, r, dp(SWELL) * level, time)
             pen.color = Look.live(context)
             canvas.drawPath(line, pen)
             pen.color = Look.onInk(context)
-            val half = dp(6f)
-            canvas.drawRoundRect(x - half, y - half, x + half, y + half, dp(2f), dp(2f), pen)
-            postInvalidateOnAnimation()
+            if (sends) arrow(canvas, x, y) else {
+                val half = dp(if (large) 8f else 6f)
+                canvas.drawRoundRect(x - half, y - half, x + half, y + half, dp(2f), dp(2f), pen)
+            }
+            if (!still) postInvalidateOnAnimation()
             return
         }
+        if (loaded) {
+            pen.color = Look.ink(context)
+            canvas.drawCircle(x, y, r + thick / 2, pen)
+            pen.color = Look.onInk(context)
+            return arrow(canvas, x, y)
+        }
         pen.color = Look.float(context)
-        canvas.drawCircle(x, y, r + dp(1f), pen)
+        canvas.drawCircle(x, y, r + thick / 2, pen)
         pen.style = Paint.Style.STROKE
-        pen.strokeWidth = dp(2f)
+        pen.strokeWidth = thick
         pen.color = when {
-            mood == Halo.Mood.WORKING || mood == Halo.Mood.GONE -> Look.rule(context)
+            mood == Halo.Mood.GONE -> Look.rule(context)
+            mood == Halo.Mood.WORKING -> Look.faint(context)
             good -> Look.good(context)
             else -> Look.ink(context)
         }
-        canvas.drawCircle(x, y, r, pen)
-        if (mood == Halo.Mood.WORKING) {
-            pen.color = Look.ink(context)
-            canvas.drawArc(x - r, y - r, x + r, y + r, now % ROUND * 360f / ROUND, 80f, false, pen)
+        if (mood == Halo.Mood.WORKING && !still) {
+            // Bent by itself, inward only: the ground under it is round.
+            edge(x, y, r - dp(1f + STIR), dp(STIR), time)
+            canvas.drawPath(line, pen)
             postInvalidateOnAnimation()
+        } else {
+            canvas.drawCircle(x, y, r, pen)
         }
         pen.color = if (mood == Halo.Mood.GONE) Look.faint(context) else Look.ink(context)
         microphone(canvas, x, y)
     }
 
-    private fun edge(x: Float, y: Float, r: Float, time: Float) {
+    /** The circle, bent outward by as much as [swell]. */
+    private fun edge(x: Float, y: Float, r: Float, swell: Float, time: Float) {
         line.rewind()
         for (i in 0 until STEPS) {
             val angle = i * 2 * PI.toFloat() / STEPS
-            val far = r + dp(1f) + dp(SWELL) * level * (.5f + .5f * form.bend(angle, time))
+            val far = r + dp(1f) + swell * (.5f + .5f * form.bend(angle, time))
             if (i == 0) line.moveTo(x, y - far) else line.lineTo(x + far * sin(angle), y - far * cos(angle))
         }
         line.close()
     }
 
+    private fun arrow(canvas: Canvas, x: Float, y: Float) {
+        val u = dp(if (large) 1.2f else .85f)
+        pen.style = Paint.Style.STROKE
+        pen.strokeWidth = 2.4f * u
+        canvas.drawLine(x, y + 9 * u, x, y - 9 * u, pen)
+        canvas.drawLine(x, y - 9 * u, x - 7 * u, y - 2 * u, pen)
+        canvas.drawLine(x, y - 9 * u, x + 7 * u, y - 2 * u, pen)
+    }
+
     private fun microphone(canvas: Canvas, x: Float, y: Float) {
-        val u = dp(20f / 24)
+        val u = dp((if (large) 26f else 20f) / 24)
         pen.strokeWidth = 2 * u
         canvas.drawRoundRect(x - 3 * u, y - 10 * u, x + 3 * u, y + 2 * u, 3 * u, 3 * u, pen)
         canvas.drawArc(x - 7 * u, y - 8 * u, x + 7 * u, y + 6 * u, 0f, 180f, false, pen)
@@ -91,8 +123,9 @@ class Control(c: Context) : View(c) {
 
     private companion object {
         const val RADIUS = 23f          // to the middle of the ring: 48 dp across with it
+        const val LARGE = 34.5f         // 72 dp across
         const val SWELL = 7f
         const val STEPS = 120
-        const val ROUND = 1400L
+        const val STIR = 3f             // how far it bends by itself, working
     }
 }

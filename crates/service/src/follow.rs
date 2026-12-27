@@ -457,8 +457,13 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
             let Some(text) = asked.get("text").and_then(|t| t.as_str()) else {
                 return crate::refuse(StatusCode::BAD_REQUEST, "text");
             };
-            match crate::reads(app, app.editor.as_deref(), text) {
-                Ok(said) => crate::json(StatusCode::OK, serde_json::json!(crate::editors::Reading::from(said))),
+            let request = asked.get("request").and_then(|r| r.as_str());
+            match crate::reads(app, app.editor.as_deref(), text, request) {
+                Ok(said) => {
+                    let mut answer = serde_json::json!(crate::editors::Reading::from(said));
+                    answer["asked"] = request.is_some().into();
+                    crate::json(StatusCode::OK, answer)
+                }
                 Err(refused) => refused,
             }
         }

@@ -2,6 +2,11 @@ package no.michelli.erle
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +18,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -20,7 +26,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.roundToInt
 
-/** One document: a page to write on, and the control to speak into it. */
+/**
+ * One document: a page to write on, and the control to speak into it. The pencil decides what is
+ * said and written. With it off it goes into the page, and with it on it is about the page.
+ */
 class Page : AppCompatActivity() {
     companion object {
         private const val NAME = "name"
@@ -39,23 +48,40 @@ class Page : AppCompatActivity() {
     private lateinit var name: String
     private lateinit var paper: Paper
     private lateinit var scroll: ScrollView
-    private lateinit var ring: Halo
+    private lateinit var ink: Ink
+    private lateinit var control: Control
+    private lateinit var number: TextView
+    private lateinit var pill: View
     private lateinit var line: TextView
     private lateinit var undo: View
+    private lateinit var pencil: ImageButton
+    private lateinit var all: View
+    private lateinit var card: View
+    private lateinit var note: Note
     private lateinit var panel: Panel
     private lateinit var whole: View
-    private lateinit var overview: Overview
+    private lateinit var overview: Headings
 
     /** What is offered now, and where to look for the next one after an answer. */
     private var offered: Find? = null
     private var after = -1
 
-    /** What the editor suggests and the writer has not answered, where it stands now. */
+    /** What was suggested and the writer has not answered, where it stands now, and the request it came of. */
     private var edits: List<Find> = emptyList()
-    private var reading = false
+    private var answer: String? = null
     private var accepting = false
 
-    /** Something to say above the ring for a moment. */
+    /** Everything there is to look at, and whether the writer goes through it. */
+    private var finds: List<Find> = emptyList()
+    private var opened = false
+
+    /** Nothing was written or pressed since the request was sent, so its answer may open by itself. */
+    private var untouched = false
+
+    /** The page as it reads while an answer is held, and how it read before that. */
+    private var trying: String? = null
+
+    /** Something to say beside the control for a moment. */
     private var word: String? = null
     private val quiet = Runnable { word = null; show() }
 
@@ -99,6 +125,9 @@ class Page : AppCompatActivity() {
         Shelf.told -= told
         ui.removeCallbacksAndMessages(null)
         settled = true
+        untouched = false
+        tried(null)
+        keepAsks()
         Shelf.settle(this)
         Shelf.send(this)
         super.onPause()
@@ -106,18 +135,110 @@ class Page : AppCompatActivity() {
 
     private val told: () -> Unit = { show() }
 
-    /** Back closes the headings first. */
-    private val out = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = whole(false) }
+    /** Back closes the headings first, or puts the pencil down. */
+    private val out = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() { if (seen) whole(false) else pencil(false) } }
+
+    /** The headings are seen, and not the page. */
+    private var seen = false
 
     /** The page as its headings, or to read and write on. */
     private fun whole(seen: Boolean) {
-        if (seen == out.isEnabled || seen && !whole.isEnabled) return
+        if (seen == this.seen || seen && !paper.isEnabled) return
+        if (seen) pencil(false)
+        this.seen = seen
         out.isEnabled = seen
-        if (seen) { paper.clearFocus(); getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(paper.windowToken, 0) }
+        if (seen) quietly(paper)
+        if (!seen) quietly(overview)
         overview.visibility = if (seen) View.VISIBLE else View.GONE
         // Still laid out: a heading is gone to as soon as it is pressed.
         scroll.visibility = if (seen) View.INVISIBLE else View.VISIBLE
         slips()
+    }
+
+    /** Nobody writes in it any more, and the keyboard is put away. */
+    private fun quietly(field: View) {
+        field.clearFocus()
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+    }
+
+    // ── the pencil ──────────────────────────────────────────────────────────
+
+    /** The pencil is taken up, or put down. What was drawn stays on the page, and in the request. */
+    private fun pencil(on: Boolean) {
+        if (on == ink.on) return
+        if (on) {
+            whole(false)
+            if (Recorder.hears(name)) Recorder.toggle(this)         // it is kept, in the page
+            val draft = Asks.recall(this, name)
+            note.show(draft.note)
+            note.hint = Asks.unheard(this, name).let { if (it > 0) "Said" else "Note" }
+            quietly(paper)
+        } else {
+            if (Recorder.asks(name)) Recorder.hold(this)
+            quietly(note)
+        }
+        out.isEnabled = on
+        ink.on = on
+        pencil.isSelected = on
+        // The words on offer are what the request is about: that offer was not it.
+        if (on) offered?.let { find -> if (find in edits) { ink.under(find.start, find.end); drafted() } }
+        opened = false
+        word = null
+        back()
+        slips()
+    }
+
+    /** These words are asked about. */
+    private fun ask(at: IntRange) {
+        offered = null
+        pencil(true)
+        ink.under(at.first, at.last + 1)
+        drafted()
+    }
+
+    /** The request as it is drawn and written now. */
+    private fun drafted() {
+        val text = paper.text.toString()
+        Asks.change(this, name) { it.copy(text = text, marks = ink.marks(text), strokes = ink.strokes, note = note.text.toString().trim(), why = "") }
+        back()
+    }
+
+    private fun asks() {
+        if (ink.on) drafted()
+        untouched = true
+        Asks.send(this, name)
+    }
+
+    /** What is not answered, where it stands on the page now. */
+    private fun keepAsks() {
+        val text = paper.text.toString()
+        Asks.change(this, name) {
+            val draft = if (it.sent == null && it.drafted) it.copy(text = text, marks = ink.marks(text), strokes = ink.strokes) else it
+            if (it.answer == answer) draft.copy(finds = edits, of = if (edits.isEmpty()) "" else text) else draft
+        }
+    }
+
+    /** What has become of the request. */
+    private fun asked(text: String) {
+        val now = Asks.of(this, name)
+        if (now.sent != null && ink.on) pencil(false)
+        if (now.answer != answer || !read) {
+            if (!read || now.strokes != ink.strokes) ink.strokes = now.strokes.map { it.moved(now.text, text) }
+            edits = Finds.carried(now.of, text, now.finds)
+            if (read && edits.isEmpty()) say("Nothing to change")
+            if (read && untouched && offered == null) { opened = true; bring(edits.firstOrNull()) }
+            answer = now.answer
+            read = true
+        }
+    }
+
+    /** The request on the disk has been looked at. */
+    private var read = false
+
+    private fun say(what: String) {
+        word = what
+        ui.removeCallbacks(quiet)
+        ui.postDelayed(quiet, WORD)
     }
 
     private fun goToHeading(at: Int) {
@@ -126,10 +247,9 @@ class Page : AppCompatActivity() {
         scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(at.coerceAtMost(paper.length()))))
     }
 
-    /** A section is moved. It is a step of its own for Undo. */
-    private fun move(part: Int, place: Int) {
-        val now = paper.text.toString()
-        val change = Sheet.change(now, Outline(now).moved(part, place)) ?: return
+    /** The page as it was put in order. It is a step of its own for Undo. */
+    private fun shaped(text: String) {
+        val change = Sheet.change(paper.text.toString(), text) ?: return
         settled = true
         paper.text!!.replace(change.first, change.second, change.third)
         ui.removeCallbacks(send)
@@ -146,6 +266,7 @@ class Page : AppCompatActivity() {
 
     private val send = Runnable {
         settled = true
+        keepAsks()
         Shelf.send(this, name)
         Shelf.check(this, paper.text.toString())
         slips()
@@ -153,6 +274,7 @@ class Page : AppCompatActivity() {
 
     /** The page as the shelf has it. Only what differs is changed, so the cursor stays in its words. */
     private fun show() {
+        if (trying != null) return
         val sheet = Shelf.sheet(this, name)
         val text = paper.text.toString()
         val change = if (sheet == null || sheet.typed(text).now == sheet.now) null else Sheet.change(text, sheet.page)
@@ -163,16 +285,22 @@ class Page : AppCompatActivity() {
             // Undo takes back what was done here, so it does not reach past what came from the
             // laptop. What was said is done here, and comes back from there as words.
             before.clear()
-            if (left < unheard) before.addLast(text to paper.selectionStart)
+            val at = paper.selectionStart
+            if (left < unheard) before.addLast(text to at)
             put(change)
+            // The cursor goes on after what was said at it, so what is said next comes after that.
+            val here = paper.hasFocus() && settled && at <= change.first && '\n' !in text.substring(at, change.first).trimEnd('\n')
+            if (left < unheard && here) paper.setSelection(change.first + change.third.trimEnd('\n').length)
             shown = paper.text.toString()
         }
         val away = Shelf.trouble != null && sheet != null && sheet.waiting
         paper.lighter(if (away) sheet!!.lighter(paper.text.toString()) else emptyList())
         if (paper.isEnabled != (sheet != null)) paper.isEnabled = sheet != null
         unheard = left
+        if (sheet != null) asked(paper.text.toString())
+        val wait = unheard + if (Asks.of(this, name).sent != null) 1 else 0
         line.text = when {
-            Shelf.trouble != null && unheard > 0 -> "$unheard to send"
+            (Shelf.trouble != null || Asks.away) && wait > 0 -> "$wait to send"
             sheet == null -> Shelf.trouble ?: ""
             else -> word.orEmpty()
         }
@@ -202,42 +330,57 @@ class Page : AppCompatActivity() {
         }
     }
 
-    /** A page with one heading or none has no overview. */
-    private fun headings(text: String) {
-        val some = Marks.rows(text).count { it.line == Marks.Line.HEADING } > 1
-        whole.isEnabled = some
-        whole.visibility = if (some) View.VISIBLE else View.INVISIBLE
-        if (!out.isEnabled) return
-        if (some) overview.show(text) else whole(false)
-    }
-
     /** Mark the words that may be wrong, and offer what could stand in one of them. */
     private fun slips() {
         val text = paper.text.toString()
-        headings(text)
+        if (seen) overview.show(text)
         val cursor = if (paper.hasFocus()) paper.selectionStart else -1
         val slips = Finds.on(text, Shelf.found(text), Shelf.kept(this, name), if (settled) -1 else cursor)
-        val all = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
+        finds = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
+        val hidden = seen || ink.on || Recorder.hears(name)
+        // One's own request first. What is on offer stays while it can: somebody is about to press it.
+        val round = edits.ifEmpty { finds }
         val next = when {
-            out.isEnabled || Recorder.hears(name) -> null
-            edits.isNotEmpty() -> edits.first()
-            after >= 0 -> all.firstOrNull { it.start >= after }
-            cursor >= 0 -> Finds.near(text, all, cursor)
+            hidden -> null
+            opened -> offered?.takeIf { it in finds } ?: round.firstOrNull { it.start >= after } ?: round.firstOrNull()
+            cursor >= 0 && after < 0 -> Finds.near(text, finds, cursor)
             else -> null
         }
-        paper.mark(all, next)
-        if (next == offered) return place()
-        val same = next != null && next.was == offered?.was && next.offers == offered?.offers
+        if (next == null && !hidden) opened = false
+        paper.mark(if (ink.on) emptyList() else finds, next)
+        val same = next != null && next.was == offered?.was && next.offers == offered?.offers && next.to == offered?.to
         offered = next
         if (next != null && !same) panel.show(next)
+        control.good = !ink.on && finds.isEmpty() && text.isNotBlank() && Shelf.found(text).keys.containsAll(Finds.lines(text))
+        number.text = finds.size.toString()
+        number.contentDescription = resources.getQuantityString(R.plurals.found, finds.size, finds.size)
+        number.visibility = if (hidden || finds.isEmpty()) View.GONE else View.VISIBLE
+        pill.elevation = if (number.visibility == View.VISIBLE) Look.dp(this, 4f).toFloat() else 0f
+        all.visibility = if (!hidden && edits.count { it.plain } > 1) View.VISIBLE else View.GONE
         place()
     }
 
-    /** Beside the ring there is one thing at a time: something to say, or what is offered. */
+    /** Above the row there is one thing at a time: the request that is written, an offer, or why there is none. */
     private fun place() {
-        val offers = offered != null && word == null
-        panel.visibility = if (offers) View.VISIBLE else View.GONE
-        line.visibility = if (offers) View.GONE else View.VISIBLE
+        val why = Asks.of(this, name).why
+        val failed = offered == null && !ink.on && !seen && why.isNotEmpty() && !Recorder.hears(name)
+        // Not made again while it stands there: a finger may be on it.
+        if (failed && why != failing) panel.failed(why) { asks() }
+        failing = if (failed) why else null
+        panel.visibility = if (offered != null || failed) View.VISIBLE else View.GONE
+        note.visibility = if (ink.on) View.VISIBLE else View.GONE
+        if (offered != null && paper.hasFocus()) clear(offered!!)
+    }
+
+    /** Why there was no answer, while that is what the card says. */
+    private var failing: String? = null
+
+    /** The words on offer are not under the offer. */
+    private fun clear(find: Find) = card.post {
+        val layout = paper.layout ?: return@post
+        if (find.end > paper.length() || panel.visibility != View.VISIBLE) return@post
+        val under = paper.totalPaddingTop + layout.getLineBottom(layout.getLineForOffset(find.end)) - (scroll.scrollY + scroll.height - card.height - Look.dp(this, 8f))
+        if (under > 0) scroll.smoothScrollBy(0, under)
     }
 
     private val marking = Runnable { slips() }
@@ -245,56 +388,89 @@ class Page : AppCompatActivity() {
     /** Once, when the key has been dealt with. */
     private fun soon() { ui.removeCallbacks(marking); ui.post(marking) }
 
+    /** The page reads [text] now, and [left] is not answered yet. It is a step of its own for Undo. */
+    private fun becomes(text: String, left: List<Find>, edited: Boolean) {
+        val change = Sheet.change(paper.text.toString(), text)
+        settled = true
+        accepting = edited
+        if (change != null) paper.text!!.replace(change.first, change.second, change.third)
+        accepting = false
+        edits = left
+        offered = null
+        // Sent by itself, before anything is typed: it is the editor's, and the rest is not.
+        if (edited) { ui.removeCallbacks(send); send.run() } else { Shelf.check(this, text); slips() }
+        if (opened) bring(offered)
+    }
+
     private fun take(offer: String) {
         val now = offered ?: return
-        if (!paper.text!!.startsWith(now.was, now.start)) return
-        // An answer is a step of its own for Undo.
-        settled = true
+        val text = paper.text.toString()
+        if (!text.startsWith(now.was, now.start)) return
         after = now.start + offer.length
         val edited = now in edits
-        accepting = edited
-        paper.text!!.replace(now.start, now.end, offer)
-        accepting = false
-        Shelf.check(this, paper.text.toString())
-        // Sent by itself, before anything is typed: it is the editor's, and the rest is not.
-        if (edited) { ui.removeCallbacks(send); send.run() } else slips()
-        bring(edits.firstOrNull())
+        val (next, left) = Finds.taken(text, now, offer, edits)
+        becomes(next, left, edited)
+    }
+
+    /** Every answer that needs no choosing is taken. The questions stay. */
+    private fun takeAll() {
+        var (text, left) = paper.text.toString() to edits
+        while (true) {
+            val next = left.firstOrNull { it.plain } ?: break
+            val (now, rest) = Finds.taken(text, next, next.offers.firstOrNull() ?: "", left)
+            text = now
+            left = rest
+        }
+        after = 0
+        opened = left.isNotEmpty()
+        becomes(text, left, true)
     }
 
     private fun keep() {
+        if (failing != null) { Asks.change(this, name) { it.copy(why = "") }; return slips() }
         val now = offered ?: return
         after = now.end
-        if (now in edits) edits = edits - now else Shelf.keepWord(this, name, now.was)
+        if (now in edits) { edits = edits - now; keepAsks() } else Shelf.keepWord(this, name, now.was)
+        offered = null
         slips()
-        bring(edits.firstOrNull())
+        if (opened) bring(offered)
     }
 
-    /** The laptop's editor reads the page and is heard about the words [at]. It can be written on meanwhile. */
-    private fun suggest(at: IntRange) {
+    /** The page as it would read with [offer] taken, for as long as the finger is on it. */
+    private fun tried(offer: String?) {
+        val was = trying
+        if (offer == null) {
+            Sheet.change(paper.text.toString(), was ?: return)?.let(::put)
+            trying = null
+            paper.mark(finds, offered)
+            return show()
+        }
+        val find = offered ?: return
         val text = paper.text.toString()
-        if (reading) return
-        reading = true
-        Thread {
-            val read = Desk.suggests(this, text)
-            ui.post {
-                reading = false
-                val now = paper.text.toString()
-                if (read.finds != null) edits = Finds.prose(now, Finds.still(text, now, read.finds.filter { it.start <= at.last && at.first < it.end }))
-                word = read.why ?: if (edits.isEmpty()) "Nothing to change" else null
-                ui.removeCallbacks(quiet)
-                if (word != null) ui.postDelayed(quiet, WORD)
-                show()
-                bring(edits.firstOrNull())
-            }
-        }.start()
+        if (was != null || !text.startsWith(find.was, find.start)) return
+        trying = text
+        val next = Finds.taken(text, find, offer, emptyList()).first
+        paper.mark(emptyList(), null)
+        Sheet.change(text, next)?.let { put(it); if (find.to != null) see(it.first) }
+    }
+
+    /** Through what there is to look at, from what is on the screen, or no further. */
+    private fun goThrough() {
+        if (offered != null) { opened = false; after = 0; offered = null; return slips() }
+        val layout = paper.layout ?: return
+        after = if (edits.isEmpty()) layout.getLineStart(layout.getLineForVertical(scroll.scrollY)) else 0
+        opened = true
+        slips()
+        bring(offered)
     }
 
     /** The suggestion that is offered is on the screen, wherever the page was. */
-    private fun bring(at: Find?) = paper.post {
-        val layout = paper.layout ?: return@post
-        if (at == null || at.end > paper.length()) return@post
-        val top = layout.getLineTop(layout.getLineForOffset(at.start)) + paper.totalPaddingTop
-        if (top < scroll.scrollY || top > scroll.scrollY + scroll.height * 3 / 4) scroll.smoothScrollTo(0, top - scroll.height / 3)
+    private fun bring(at: Find?) { paper.post { if (at != null && at.end <= paper.length()) see(at.start) } }
+
+    private fun see(at: Int) {
+        val layout = paper.layout ?: return
+        val top = layout.getLineTop(layout.getLineForOffset(at)) + paper.totalPaddingTop
+        if (top < scroll.scrollY || top > scroll.scrollY + scroll.height / 2) scroll.smoothScrollTo(0, top - scroll.height / 3)
     }
 
     /** Change the page without it counting as typing. */
@@ -304,11 +480,18 @@ class Page : AppCompatActivity() {
         showing = false
     }
 
-    private fun back() { undo.isEnabled = before.isNotEmpty(); undo.alpha = if (undo.isEnabled) 1f else .3f }
+    /** With the pencil it is the last mark that is taken back, and then what was said. */
+    private fun back() {
+        undo.isEnabled = if (ink.on) ink.strokes.isNotEmpty() || Asks.unheard(this, name) > 0 else before.isNotEmpty()
+        undo.alpha = if (undo.isEnabled) 1f else .3f
+    }
 
     private fun typed(text: String, was: String, at: Int) {
-        if (edits.isNotEmpty()) edits = Finds.still(was, text, edits)
+        if (trying != null) return
+        if (edits.isNotEmpty() && !accepting) edits = Finds.still(was, text, edits)
+        if (ink.strokes.isNotEmpty()) ink.strokes = ink.strokes.map { it.moved(was, text) }
         if (showing) return
+        if (!accepting) { untouched = false; opened = false }
         if (settled) { before.addLast(was to at); if (before.size > 100) before.removeFirst() }
         settled = false
         back()
@@ -320,6 +503,11 @@ class Page : AppCompatActivity() {
     }
 
     private fun undo() {
+        if (ink.on) {
+            if (ink.strokes.isNotEmpty()) { ink.strokes = ink.strokes.dropLast(1); drafted() }
+            else { Asks.forget(this, name); note.hint = "Note"; back() }
+            return
+        }
         val (was, at) = before.removeLastOrNull() ?: return
         val change = Sheet.change(paper.text.toString(), was) ?: return undo()
         put(change)
@@ -334,9 +522,13 @@ class Page : AppCompatActivity() {
     }
 
     private fun press() {
+        whole(false)
+        if (Recorder.asks(name)) untouched = true
+        else if (ink.on && note.text!!.isNotBlank()) return asks()
         if (!Mic.allowed(this)) { Mic.ask(this); return }
+        if (ink.on) drafted()
         val at = if (paper.hasFocus()) paper.selectionStart else paper.length()
-        Recorder.toggle(this, name to Marks.near(paper.text.toString(), at))
+        Recorder.toggle(this, Recorder.Companion.Into(name, Marks.near(paper.text.toString(), at), ink.on))
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
@@ -346,11 +538,22 @@ class Page : AppCompatActivity() {
 
     private val watch = object : Runnable {
         override fun run() {
-            val writing = Recorder.state == Recorder.Companion.State.IDLE && (reading || unheard > 0 && Shelf.trouble == null)
+            val waits = unheard > 0 || Asks.of(this@Page, name).sent != null
+            val idle = Recorder.state == Recorder.Companion.State.IDLE
+            val away = Shelf.trouble != null || Asks.away && waits
             if (Recorder.hears(name) != hearing) { hearing = !hearing; slips() }
-            ring.mood(if (writing) Halo.Mood.WORKING else Widget.moodOf(Recorder.state))
-            if (Recorder.hears(name)) ring.hear(Widget.level)
-            ring.contentDescription = getString(if (Recorder.hears(name)) R.string.stop else R.string.tap)
+            control.mood = when {
+                !idle -> Widget.moodOf(Recorder.state)
+                away -> Halo.Mood.GONE
+                waits -> Halo.Mood.WORKING
+                else -> Halo.Mood.WAITING
+            }
+            val about = Recorder.asks(name)
+            note.listening = about
+            control.sends = about
+            control.loaded = ink.on && note.text!!.isNotBlank()
+            if (hearing) { control.hear(Widget.level); if (about) note.hear(Widget.level) }
+            control.contentDescription = if (about || idle && control.loaded) "Send" else getString(if (hearing) R.string.stop else R.string.tap)
             ui.postDelayed(this, 125)
         }
     }
@@ -358,7 +561,7 @@ class Page : AppCompatActivity() {
     private fun screen(): View {
         fun dp(n: Float) = Look.dp(this, n)
         paper = Paper(this).apply {
-            setPadding(dp(24f), dp(8f), dp(24f), dp(48f))
+            setPadding(dp(24f), dp(8f), dp(24f), dp(136f))
             addTextChangedListener(object : TextWatcher {
                 private var was = ""
                 private var at = 0
@@ -367,52 +570,83 @@ class Page : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable) = typed(s.toString(), was, at)
             })
         }
-        paper.moved = { after = -1; if (!showing) soon() }
-        paper.asked = ::suggest
-        panel = Panel(this, ::take, ::keep).apply { visibility = View.GONE }
-        ring = Halo(this).apply { isClickable = true; isFocusable = true; setOnClickListener { press() } }
-        line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(16f), 0, dp(8f), 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        paper.moved = { if (!showing && !accepting) { after = -1; if (paper.hasFocus()) { opened = false; untouched = false }; soon() } }
+        paper.asked = ::ask
+        panel = Panel(this, ::take, ::tried, ::keep).apply { visibility = View.GONE }
+        note = Note(this, ::drafted, ::asks).apply { visibility = View.GONE }
+        line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(8f), 0, dp(8f), 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val list = Look.sign(this, R.drawable.ic_docs, "Documents") { finish() }
         undo = Look.sign(this, R.drawable.ic_undo, "Undo") { undo() }
+        pencil = Look.sign(this, R.drawable.ic_pencil, "Pencil") { if (!ink.on) ink.stylus = false; pencil(!ink.on) }.apply {
+            val on = intArrayOf(android.R.attr.state_selected)
+            imageTintList = ColorStateList(arrayOf(on, intArrayOf()), intArrayOf(Look.onInk(context), Look.ink(context)))
+            background = StateListDrawable().apply { addState(on, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Look.ink(context)) }) }
+        }
+        all = Look.answer(this, "All", Look.ink(this)) { takeAll() }.apply { typeface = Typeface.create(typeface, Typeface.BOLD); visibility = View.GONE }
         scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = true
-            addView(paper, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
+        ink = Ink(this, paper, scroll).apply { begins = { pencil(true) }; drawn = ::drafted }
+        if (Build.VERSION.SDK_INT >= 33) paper.isAutoHandwritingEnabled = false       // a stylus draws here
+        scroll.addView(FrameLayout(this).apply {
+            addView(paper, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(ink, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val handle = Handle(this, way)
-        overview = Overview(this, ::goToHeading, ::move).apply { visibility = View.GONE }
-        whole = Look.sign(this, R.drawable.ic_outline, "Headings") { whole(!out.isEnabled) }
-        val sheet = Pinch(this) { whole(it) }.apply {
+        overview = Headings(this, ::goToHeading, ::shaped).apply { visibility = View.GONE }
+        whole = Look.sign(this, R.drawable.ic_outline, "Headings") { whole(!seen) }
+        val sheet = Pinch(this, { !ink.on }) { whole(it) }.apply {
             addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(handle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(overview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> paper.scrolled(); handle.invalidate() }
         scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> paper.scrolled() }
-        val reach = LinearLayout(this).apply {
-            gravity = Gravity.BOTTOM
-            clipToPadding = false
-            addView(FrameLayout(context).apply {
-                clipToPadding = false
-                addView(line, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL))
-                addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-                minimumHeight = dp(88f)
-                setPadding(0, dp(8f), 0, dp(12f))
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(ring, LinearLayout.LayoutParams(dp(88f), dp(88f)))
-            setPadding(dp(8f), 0, 0, 0)
+        control = Control(this, true).apply { isClickable = true; isFocusable = true; setOnClickListener { press() } }
+        number = Look.label(TextView(this), 17f, Look.ink(this)).apply {
+            gravity = Gravity.CENTER
+            fontFeatureSettings = "tnum"
+            setOnClickListener { goThrough() }
         }
-        return LinearLayout(this).apply {
+        // The number stands on the control, on one ground. The voice swells past the circle.
+        pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Look.page(this@Page))
+            background = GradientDrawable().apply { cornerRadius = dp(36f).toFloat(); setColor(Look.float(context)) }
+            addView(number, LinearLayout.LayoutParams(dp(72f), dp(48f)))
+            addView(control, LinearLayout.LayoutParams(dp(96f), dp(96f)).apply { val out = -dp(12f); setMargins(out, out, out, out) })
+            clipChildren = false
+        }
+        card = FrameLayout(this).apply {
+            clipToPadding = false
+            clipChildren = false
+            addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+            addView(note, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), 0, dp(12f + 72f + 8f), 0)
+            addView(undo, LinearLayout.LayoutParams(dp(48f), dp(48f)))
+            addView(pencil, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) })
+            addView(line, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(all, LinearLayout.LayoutParams(dp(60f), dp(48f)))
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             addView(FrameLayout(context).apply {
                 addView(list, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START))
-                addView(whole, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END).apply { marginEnd = dp(48f) })
-                addView(undo, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END))
-                setPadding(dp(12f), 0, dp(12f), 0)
+                addView(whole, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END))
+                setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(sheet, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(reach, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(row, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
+        }
+        return FrameLayout(this).apply {
+            setBackgroundColor(Look.page(this@Page))
+            clipChildren = false
+            addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(dp(12f), 0, dp(96f), dp(88f)) })
+            addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(12f), dp(8f)) })
             Look.clear(this)
         }
     }

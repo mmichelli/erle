@@ -198,15 +198,33 @@ Not there: finding in several documents and changing them all, and replacing.
 - **The field finds the way Files does.** Names come from the phone itself, what is inside from the
   laptop. With the laptop out of reach it looks in the words the phone has. What was found opens at
   the place, marked until you type.
-- **Suggest is in the menu over selected words**, with Cut and Copy. The page goes to the laptop's
-  editor and what it says about those words is offered. The page can be written on meanwhile. An
-  accepted suggestion is sent by itself, so that it is marked `edited` and what you type is not.
-- **One row at the bottom**: the ring at the right, and beside it what is offered. First the reason,
-  then answers that look like the words they would replace. The cross keeps your words. It is put
-  away while the microphone is open, so that blue says one thing at a time.
+- **One row at the bottom**: Undo, the pencil, and the control at the right. The number on the
+  control is how many things there are to look at, and is pressed to go through them.
+- **The pencil decides where words go.** Off, what is said and written goes into the page. On, it is
+  about the page: the square on the control becomes an arrow, for it is sent.
+- **A finger draws with the pencil on, and two scroll.** A stylus takes the pencil up by drawing;
+  what it only touches is a tap. A circle or a line is about the words in it, a bracket about the
+  lines beside it, and an arrow about the paragraph it begins at and the place it points to. A
+  stroke never changes the page: it is a mark, and marks are asked about.
+- **A request is marks, and what is said or written about them.** It goes to `POST /ask`. The marks
+  turn pale, and the page is written on meanwhile. It waits on the phone while the laptop is out of
+  reach. The pencil takes it back.
+- **Its answers are offered one at a time**, in the order they stand on the page. The first opens by
+  itself if nothing was touched since; otherwise there is only the number. First the reason, then
+  answers that look like the words they would replace. One that is held is seen in the page until it
+  is let go. The cross keeps your words. All takes every answer that has no choice in it, as one
+  step for Undo. The pencil, with an offer open, marks its words to ask again.
+- **Ask is in the menu over selected words**, with Cut and Copy: the same without drawing.
+- **An accepted answer is sent by itself**, so that it is marked `edited` and what you type is not.
+- **Offers are put away while the microphone is open**, so that blue says one thing at a time.
+- **What is said twice in one place stands in the order it was said**, also when both waited for the
+  laptop. The cursor goes on after what was said at it.
 - **The page as its headings**: the sign at the top, or two fingers drawn together. A heading is
   pressed to go there, or held and dragged to move its section with all that is in it. It is one
   step for Undo. The numbers are how many paragraphs stand there.
+- **Order is made there, by finger**, with the laptop out of reach too. A paragraph under no heading
+  is a row of its own, and is dragged under one. A heading is named in the line under the last, and
+  the line is ready for the next, so a page can begin with its headings.
 - **A document deleted or renamed on the laptop** closes to the list, unless something written or
   said here is still to be sent. Then it stays, and is made again with the words in it.
 - **A document opened for the first time is asked for when it is tapped**, not when its page is up.
@@ -588,9 +606,10 @@ rest of this list.
   names table, grown: names, numbers, terms as you write them).
 - **A small model decides the small things.** Of `elg-checker`'s kind: which `Route`, which block,
   while walking. The line between the two is cost and whether the words may leave the laptop.
-- **Structure is the person's, made by hand.** Groups, headings and order are made with the pen:
-  marks in the margin of the list first, a map later if the list is not enough. A model may
-  offer; the pen decides.
+- **Structure is the person's, made by hand.** Groups, headings and order are made with a finger,
+  in the page seen as its headings: at once, and with the laptop out of reach. The pen asks. A
+  stroke can be misread, so it does not move or cut anything itself: a model answers with offers,
+  and the person decides.
 - **Every decision is one line, and can be taken back.** What was chosen is shown in words
   ("Filed under Pricing", "Left out") beside the sentence it was about, on the phone and in the
   journal. See `design/index.html`.

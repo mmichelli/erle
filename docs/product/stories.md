@@ -41,7 +41,7 @@ carried over; **drawn** is in `design/index.html` only; **idea** is not yet draw
 | 3.2 | I planned on paper | a photo of it to become the headings | the sketch is the plan | Start | From a photo | drawn |
 | 3.3 | the walk is over | to see everything said, and hear it | I can settle what I meant | Order | After · Said | was |
 | 3.4 | things are in the wrong place | to move them with a finger | the shape is right | Order | After · Shape | was |
-| 3.5 | I have the pen out | to bracket, name, strike and move | ordering is as quick as marking paper | Order | Marks in the margin | drawn |
+| 3.5 | I have the pen out | to mark a place and say what I want there | asking is as quick as marking paper | Edit | The page, pencil on | built |
 | 3.6 | the list is not enough | to lay things out as a map | I can see groups | Order | The map | idea |
 | 3.7 | I do not know the order | the editor to suggest one | I have something to react to | Edit | Suggestions | drawn |
 | 3.8 | I use Obsidian | every document a note in my folder | it is mine, anywhere | Set up | The folder | drawn |
@@ -58,7 +58,7 @@ talking.
 land: in the document, in the field, or with the assistant → a tick, and one line saying what
 was done → undo if wrong.
 
-**Order** (after a walk). After → Said, to check → Shape with a finger, or marks with the pen →
+**Order** (after a walk). After → Said, to check → Shape with a finger →
 to writing.
 
 **Edit** (before it goes out). Review → one suggestion at a time → accept, stet, or say your
