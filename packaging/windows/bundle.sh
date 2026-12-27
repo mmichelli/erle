@@ -23,7 +23,11 @@ cp LICENSE "$OUT/licences/Erle.txt"; cp crates/tidy/NOTICE.md "$OUT/licences/Erl
 packages="$(find "$OUT/bin" -name '*.dll' -printf "$MINGW_PREFIX/bin/%f\n" | xargs pacman -Qqo | sort -u)"
 for package in $packages; do
     from="$MINGW_PREFIX/share/licenses/${package#"$MINGW_PACKAGE_PREFIX-"}"
-    if [ -d "$from" ]; then cp -r "$from" "$OUT/licences/"; else echo "$package: no licence file"; fi
+    if [ -d "$from" ]; then
+        cp -r "$from" "$OUT/licences/"
+    else
+        pacman -Qi "$package" | grep -E '^(Name|Version|URL|Licenses) ' >> "$OUT/licences/Others.txt"
+    fi
 done
 test -d "$OUT/licences/gtk4"
 # The faces: Space Grotesk is in the repository, Inter is fetched (both under the Open Font License).
