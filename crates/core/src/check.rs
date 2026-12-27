@@ -128,12 +128,15 @@ impl Checker {
                 Suggestion::ReplaceWith(to) => to.iter().collect(),
                 Suggestion::InsertAfter(more) => was.iter().chain(more.iter()).collect(),
                 Suggestion::Remove => String::new(),
-            }).collect();
+            }).collect::<Vec<String>>();
             let kind = match lint.lint_kind {
                 LintKind::Spelling => Kind::Spelling,
                 LintKind::Capitalization | LintKind::Punctuation | LintKind::Formatting => Kind::Marks,
                 _ => Kind::Grammar,
             };
+            if kind == Kind::Spelling && a_name(&chars, lint.span.start, lint.span.end, &offers, |word| self.dict.contains_exact_word(word)) {
+                return None;
+            }
             readable(&chars, Found { start: lint.span.start, end: lint.span.end, kind, why: lint.message, offers })
         };
         let all: Vec<(Found, bool)> = self.rules.lint(&doc).into_iter().filter_map(found).collect();
@@ -141,6 +144,38 @@ impl Checker {
         let first = |one: &Found| !all.iter().any(|(other, wider)| !wider && one.start < other.end && other.start < one.end);
         all.iter().filter(|(one, wider)| !wider || first(one)).map(|(one, _)| one.clone()).collect()
     }
+}
+
+/// Whether a word in no dictionary is somebody's name, or a place's: it has a capital, and either
+/// a letter English does not have, or it stands inside a sentence and is not close to a name that
+/// is known ("Wedensday" is).
+fn a_name(text: &[char], start: usize, end: usize, offers: &[String], known: impl Fn(&[char]) -> bool) -> bool {
+    let word = &text[start..end];
+    if !word[0].is_uppercase() || word[1..].iter().any(|c| c.is_uppercase()) {
+        return false;
+    }
+    let before = text[..start].iter().rev().find(|c| !matches!(c, ' ' | '"' | '“' | '\'' | '(' | '*' | '_'));
+    let inside = before.is_some_and(|c| c.is_alphanumeric() || matches!(c, ',' | ';' | '’'));
+    let like = offers.first().is_some_and(|first| {
+        let first: Vec<char> = first.chars().collect();
+        let small: Vec<char> = first.iter().flat_map(|c| c.to_lowercase()).collect();
+        !known(&small) && apart(word, &first) <= 2
+    });
+    word.iter().any(|c| !c.is_ascii()) || (inside && !like)
+}
+
+/// How many letters differ between two words: put in, left out, or another one. Two that changed
+/// places are two.
+fn apart(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut last = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let here = (last + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            last = std::mem::replace(&mut row[j + 1], here);
+        }
+    }
+    row[b.len()]
 }
 
 /// A finding as somebody can read it, and whether it had to be made wider: a comma or a space on
@@ -230,6 +265,18 @@ mod tests {
         ] {
             assert_eq!(kinds(text, &Table::default()), [], "{text}");
         }
+    }
+
+    #[test]
+    fn a_name_nobody_has_told_it_about_is_not_a_mistake() {
+        for name in ["Bjørn", "Kjersti", "Øyvind", "Torbjørn", "Ragnhild", "Siobhan", "Geir", "Tromsø"] {
+            assert_eq!(kinds(&format!("We told {name} about it."), &Table::default()), [], "{name}");
+        }
+        assert_eq!(kinds("Bjørn told us about it.", &Table::default()), []);
+        for (slip, right) in [("Wedensday", "Wednesday"), ("Norwegain", "Norwegian"), ("Lodnon", "London"), ("Febuary", "February"), ("Ingird", "Ingrid")] {
+            assert_eq!(kinds(&format!("We told {slip} about it."), &Table::default()), [(slip.to_string(), Kind::Spelling, right.to_string())]);
+        }
+        assert_eq!(kinds("Definately not.", &Table::default()).len(), 1, "a word that begins a sentence has a capital anyway");
     }
 
     #[test]
