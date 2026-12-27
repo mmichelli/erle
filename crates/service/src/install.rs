@@ -928,9 +928,12 @@ mod tests {
 
     #[test]
     fn a_file_with_another_sum_or_size_is_thrown_away_and_not_fetched_for_ever() {
-        for other in [&b"another file of the same size"[..], b"a file that is longer than the one that was signed", b"short"] {
+        let signed = b"the file that the key has seen";
+        let alike = b"a file just as long as that is";
+        assert_eq!(signed.len(), alike.len());
+        for other in [&alike[..], b"a file that is longer than the one that was signed", b"short"] {
             let one = Computer::linux();
-            one.release("0.1.3", b"the file that the key has seen");
+            one.release("0.1.3", signed);
             locked(&one.releases.files).insert("erle.deb".into(), other.to_vec());
             assert!(!one.hours(5 * 24));
             assert_eq!(one.releases.times("erle.deb"), TRIES as usize);
