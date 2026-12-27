@@ -20,7 +20,7 @@ last="$top"$'Istanbul goes live on the ninth.\n\nNo new prices before April.'
 echo "$first" > "$note"
 printf '%s\n' ERLE_KEY=key-for-the-window-test ERLE_PORT=8463 "ERLE_FOLDER=$T/vault" ERLE_EDITOR_URL=127.0.0.1:8464 \
     ERLE_EDITOR_MODEL=stand-in ERLE_EDITOR_KEY=key-for-the-test ERLE_ASR=http://127.0.0.1:8464/v1/audio/transcriptions > "$T/config/erle/env"
-SAID="Shorter, and last." python3 scripts/ci-editor.py 8464 key-for-the-test "$T/asked" \
+echo "Shorter, and last." > "$T/said"; SAID="$T/said" python3 scripts/ci-editor.py 8464 key-for-the-test "$T/asked" \
     "change:I do not want to touch prices before April.=No new prices before April." "move:I do not want to touch prices=END" &
 env $(cat "$T/config/erle/env") "$bin/erle" > "$T/service.log" 2>&1 &
 sleep 2
@@ -59,6 +59,17 @@ xdotool mousemove 500 300 click 1; key ctrl+End
 xdotool windowsize "$window" 700 760; sleep 2; xdotool type " Half."; wait_for reads "$first Half."
 xdotool windowsize "$window" 1120 760; sleep 2; xdotool type " Whole."; wait_for reads "$first Half. Whole."
 echo "the caret stays when the window changes"
+# Said one after the other from the middle of a note, it stands in the order it was said.
+echo works > "$RECORDER"; xdotool mousemove 500 300 click 1; key ctrl+Home Down End
+stands="$top"
+for said in "One was said." "Then two." "And three."; do
+    echo "$said" > "$T/said"; stands="$stands$said"$'\n\n'
+    key ctrl+shift+space; sleep 1; key ctrl+shift+space
+    wait_for reads "$stands${first#"$top"} Half. Whole."; sleep 1
+done
+echo "what is said goes after what was said before it"
+for _ in 1 2 3; do key ctrl+z; sleep 1; done
+wait_for reads "$first Half. Whole."; key ctrl+End
 # A word spelt right that is the wrong one. Only the service's model knows; it is fetched the first time.
 for _ in $(seq 240); do if grep -q "typing-1 ready" "$T/service.log"; then break; fi; sleep 0.5; done
 xdotool type " I got a letter form my bank."; wait_for grep -q "checked .* 15 words, 1 found" "$T/service.log"; sleep 1; key ctrl+period

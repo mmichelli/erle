@@ -83,7 +83,7 @@ const fn action(act: Act, name: &'static str, keys: [&'static str; 3], anywhere:
 
 pub const ACTIONS: &[Action] = &[
     action(Act::Actions, "Show all actions", ["Ctrl+Shift+p", ":", "Alt+x"], true),
-    action(Act::Speak, "Document: Start or stop talking", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
+    action(Act::Speak, "Document: Start or stop speaking", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
     action(Act::Files, "Files: Open or search", ["Ctrl+p | Ctrl+Shift+f", "Ctrl+p | g /", "Ctrl+x Ctrl+f | Ctrl+x b | Ctrl+x p f | Ctrl+x p g"], false),
     action(Act::Seek, "Find: Search this document", ["Ctrl+f", "/", "Ctrl+s"], false),
     action(Act::SeekNext, "Find: Next", ["F3", "n", "F3"], false),
@@ -228,10 +228,23 @@ pub fn asks_for(typed: &str, name: &str) -> bool {
     typed.split_whitespace().all(|w| name.to_lowercase().contains(&w.to_lowercase()))
 }
 
+impl Act {
+    /// Whether it asks the AI. Without one it is not offered.
+    pub fn asks_ai(self) -> bool {
+        matches!(self, Act::Editor | Act::Ask)
+    }
+
+    /// Its keys, the way this habit writes them.
+    pub fn shown(self, habit: Habit) -> String {
+        ACTIONS.iter().find(|a| a.act == self).expect("it is an action").shown(habit)
+    }
+}
+
 /// The actions the words typed in the bar ask for: every word typed is somewhere in the name.
-pub fn matching(typed: &str) -> Vec<&'static Action> {
+/// `ai` is whether there is one to ask.
+pub fn matching(typed: &str, ai: bool) -> Vec<&'static Action> {
     let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
-    ACTIONS.iter().filter(|a| a.act != Act::Actions && words.iter().all(|w| a.name.to_lowercase().contains(w))).collect()
+    ACTIONS.iter().filter(|a| a.act != Act::Actions && (ai || !a.act.asks_ai()) && words.iter().all(|w| a.name.to_lowercase().contains(w))).collect()
 }
 
 #[cfg(test)]
@@ -264,6 +277,20 @@ mod tests {
                 assert!(arrows || !a.presses(habit).is_empty(), "{} in {habit:?}", a.name);
             }
         }
+    }
+
+    #[test]
+    fn what_a_button_says_finds_what_it_does() {
+        for (says, act) in [("speak", Act::Speak), ("order", Act::Order), ("suggest", Act::Editor), ("files", Act::Files)] {
+            assert!(matching(says, true).iter().any(|a| a.act == act), "{says}");
+        }
+    }
+
+    #[test]
+    fn what_needs_an_ai_is_offered_only_with_one() {
+        assert_eq!(matching("", true).len() - matching("", false).len(), 2);
+        assert!(matching("", false).iter().all(|a| !a.act.asks_ai()));
+        assert!(matching("suggestion", false).iter().any(|a| a.act == Act::Accept), "the dictionary suggests too");
     }
 
     #[test]
@@ -346,12 +373,12 @@ mod tests {
 
     #[test]
     fn the_bar_finds_actions_by_any_words_of_their_names() {
-        let names = |typed: &str| matching(typed).iter().map(|a| a.act).collect::<Vec<_>>();
+        let names = |typed: &str| matching(typed, true).iter().map(|a| a.act).collect::<Vec<_>>();
         assert_eq!(names("move"), [Act::MoveUp, Act::MoveDown]);
         assert_eq!(names("paragraph cut"), [Act::Cut]);
         assert_eq!(names("KEYS vim"), [Act::KeysVim]);
         assert_eq!(names("zzz"), []);
-        assert_eq!(matching("").len(), ACTIONS.len() - 1, "everything but the bar itself");
+        assert_eq!(matching("", true).len(), ACTIONS.len() - 1, "everything but the bar itself");
         assert_eq!((Habit::named("vim\n"), Habit::named("emacs"), Habit::named("?")), (Habit::Vim, Habit::Emacs, Habit::VsCode));
     }
 }

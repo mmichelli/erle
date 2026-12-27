@@ -434,6 +434,16 @@ impl Page {
         usize::try_from(self.buffer.cursor_position()).unwrap_or(0)
     }
 
+    /// Whether signs are being put together into a letter, which moving the cursor would break.
+    pub fn composing(&self) -> bool {
+        self.composing.get()
+    }
+
+    /// Whether the cursor is where nobody put it: at the top of a document just opened.
+    pub fn unplaced(&self) -> bool {
+        !self.touched.get() && self.cursor() == 0
+    }
+
     /// Put the cursor at `place` and bring it into view.
     pub fn go(&self, place: usize) {
         self.buffer.place_cursor(&self.iter(place));

@@ -127,6 +127,7 @@ headerbar .title {{ {press} margin: 0; }}
 .sidebar list {{ background: transparent; }}
 textview.note, textview.note text {{ {text} background: {ground}; color: {ink}; }}
 textview.note {{ padding: {INSIDE}px; border-radius: {ROUND}px; min-height: 280px; }}
+.find {{ {aside} color: {soft}; background: {sheet}; border: 1px solid {line}; box-shadow: none; min-height: {BUTTON}px; margin: {CLOSE}px; padding: 0 {INSIDE}px; border-radius: {ROUND}px; }}
 .sidebar row {{ {aside} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
 .sidebar row.heading {{ color: {soft}; padding: {JOINED}px {INSIDE}px; }}
 .sidebar row:selected {{ {press} background: {line}; color: {ink}; }}
@@ -153,6 +154,8 @@ row:selected .small {{ color: inherit; }}
 .floatbar button {{ {press} min-height: {BUTTON}px; padding: 0 {APART}px; border-radius: {PILL}px; background: none; }}
 .floatbar button:hover {{ background: {line}; }}
 .floatbar button.on {{ background: {ink}; color: {sheet}; }}
+.floatbar button.round {{ min-width: {BUTTON}px; padding: 0; margin: 0 {CLOSE}px; background: {ink}; color: {sheet}; }}
+.floatbar button.round:hover {{ background: {soft}; }}
 .floatbar button.live, .floatbar button.live:hover {{ background: {live}; color: #FFFFFF; }}
 .floatbar button.live label {{ color: #FFFFFF; }}
 toast {{ margin-bottom: {COVERED}px; }}
@@ -252,7 +255,7 @@ mod tests {
     fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
         for dark in [false, true] {
             let css = css(dark);
-            for class in ["title", "part", "third", "group", "choice", "form", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "heading", "bar", "footband", "palette", "actions", "files", "seek", "small", "keys"] {
+            for class in ["title", "part", "third", "group", "choice", "form", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "heading", "bar", "footband", "palette", "actions", "files", "seek", "small", "keys", "round", "find"] {
                 assert!(css.contains(&format!(".{class}")), "{class}");
             }
             let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();
