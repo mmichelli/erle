@@ -1,17 +1,16 @@
 // For the Mac's CI: put the caret in the part of the page that reads TEXT, at its end, as a
 // person would by clicking there.
 //   osascript -l JavaScript ci-type.js "The words of the part"
-//   osascript -l JavaScript ci-type.js "A button" press
 ObjC.import('CoreGraphics')
 function once(argv) {
   const se = Application('System Events')
   const all = se.processes['Erle'].windows[0].entireContents()
   for (const el of all) {
-    // A field has its words as its value, a button as its title or its description.
-    const says = ['value', 'title', 'description', 'name'].some(what => { try { return el[what]() === argv[0] } catch (e) { return false } })
-    if (!says) continue
+    let value = null
+    try { value = el.value() } catch (e) { continue }
+    if (value !== argv[0]) continue
     const [x, y] = el.position(), [w, h] = el.size()
-    const at = { x: x + (argv[1] === 'press' ? w / 2 : w - 4), y: y + h / 2 }
+    const at = { x: x + w - 4, y: y + h / 2 }
     for (const kind of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
       $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind, at, $.kCGMouseButtonLeft))
       delay(0.1)

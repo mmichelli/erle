@@ -59,9 +59,71 @@ struct Edit: Equatable {
     var found: Found
 }
 
+/// One row of the list: a folder and how many documents are in it, or a document.
+struct Row: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let depth: Int
+    /// How many documents are in it, for a folder.
+    var count: Int?
+}
+
 @MainActor
 final class Desk: ObservableObject {
-    @Published var documents: [String] = []
+    @Published var documents: [String] = [] { didSet { rows = Desk.rows(documents, changed, unfolded) } }
+    /// When each document last changed.
+    private var changed: [String: UInt64] = [:]
+    /// The folders that are open in the list.
+    @Published var unfolded: Set<String> = [] { didSet { rows = Desk.rows(documents, changed, unfolded) } }
+    @Published private(set) var rows: [Row] = []
+
+    /// As on Linux: in each folder its folders by name, then its documents, newest first. With no
+    /// word on which folders are open, all of everything.
+    nonisolated static func rows(_ documents: [String], _ changed: [String: UInt64], _ open: Set<String>?) -> [Row] {
+        var folders: [String: Set<String>] = [:], here: [String: [String]] = [:], count: [String: Int] = [:]
+        for document in documents {
+            let parts = document.split(separator: "/").map(String.init)
+            var at = ""
+            for folder in parts.dropLast() {
+                let next = at.isEmpty ? folder : at + "/" + folder
+                folders[at, default: []].insert(next)
+                count[next, default: 0] += 1
+                at = next
+            }
+            here[at, default: []].append(document)
+        }
+        func last(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
+        func fill(_ at: String, _ depth: Int) -> [Row] {
+            var all: [Row] = []
+            for folder in (folders[at] ?? []).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                // A folder and a document may have one name, so a folder's ends in a slash.
+                all.append(Row(id: folder + "/", name: last(folder), depth: depth, count: count[folder]))
+                if open?.contains(folder) ?? true { all += fill(folder, depth + 1) }
+            }
+            let newest = (here[at] ?? []).sorted {
+                let (a, b) = (changed[$0] ?? 0, changed[$1] ?? 0)
+                return a == b ? $0.localizedStandardCompare($1) == .orderedAscending : a > b
+            }
+            return all + newest.map { Row(id: $0, name: last($0), depth: depth) }
+        }
+        return fill("", 0)
+    }
+
+    /// Open a folder in the list, or close it.
+    func fold(_ row: Row) {
+        let folder = String(row.id.dropLast())
+        if unfolded.contains(folder) { unfolded.remove(folder) } else { unfolded.insert(folder) }
+    }
+
+    /// Open the folders a document is in.
+    private func unfold(_ name: String) {
+        var at = "", around: Set<String> = []
+        for folder in name.split(separator: "/").dropLast() {
+            at = at.isEmpty ? String(folder) : at + "/" + folder
+            around.insert(at)
+        }
+        if !around.isSubset(of: unfolded) { unfolded.formUnion(around) }
+    }
     @Published var open: Doc? {
         didSet {
             if oldValue?.name != open?.name { found = [:]; checked = [:]; editing = [] }
@@ -208,7 +270,8 @@ final class Desk: ObservableObject {
             }
         }
         await list()
-        if open == nil, let first = documents.first {
+        // What was changed last is what is being worked on.
+        if open == nil, let first = documents.max(by: { (changed[$0] ?? 0) < (changed[$1] ?? 0) }) {
             await show(first)
         }
         follow?.invalidate()
@@ -235,16 +298,21 @@ final class Desk: ObservableObject {
     }
 
     func list() async {
-        if let listing = await listing() {
-            documents = listing.documents
-        }
+        if let listing = await listing() { took(listing) }
+    }
+
+    private func took(_ listing: Listing) {
+        let now = listing.changed ?? [:]
+        guard listing.documents != documents || now != changed else { return }
+        changed = now
+        documents = listing.documents
     }
 
     /// Show a change made elsewhere: on the phone, in Obsidian, by an assistant. Not while a
     /// part is being written here.
     private func look() async {
         guard writing == nil, fresh == nil, let listing = await listing() else { return }
-        if listing.documents != documents { documents = listing.documents }
+        took(listing)
         guard let name = open?.name else { return }
         guard let now = listing.changed?[name] else {
             open = nil
@@ -259,7 +327,7 @@ final class Desk: ObservableObject {
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
             if doc != open { open = doc }
-            if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil }
+            if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil; unfold(name) }
             seen = await listing()?.changed?[name]
         } catch {
             tell((error as? Trouble)?.why ?? "It could not be read")
@@ -470,8 +538,9 @@ final class Desk: ObservableObject {
 
     /// The document `by` places on in the list.
     private func step(_ by: Int) async {
-        guard let name = open?.name, let at = documents.firstIndex(of: name), documents.indices.contains(at + by) else { return }
-        await show(documents[at + by])
+        let all = Desk.rows(documents, changed, nil).filter { $0.count == nil }
+        guard let name = open?.name, let at = all.firstIndex(where: { $0.id == name }), all.indices.contains(at + by) else { return }
+        await show(all[at + by].id)
     }
 
     func run(_ act: Act) {

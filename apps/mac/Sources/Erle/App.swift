@@ -111,18 +111,24 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    // One tree: the documents, and under the open one its headings.
-                    ForEach(desk.documents, id: \.self) { name in
-                        let here = desk.open?.name == name
-                        Text(name).font(Sys.press).lineLimit(1).foregroundStyle(here ? Sys.sheet : Sys.ink)
-                            .padding(.horizontal, Sys.inside).frame(maxWidth: .infinity, minHeight: Sys.row, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.ink : .clear))
-                            .contentShape(Rectangle())
-                            .onTapGesture { Task { await desk.show(name) } }
+                    // One tree: the folders, the documents, and under the open one its headings.
+                    ForEach(desk.rows) { row in
+                        let here = desk.open?.name == row.id
+                        HStack(spacing: Sys.close) {
+                            Text(row.name).font(row.count == nil ? Sys.press : Sys.aside).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let count = row.count { Text(count.formatted()).font(Sys.aside) }
+                        }
+                        .foregroundStyle(here ? Sys.sheet : row.count == nil ? Sys.ink : Sys.soft)
+                        .padding(.leading, Sys.inside * CGFloat(row.depth + 1)).padding(.trailing, Sys.inside)
+                        .frame(maxWidth: .infinity, minHeight: Sys.row, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.ink : .clear))
+                        .contentShape(Rectangle())
+                        .onTapGesture { if row.count == nil { Task { await desk.show(row.id) } } else { desk.fold(row) } }
                         if here, let doc = desk.open {
                             ForEach(doc.blocks.filter { $0.level > 0 }) { heading in
                                 Text(heading.text).font(Sys.aside).lineLimit(1).foregroundStyle(Sys.soft)
-                                    .padding(.leading, Sys.inside + CGFloat(heading.level) * Sys.inside).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                                    .padding(.leading, Sys.inside * CGFloat(row.depth + 1 + heading.level)).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture { desk.selected = heading.id }
                             }
@@ -380,7 +386,7 @@ struct Pairing: View {
             if let asking {
                 Text("\(asking.here.formatted()) notes here, \(asking.there.formatted()) there").font(Sys.display(21)).foregroundStyle(Sys.ink)
                 HStack(spacing: Sys.apart) {
-                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill())
+                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill()).keyboardShortcut(.defaultAction)
                     Button("Cancel") { desk.pairing = false }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                 }
             } else {

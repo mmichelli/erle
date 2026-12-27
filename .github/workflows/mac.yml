@@ -69,7 +69,7 @@ jobs:
           osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "same as another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
           sleep 3; shot loads
           test ! -e "/tmp/other/Board paper.md"
-          osascript -l JavaScript scripts/ci-type.js "Sync them" press
+          osascript -e 'tell application "System Events" to key code 36'
           sleep 20; shot paired
           test "$(ls /tmp/other/Old | wc -l)" -eq 600
           ls /tmp/vault /tmp/other; cat /tmp/other.log | tail -5
