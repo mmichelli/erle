@@ -92,8 +92,9 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **The control:** a ring with a microphone; filled blue with a square while listening, and with an
   arrow when it is a request, which is sent. Filled ink with the arrow when a note is written. The
   ring bends by itself while the laptop works, is green when nothing was found, and pale when the
-  laptop is out of reach. The number of finds stands on it.
-  Over other apps it comes and goes with the keyboard.
+  laptop is out of reach. The number of finds stands on it. Over other apps a pencil
+  stands there when there are none and the laptop has an editor, and all of it comes and goes with
+  the keyboard.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
   it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
@@ -106,3 +107,8 @@ edge white at 14 %). `mark` in the tokens is no longer used.
   sure is put right already. The field is read in 21 sp, lines 36 dp apart; a word that was put right
   is pressed to be the writer's own again. What is not sure is asked about in a strip below. Undo at
   the left takes everything back, Done is the filled one, and drawn down it goes.
+- **The pencil over other apps:** the field in the same place and size, to draw on with one finger and
+  scroll with two. The control stands at the lower right, 72 dp, listening from the beginning. Its
+  square is blue while the microphone is open and ink when it is not, and nothing is sent before it is
+  pressed. Why there was no answer is said beside it in `meta`, and what was drawn stays. The answer is
+  a review. Back closes it.

@@ -22,6 +22,10 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
     var loaded = false
         set(to) { if (to != field) { field = to; invalidate() } }
 
+    /** What was drawn or said is sent when it is pressed, and the microphone is off. */
+    var held = false
+        set(to) { if (to != field) { field = to; invalidate() } }
+
     var mood = Halo.Mood.WAITING
         set(to) {
             if (to == field) return
@@ -58,18 +62,15 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
             pen.color = Look.live(context)
             canvas.drawPath(line, pen)
             pen.color = Look.onInk(context)
-            if (sends) arrow(canvas, x, y) else {
-                val half = dp(if (large) 8f else 6f)
-                canvas.drawRoundRect(x - half, y - half, x + half, y + half, dp(2f), dp(2f), pen)
-            }
+            if (sends) arrow(canvas, x, y) else square(canvas, x, y)
             if (!still) postInvalidateOnAnimation()
             return
         }
-        if (loaded) {
+        if (loaded || held && mood != Halo.Mood.WORKING) {
             pen.color = Look.ink(context)
             canvas.drawCircle(x, y, r + thick / 2, pen)
             pen.color = Look.onInk(context)
-            return arrow(canvas, x, y)
+            return if (loaded) arrow(canvas, x, y) else square(canvas, x, y)
         }
         pen.color = Look.float(context)
         canvas.drawCircle(x, y, r + thick / 2, pen)
@@ -102,6 +103,11 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
             if (i == 0) line.moveTo(x, y - far) else line.lineTo(x + far * sin(angle), y - far * cos(angle))
         }
         line.close()
+    }
+
+    private fun square(canvas: Canvas, x: Float, y: Float) {
+        val half = dp(if (large) 8f else 6f)
+        canvas.drawRoundRect(x - half, y - half, x + half, y + half, dp(2f), dp(2f), pen)
     }
 
     private fun arrow(canvas: Canvas, x: Float, y: Float) {
