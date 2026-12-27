@@ -75,11 +75,12 @@ jobs:
           ls /tmp/vault /tmp/other; cat /tmp/other.log | tail -5
           test -f "/tmp/vault/From there.md"
           grep -q "has received it yet" "/tmp/other/Board paper.md"
-          # What is typed goes into the document it was typed in, also when the next one is opened
-          # before the typing has paused.
+          # What is typed goes into the document it was typed in, also when another is opened before
+          # the typing has paused. "Board paper" is the older of the two, so the other is before it.
           osascript -l JavaScript scripts/ci-type.js "I do not want to touch prices before April. Typed on the Mac."
-          osascript -e 'tell application "System Events"' -e 'keystroke " Kept."' -e 'keystroke "]" using {command down, shift down}' -e 'end tell'
-          sleep 4; shot next
+          osascript -e 'tell application "System Events"' -e 'keystroke " Kept."' -e 'keystroke "[" using {command down, shift down}' -e 'end tell'
+          sleep 4; shot other
+          osascript -l JavaScript scripts/ci-type.js "Written on the other computer." | tee /dev/stderr | grep -q clicked
           grep -q "Typed on the Mac. Kept.$" "/tmp/vault/Board paper.md"
           test "$(grep -rl "Kept" /tmp/vault --include='*.md' --exclude-dir=.erle | wc -l)" -eq 1
           pkill Erle || true
