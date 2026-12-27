@@ -117,6 +117,7 @@ pub fn css(dark: bool) -> String {
     let edge = SIDE + MARGIN;
     format!(
         r#"
+window {{ font-family: {BODY}; }}
 window, .ground {{ background: {ground}; color: {ink}; }}
 .sheet {{ background: {sheet}; }}
 headerbar {{ min-height: {BAR}px; padding: 0 {INSIDE}px; background: {ground}; box-shadow: none; border-bottom: 1px solid {line}; }}
