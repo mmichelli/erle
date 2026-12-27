@@ -181,6 +181,8 @@ final class Desk: ObservableObject {
 
     private var service: Service?
     private var child: Process?
+    /// When the open document had last changed as it was read. Nothing after a change made here: it is
+    /// read once more then, in case somebody else changed it too.
     private var seen: UInt64?
     private var recorder: AVAudioRecorder?
     private var follow: Timer?
@@ -350,10 +352,12 @@ final class Desk: ObservableObject {
         guard let service else { return }
         if !keep { await flush(leaving: true) }
         do {
+            // The time is taken before the document is read, so what is written in between is seen next time.
+            let at = await listing()?.changed?[name]
             let doc = try await fetch(name, service)
-            if doc != open { open = doc }
+            if doc.name != open?.name || doc.blocks != open?.blocks { open = doc }
             if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil; unfold(name) }
-            seen = await listing()?.changed?[name]
+            seen = at
         } catch {
             tell((error as? Trouble)?.why ?? "Couldn't open that document")
         }
@@ -392,7 +396,7 @@ final class Desk: ObservableObject {
             guard here else { return true }
             open = doc
             if doc.beside == true, doc.blocks.count > 1 { tell("That part had changed, so both versions are there") }
-            seen = await listing()?.changed?[one.name]
+            seen = nil
         } catch {
             if let trouble = error as? Trouble, !trouble.answered {
                 if !away { tell(trouble.why) }
@@ -431,7 +435,7 @@ final class Desk: ObservableObject {
             open = doc
             if doc.beside == true { tell("That part had changed, so both versions are there") }
             if let then { selected = then }
-            seen = await listing()?.changed?[name]
+            seen = nil
         } catch {
             tell((error as? Trouble)?.why ?? "Couldn't save that change")
             if open?.name == name { await show(name, keep: true) }
@@ -515,7 +519,7 @@ final class Desk: ObservableObject {
             read.formUnion(doc.blocks.map(\.text).filter { !stood.contains($0) })
             open = doc
             if self.offer?.edited == true { reveal() }
-            seen = await listing()?.changed?[name]
+            seen = nil
         } catch {
             tell((error as? Trouble)?.why ?? "Couldn't save that change")
             await show(name, keep: true)
