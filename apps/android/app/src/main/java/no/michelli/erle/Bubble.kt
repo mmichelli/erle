@@ -121,7 +121,7 @@ class Bubble : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setContentTitle("Erle")
-            .setSmallIcon(R.drawable.ic_dot)
+            .setSmallIcon(R.drawable.ic_wave)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Hide", hide).build())
             .build()

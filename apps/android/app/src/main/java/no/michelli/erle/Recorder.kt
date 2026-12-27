@@ -130,7 +130,7 @@ class Recorder : Service() {
     private fun notice(text: String): Notification =
         Notification.Builder(this, CHANNEL)
             .setContentTitle(text)
-            .setSmallIcon(R.drawable.ic_dot)
+            .setSmallIcon(R.drawable.ic_wave)
             .setOngoing(true)
             .build()
 
@@ -163,7 +163,7 @@ class Recorder : Service() {
         if (state != State.LISTENING) return
         channel().notify(REPORT, Notification.Builder(this, CHANNEL)
             .setContentTitle("Stopped at 5 minutes")
-            .setSmallIcon(R.drawable.ic_dot)
+            .setSmallIcon(R.drawable.ic_wave)
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)
             .build())
@@ -219,7 +219,7 @@ class Recorder : Service() {
         if (said != null) {
             channel().notify(REPORT, Notification.Builder(this, CHANNEL)
                 .setContentTitle(said)
-                .setSmallIcon(R.drawable.ic_dot)
+                .setSmallIcon(R.drawable.ic_wave)
                 .setAutoCancel(true)
                 .setTimeoutAfter(30_000)
                 .build())

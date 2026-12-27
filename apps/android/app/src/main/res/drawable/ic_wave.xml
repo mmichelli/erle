@@ -1,0 +1,10 @@
+<!-- The wave alone, as wide as it can be: beside a notification and on the tile it is small. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="0.0345" android:scaleY="0.0345" android:translateX="-5.66" android:translateY="-5.6">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="64"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M252,536C296,430 382,430 425,512S555,594 599,512S728,430 772,488"/>
+    </group>
+</vector>
