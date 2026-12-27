@@ -237,12 +237,12 @@ pub fn have(program: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::io::{Read, Write};
 
     /// A service that answers once with `status` and `body`, and hands back what it was asked.
-    fn fake(status: u16, body: &'static str) -> (Service, std::thread::JoinHandle<String>) {
+    pub fn fake(status: u16, body: &'static str) -> (Service, std::thread::JoinHandle<String>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = std::thread::spawn(move || {

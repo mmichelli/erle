@@ -3,7 +3,7 @@
 use super::*;
 use crate::offering::{long, Edit, Page};
 use erle_core::answer;
-use erle_core::merge;
+use erle_core::{merge, words};
 use erle_vault::Written;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -85,6 +85,32 @@ fn once(offers: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The service does it, or this window where there is none. What stands then, and whether it was
+/// put beside a part that had changed.
+fn by(server: Option<&Service>, vault: &Vault, name: &str, path: &str, asked: &serde_json::Value, here: impl FnOnce(&Vault) -> Result<(Spine, bool), Trouble>) -> Result<(Spine, bool), String> {
+    match server.and_then(|s| s.change(path, asked)) {
+        Some(done) => done.and_then(|told| Ok((vault.open(name).map_err(why)?, told["beside"] == true))),
+        None => here(vault).map_err(why),
+    }
+}
+
+/// One change to a document that reads as `seen` in the window. What the part read is said with
+/// it, so that nothing changed elsewhere since is written over.
+fn change(server: Option<&Service>, vault: &Vault, name: &str, seen: &Spine, op: &Op) -> Result<(Spine, bool), String> {
+    let was = match op {
+        Op::Rework { id, .. } | Op::Cut { id } | Op::Move { id, .. } | Op::Promote { id, .. } => seen.blocks().iter().find(|b| b.id == *id).map(|b| b.text.as_str()),
+        Op::Add { .. } | Op::Undo | Op::Redo | Op::Absorb { .. } | Op::Answer { .. } => None,
+    };
+    let mut asked = serde_json::json!({"name": name, "change": erle_vault::asked(op)});
+    if let Some(was) = was {
+        asked["was"] = was.into();
+    }
+    by(server, vault, name, "/doc/change", &asked, |v| match was {
+        Some(was) => v.change_as_seen(name, op, was, &erle_vault::clock()),
+        None => v.change(name, op, &erle_vault::clock()).map(|doc| (doc, false)),
+    })
 }
 
 impl Ui {
@@ -312,7 +338,8 @@ impl Ui {
         if !self.save() {
             return false;
         }
-        self.done(&name, "/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(op)}), |v| v.change(&name, op, &erle_vault::clock()))
+        let done = self.vault.borrow().as_ref().map(|v| change(self.server().as_ref(), v, &name, &self.note.borrow().doc, op));
+        self.done(&name, done)
     }
 
     /// Have the page read so, and mark what is new in it as words of this kind.
@@ -326,24 +353,25 @@ impl Ui {
             (open.was.clone(), format!("{}{}{}", open.head, page.trim_end_matches('\n'), open.tail))
         };
         let asked = serde_json::json!({"name": name, "was": was, "now": now, "together": true, "edited": kind == Kind::Edited});
-        self.done(&name, "/doc/write", &asked, |v| v.write_together(kind, &name, &was, &now, &erle_vault::clock()))
+        let done = self.vault.borrow().as_ref().map(|v| {
+            by(self.server().as_ref(), v, &name, "/doc/write", &asked, |v| v.write_together(kind, &name, &was, &now, &erle_vault::clock()).map(|doc| (doc, false)))
+        });
+        self.done(&name, done)
     }
 
-    /// The service does it, or this window where there is none, and what stands is shown.
-    fn done(self: &Rc<Self>, name: &str, path: &str, asked: &serde_json::Value, here: impl FnOnce(&erle_vault::Vault) -> Result<Spine, erle_vault::Trouble>) -> bool {
-        let there = self.server().and_then(|s| s.change(path, asked));
-        let done = self.vault.borrow().as_ref().map(|v| match there {
-            Some(done) => done.and_then(|_| v.open(name).map_err(why)),
-            None => here(v).map_err(why),
-        });
+    /// Show what stands after a change, or say why it was not done.
+    fn done(self: &Rc<Self>, name: &str, done: Option<Result<(Spine, bool), String>>) -> bool {
         match done {
-            Some(Ok(doc)) => {
+            Some(Ok((doc, beside))) => {
                 self.seen.set(self.changed(name));
                 self.join(&doc.markdown());
                 self.note.borrow_mut().doc = doc;
                 self.edited();
                 self.check();
                 self.read_soon();
+                if beside {
+                    self.say(&words::say("beside"));
+                }
                 true
             }
             Some(Err(why)) => {
@@ -800,5 +828,37 @@ mod tests {
             assert_eq!(view::cut(note, at, at + long(&block.text)), block.text);
         }
         assert_eq!(parts(note).into_iter().map(|(_, t)| t).collect::<Vec<_>>(), ["under", "- a\n- b", "last"]);
+    }
+
+    /// A note as this window read it, and as somebody else has written in it since, with the part
+    /// a change is about.
+    fn since(before: &str, after: &str) -> (tempfile::TempDir, Vault, Spine, BlockId) {
+        let disk = tempfile::tempdir().unwrap();
+        let vault = Vault { root: disk.path().to_path_buf() };
+        vault.create("Doc", None, "then").unwrap();
+        let first = vault.change("Doc", &Op::Add { after: None, level: 0, text: before.into(), kind: Kind::Hand }, "then").unwrap();
+        let id = first.blocks()[0].id;
+        vault.change("Doc", &Op::Rework { id, text: after.into(), kind: Kind::Hand }, "then").unwrap();
+        (disk, vault, first, id)
+    }
+
+    #[test]
+    fn a_change_to_a_part_somebody_else_changed_writes_over_nothing() {
+        let (_disk, vault, seen, id) = since("Its big.", "From the phone.");
+        let (doc, beside) = change(None, &vault, "Doc", &seen, &Op::Rework { id, text: "It's big.".into(), kind: Kind::Edited }).unwrap();
+        assert_eq!((doc.markdown().trim(), beside), ("From the phone.\n\nIt's big.", true));
+        assert_eq!(change(None, &vault, "Doc", &seen, &Op::Cut { id }).map(|_| ()), Err(words::say("changed")));
+        assert!(vault.open("Doc").unwrap().markdown().contains("From the phone."));
+        // What is about no part has nothing to say of one.
+        assert!(change(None, &vault, "Doc", &seen, &Op::Undo).is_ok_and(|(doc, beside)| doc.blocks().len() == 1 && !beside));
+    }
+
+    #[test]
+    fn the_service_is_told_what_the_part_read_here() {
+        let (_disk, vault, seen, id) = since("Its big.", "From the phone.");
+        let (service, asked) = client::tests::fake(200, r#"{"name":"Doc","blocks":[],"beside":true}"#);
+        let (_, beside) = change(Some(&service), &vault, "Doc", &seen, &Op::Cut { id }).unwrap();
+        assert!(asked.join().unwrap().contains(r#""was":"Its big.""#), "the service is not told");
+        assert!(beside);
     }
 }
