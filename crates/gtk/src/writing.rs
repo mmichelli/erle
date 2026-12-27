@@ -1,7 +1,8 @@
 //! Writing in the open document: it is on the page as it stands in the folder, what is typed is
 //! written down on its own, and what is written elsewhere is brought in around the cursor.
 use super::*;
-use crate::offering::{self, long, Edit, Page};
+use crate::offering::{long, Edit, Page};
+use erle_core::answer;
 use erle_core::merge;
 use erle_vault::Written;
 use std::collections::VecDeque;
@@ -534,7 +535,7 @@ impl Ui {
             // Whole paragraphs, or a paragraph to another place: the page is written as it reads
             // with it.
             let was = self.sheet.text();
-            let page = offering::with(&was, &now, offer);
+            let page = answer::taken(&was, now.start, now.end, now.to, offer);
             self.offering.borrow_mut().take(offer);
             if !self.rewrite(&page, if now.to.is_some() { Kind::Hand } else { Kind::Edited }) {
                 return;

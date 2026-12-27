@@ -147,37 +147,6 @@ impl<'a> Page<'a> {
     }
 }
 
-/// The page with an answer taken: other words, none, or a paragraph in another place.
-pub fn with(page: &str, now: &Offer, offer: &str) -> String {
-    let (before, was, after) = (cut(page, 0, now.start), cut(page, now.start, now.end), cut(page, now.end, usize::MAX));
-    if let Some(to) = now.to {
-        let rest = without(&before, &after);
-        // Counted in what is left when it is gone.
-        let to = if to > now.start { to.saturating_sub(long(page.trim_end()) - long(rest.trim_end())) } else { to };
-        let (above, below) = (cut(&rest, 0, to), cut(&rest, to, usize::MAX));
-        let (above, below) = (above.trim_end_matches('\n'), below.trim_start_matches('\n'));
-        return [above, was.trim_matches('\n'), below].into_iter().filter(|p| !p.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
-    }
-    if offer.is_empty() { without(&before, &after) } else { before + offer + &after }
-}
-
-/// What stood on both sides of some words that are gone.
-fn without(before: &str, after: &str) -> String {
-    let (opens, ends) = (before.is_empty() || before.ends_with('\n'), after.is_empty() || after.starts_with('\n'));
-    if opens && ends {
-        // All of a paragraph, and the empty line it had.
-        let (before, after) = (before.trim_end_matches('\n'), after.trim_start_matches('\n'));
-        return if before.is_empty() || after.is_empty() { format!("{before}{after}") } else { format!("{before}\n\n{after}") };
-    }
-    if opens || before.ends_with(' ') && after.starts_with(' ') {
-        return before.to_string() + after.trim_start_matches(' ');
-    }
-    if ends || after.starts_with(['.', ',', ';', ':', '!', '?']) {
-        return before.trim_end_matches(' ').to_string() + after;
-    }
-    before.to_string() + after
-}
-
 #[derive(Default)]
 pub struct Offering {
     /// What the editor said and the writer has not yet answered.
@@ -339,6 +308,7 @@ fn over(a: &Edit, b: &Edit) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use erle_core::answer;
 
     fn suggestion(start: usize, end: usize, offer: &str) -> Suggestion {
         Suggestion { block: 0, start, end, sort: "word".into(), why: "Plainer".into(), offers: vec![offer.into()] }
@@ -379,6 +349,10 @@ mod tests {
 
     const PAGE: &str = "# A plan\n\nWe walk in the rain.\n\nWe meet on Friday, again.\n\n## Rain\n\nIt was warm.\n";
 
+    fn taken_from(page: &str, now: &Offer, offer: &str) -> String {
+        answer::taken(page, now.start, now.end, now.to, offer)
+    }
+
     fn place(words: &str) -> usize {
         long(&PAGE[..PAGE.find(words).unwrap()])
     }
@@ -392,7 +366,7 @@ mod tests {
         o.suggested(vec![Edit::answer(PAGE, Suggestion { offers, ..suggestion(start, start + long(words), "") }, to).unwrap()], true);
         let now = o.settle(&Page::new(PAGE, &parts), &[], From::Cursor, 0).unwrap();
         assert_eq!((now.was.as_str(), now.asked, now.to), (words, true, to));
-        with(PAGE, &now, offer)
+        taken_from(PAGE, &now, offer)
     }
 
     #[test]
@@ -432,10 +406,10 @@ mod tests {
         o.suggested(vec![change, up], true);
         let now = o.settle(&Page::new(PAGE, &[]), &[], From::Cursor, 0).unwrap();
         o.take("We got wet.");
-        let page = with(PAGE, &now, "We got wet.");
+        let page = taken_from(PAGE, &now, "We got wet.");
         let now = o.settle(&Page::new(&page, &[]), &[], From::Cursor, 0).unwrap();
         assert_eq!((now.was.as_str(), now.to.is_some()), ("We got wet.", true));
-        assert!(with(&page, &now, "").ends_with("It was warm.\n\nWe got wet."));
+        assert!(taken_from(&page, &now, "").ends_with("It was warm.\n\nWe got wet."));
     }
 
     struct Dice(u64);
@@ -492,7 +466,7 @@ mod tests {
                     4 => if let Some(now) = &shown {
                         fresh += 1;
                         let offer = now.offers.first().map_or(String::new(), |offer| format!("{offer}{fresh}"));
-                        let page = with(&texts.join("\n\n"), now, &offer);
+                        let page = taken_from(&texts.join("\n\n"), now, &offer);
                         let before = std::mem::replace(&mut texts, page.split("\n\n").map(String::from).collect());
                         assert_eq!(texts.len(), 3, "{page}");
                         if now.to.is_some() {

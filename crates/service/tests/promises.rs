@@ -475,6 +475,13 @@ impl erle_service::Editor for Around {
         let raw = |sort: &str, was: &str, offers: &[&str], why: &str| erle_core::editor::Raw {
             sort: sort.into(), was: was.into(), offers: offers.iter().map(|o| o.to_string()).collect(), why: why.into(),
         };
+        if text.contains("## Rain") {
+            return Ok(vec![
+                raw("change", "We walk in the rain.\n\nWe meet on Friday, again.", &["We walk on Friday."], "One thing"),
+                raw("move", "## Rain", &["# A plan"], "First"),
+                raw("change", "warm", &["dry", "hot"], "Not both"),
+            ]);
+        }
         Ok(vec![
             raw("query", "thursday", &["Friday"], "Which day?"),
             // What a model that had stopped being a copy editor would send:
@@ -816,6 +823,54 @@ async fn speaking_into_a_document_adds_it_and_types_nothing() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
     let (code, _) = desk.post("/doc/say?name=Board%20paper", Some("wrong"), clip()).await;
     assert_eq!(code, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_writer_asks_about_parts_of_a_document_and_takes_the_answers_one_at_a_time() {
+    let desk = desk(Setup::default());
+    let note = "---\ntags: [x]\n---\n\n# A plan\n\nWe walk in the rain.\n\nWe meet on Friday, again.\n\n## Rain\n\nIt was warm.\n";
+    std::fs::create_dir_all(desk.around.disk.path().join("Notes")).unwrap();
+    std::fs::write(desk.around.disk.path().join("Notes/Plan.md"), note).unwrap();
+    let ask = |marks: serde_json::Value, say: &str| serde_json::json!({"name": "Plan", "marks": marks, "note": say});
+    let (code, _) = desk.ask("/doc/ask", ask(serde_json::json!([]), " ")).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "nothing was asked");
+    let (code, _) = desk.ask("/doc/ask", ask(serde_json::json!([{"block": 2, "start": 0, "end": 99}]), "")).await;
+    assert_eq!(code, StatusCode::CONFLICT, "there are not that many words in it");
+    let (code, _) = desk.ask("/doc/ask", ask(serde_json::json!([{"block": 0, "start": 0, "end": 3}]), "")).await;
+    assert_eq!(code, StatusCode::CONFLICT, "the properties are not asked about");
+
+    let (code, said) = desk.ask("/doc/ask", ask(serde_json::json!([{"block": 2, "start": 3, "end": 7}]), "shorter")).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(said["suggestions"].as_array().unwrap().len(), 1, "only about what was marked: {said}");
+    let (_, said) = desk.ask("/doc/ask", ask(serde_json::json!([]), "shorter")).await;
+    let all = said["suggestions"].as_array().unwrap().clone();
+    assert_eq!(all[0]["marks"], serde_json::json!([{"block": 2, "start": 0, "end": 20}, {"block": 3, "start": 0, "end": 25}]));
+    assert_eq!((&all[1]["marks"], &all[1]["before"]), (&serde_json::json!([{"block": 4, "start": 0, "end": 4}, {"block": 5, "start": 0, "end": 12}]), &serde_json::json!(1)));
+    assert_eq!((&all[2]["from"], all[2].get("before")), (&serde_json::json!(7), None));
+
+    let take = |one: &serde_json::Value, offer: &str| {
+        let mut body = serde_json::json!({"name": "Plan", "block": one["marks"][0]["block"], "from": one["from"], "was": one["was"], "offer": offer});
+        if let Some(before) = one.get("before") {
+            body["before"] = before.clone();
+        }
+        body
+    };
+    for (one, offer) in [(&all[2], "dry"), (&all[0], "We walk on Friday."), (&all[1], "")] {
+        // The place it is about reads otherwise once "warm" is "dry".
+        let mut one = one.clone();
+        one["was"] = if offer.is_empty() { one["was"].as_str().unwrap().replace("warm", "dry").into() } else { one["was"].clone() };
+        let (code, _) = desk.ask("/doc/accept", take(&one, offer)).await;
+        assert_eq!(code, StatusCode::OK, "{one}");
+    }
+    let stands = || std::fs::read_to_string(desk.around.disk.path().join("Notes/Plan.md")).unwrap();
+    assert_eq!(stands(), "---\ntags: [x]\n---\n\n## Rain\n\nIt was dry.\n\n# A plan\n\nWe walk on Friday.\n");
+    let (code, _) = desk.ask("/doc/accept", take(&all[0], "Again.")).await;
+    assert_eq!(code, StatusCode::CONFLICT, "it no longer stands there");
+    for _ in 0..3 {
+        let (code, _) = desk.ask("/doc/change", serde_json::json!({"name": "Plan", "change": {"undo": {}}})).await;
+        assert_eq!(code, StatusCode::OK, "each is taken back as one");
+    }
+    assert_eq!(stands(), note);
 }
 
 #[tokio::test]

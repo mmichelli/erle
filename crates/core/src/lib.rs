@@ -2,6 +2,7 @@
 //! the service and the phone hand it what they heard and do what it answers.
 
 pub mod address;
+pub mod answer;
 pub mod check;
 pub mod door;
 pub mod editor;
