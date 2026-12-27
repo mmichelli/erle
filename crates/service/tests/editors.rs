@@ -33,6 +33,7 @@ async fn model(State(asked): State<Asked>, headers: HeaderMap, body: String) -> 
     let (said, ended) = match ask["model"].as_str().unwrap() {
         _ if headers.get("authorization").is_none_or(|k| k != "Bearer sesame") => return refuse(StatusCode::UNAUTHORIZED),
         "gone" => return refuse(StatusCode::NOT_FOUND),
+        "unpaid" => return refuse(StatusCode::PAYMENT_REQUIRED),
         "elsewhere" => return refuse(StatusCode::TEMPORARY_REDIRECT),
         "old" if ask.get("response_format").is_some() => return refuse(StatusCode::BAD_REQUEST),
         "chatty" => ("What a lovely river!".to_string(), "stop"),
@@ -97,6 +98,7 @@ async fn any_model_reads_and_why_it_could_not_is_said() {
     for (model, key, why) in [
         ("good", "wrong", "the key was refused"),
         ("gone", "sesame", "gone is not there"),
+        ("unpaid", "sesame", "the account is out of credit"),
         ("elsewhere", "sesame", "it answered 307"),
         ("chatty", "sesame", "the model cannot answer as an editor"),
         ("long", "sesame", "the editor's answer was cut off"),

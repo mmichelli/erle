@@ -179,6 +179,7 @@ impl Editor for Chat {
         match code {
             200 => {}
             401 | 403 => return Err("the key was refused".into()),
+            402 => return Err("the account is out of credit".into()),
             404 => return Err(format!("{} is not there", self.model)),
             429 => return Err("the account is over its limit".into()),
             _ => return Err(format!("it answered {code}")),
