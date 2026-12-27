@@ -9,7 +9,7 @@
 
 use crate::names::Table;
 use harper_core::linting::{Lint, LintGroup, LintKind, Linter, Suggestion};
-use harper_core::spell::FstDictionary;
+use harper_core::spell::{Dictionary, FstDictionary};
 use harper_core::{Dialect, Document};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -49,6 +49,16 @@ pub fn check(text: &str, names: &Table) -> Vec<Found> {
     Checker::default().check(text, names)
 }
 
+/// Rules about how somebody else would have put it. Nothing they find is a mistake, and what is
+/// written here is to sound like whoever writes it: "gonna" stays, "very good" does not become
+/// "excellent", and no dash is made longer. The rules that write out what was shortened ("ctrl",
+/// "btw") are left out with them.
+const TASTE: &[&str] = &[
+    "AvoidAndAlso", "AvoidCurses", "CondenseAllThe", "Dashes", "EllipsisLength", "Excellent", "FatalOutcome", "FillerWords",
+    "FootInchMinuteSecondSymbols", "Freezing", "Gonna", "Gotta", "Hedging", "LongSentences", "NumericRangeEnDash", "OkToOkay", "OxfordComma",
+    "SendAnEmailTo", "Starving", "UseEllipsisCharacter", "VeryMuchSo", "VeryUnique", "Wanna",
+];
+
 /// For a window with a document open: the rules are loaded once, and a part that has not changed
 /// is not checked again. It keeps what it has read, so the service must not hold one.
 pub struct Checker {
@@ -60,7 +70,13 @@ pub struct Checker {
 impl Default for Checker {
     fn default() -> Self {
         let dict = FstDictionary::curated();
-        Self { rules: LintGroup::new_curated(dict.clone(), Dialect::British), dict, seen: HashMap::new() }
+        let mut rules = LintGroup::new_curated(dict.clone(), Dialect::British);
+        for (rule, says) in rules.all_descriptions().into_iter().map(|(rule, says)| (rule.to_string(), says.to_string())).collect::<Vec<_>>() {
+            if TASTE.contains(&rule.as_str()) || rule.starts_with("Expand") || says.starts_with("Expands ") {
+                rules.config.set_rule_enabled(rule, false);
+            }
+        }
+        Self { rules, dict, seen: HashMap::new() }
     }
 }
 
@@ -101,22 +117,74 @@ impl Checker {
     /// What the rules and the dictionary find, before the style sheet is asked.
     fn lint(&mut self, text: &str) -> Vec<Found> {
         let doc = Document::new_plain_english(text, &self.dict);
-        let found = |lint: Lint| Found {
-            start: lint.span.start,
-            end: lint.span.end,
-            kind: match lint.lint_kind {
+        let chars: Vec<char> = text.chars().collect();
+        let others = crate::tongue::others(&chars, |word| self.dict.contains_word(word));
+        let found = |lint: Lint| {
+            if others.iter().any(|(from, to)| lint.span.start < *to && *from < lint.span.end) {
+                return None;
+            }
+            let was = &chars[lint.span.start..lint.span.end];
+            let offers = lint.suggestions.iter().take(3).map(|s| match s {
+                Suggestion::ReplaceWith(to) => to.iter().collect(),
+                Suggestion::InsertAfter(more) => was.iter().chain(more.iter()).collect(),
+                Suggestion::Remove => String::new(),
+            }).collect();
+            let kind = match lint.lint_kind {
                 LintKind::Spelling => Kind::Spelling,
                 LintKind::Capitalization | LintKind::Punctuation | LintKind::Formatting => Kind::Marks,
                 _ => Kind::Grammar,
-            },
-            why: lint.message,
-            offers: lint.suggestions.iter().filter_map(|s| match s {
-                Suggestion::ReplaceWith(to) => Some(to.iter().collect()),
-                _ => None,
-            }).take(3).collect(),
+            };
+            readable(&chars, Found { start: lint.span.start, end: lint.span.end, kind, why: lint.message, offers })
         };
-        self.rules.lint(&doc).into_iter().map(found).collect()
+        let all: Vec<(Found, bool)> = self.rules.lint(&doc).into_iter().filter_map(found).collect();
+        // A sign waits for the word beside it to be put right.
+        let first = |one: &Found| !all.iter().any(|(other, wider)| !wider && one.start < other.end && other.start < one.end);
+        all.iter().filter(|(one, wider)| !wider || first(one)).map(|(one, _)| one.clone()).collect()
     }
+}
+
+/// A finding as somebody can read it, and whether it had to be made wider: a comma or a space on
+/// its own is shown with the words it stands between. One space or two looks the same, so that is
+/// not a finding.
+fn readable(text: &[char], mut found: Found) -> Option<(Found, bool)> {
+    let says = |s: &str| s.chars().any(char::is_alphanumeric);
+    let was: String = text[found.start..found.end].iter().collect();
+    if was.trim().is_empty() && found.offers.iter().any(|o| !o.is_empty() && o.trim().is_empty()) {
+        return None;
+    }
+    if says(&was) && found.offers.iter().all(|o| says(o)) {
+        return Some((found, false));
+    }
+    let word = |c: &&char| !c.is_whitespace();
+    let gap = |c: &&char| c.is_whitespace() && **c != '\n';
+    let mut before = text[..found.start].iter().rev().take_while(word).count();
+    let mut after = text[found.end..].iter().take_while(word).count();
+    if before + after == 0 {
+        // A word that goes, takes one of the spaces around it along.
+        let beside = |rest: &mut dyn Iterator<Item = &char>| {
+            let mut rest = rest.peekable();
+            let mut long = 0;
+            while rest.next_if(|c| gap(c)).is_some() { long += 1 }
+            while rest.next_if(|c| word(c)).is_some() { long += 1 }
+            long
+        };
+        after = beside(&mut text[found.end..].iter());
+        if after == 0 {
+            before = beside(&mut text[..found.start].iter().rev());
+        }
+    }
+    let lead: String = text[found.start - before..found.start].iter().collect();
+    let tail: String = text[found.end..found.end + after].iter().collect();
+    for offer in &mut found.offers {
+        *offer = if offer.is_empty() && before + after > 0 && lead.trim() == lead && tail.trim_start() != tail {
+            tail.trim_start().to_string()
+        } else {
+            format!("{lead}{offer}{tail}").trim_end().to_string()
+        };
+    }
+    found.start -= before;
+    found.end += after;
+    Some((found, true))
 }
 
 /// `text` with one thing found put right by its offer number `pick`.
@@ -151,6 +219,63 @@ mod tests {
     #[test]
     fn a_clean_sentence_finds_nothing() {
         assert_eq!(check("We do not reprice until April.", &Table::default()), []);
+    }
+
+    #[test]
+    fn how_you_put_it_is_not_a_mistake() {
+        for text in [
+            "I'm gonna call you, I wanna hear it.", "The food was very good and it was very cold outside.", "We need eggs, milk and bread.",
+            "It works - most days -- and then it stops...", "Wait 5 min, and tell the govt office.", "I would argue that it is very unique, so to speak.",
+            "It was a damn good day, and also a long one.", "Read pages 12-14 of it.",
+        ] {
+            assert_eq!(kinds(text, &Table::default()), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn another_language_is_not_english_spelled_wrong() {
+        assert_eq!(kinds("Hei! Vi går , og så kommer vi. Kan du ringe meg?", &Table::default()), []);
+        assert_eq!(kinds("Vi er her. Happy birtday to you.", &Table::default()).len(), 1);
+        let names = Table::parse("ingred = Ingrid");
+        assert_eq!(kinds("Hei, er ingred der?", &names), [("ingred".to_string(), Kind::Yours, "Ingrid".to_string())]);
+    }
+
+    #[test]
+    fn every_rule_left_out_is_one_there_is() {
+        let rules = LintGroup::new_curated(FstDictionary::curated(), Dialect::British);
+        for rule in TASTE {
+            assert!(rules.all_descriptions().contains_key(*rule), "{rule}");
+        }
+    }
+
+    #[test]
+    fn a_comma_is_found_and_shown_with_the_words_beside_it() {
+        for (text, was, to) in [
+            ("However we are going to Oslo.", "However", "However,"),
+            ("He came home , and slept.", "home ,", "home,"),
+            ("It is raining,but we go.", "raining,but", "raining, but"),
+        ] {
+            assert_eq!(kinds(text, &Table::default()), [(was.to_string(), Kind::Marks, to.to_string())], "{text}");
+        }
+        assert_eq!(kinds("I said that  we would go.", &Table::default()), [], "two spaces look like one");
+    }
+
+    #[test]
+    fn a_comma_waits_for_the_word_beside_it() {
+        let found = kinds("A happy birtday,but late.", &Table::default());
+        assert_eq!(found, [("birtday".to_string(), Kind::Spelling, "birthday".to_string())]);
+    }
+
+    #[test]
+    fn a_word_that_goes_takes_a_space_along() {
+        let goes = |text: &str, word: &str| {
+            let start = text.find(word).unwrap();
+            let found = Found { start, end: start + word.len(), kind: Kind::Grammar, why: String::new(), offers: vec![String::new()] };
+            accept(text, &readable(&text.chars().collect::<Vec<_>>(), found).unwrap().0, 0)
+        };
+        assert_eq!(goes("We really went.", "really"), "We went.");
+        assert_eq!(goes("We went really", "really"), "We went");
+        assert_eq!(goes("really", "really"), "");
     }
 
     #[test]

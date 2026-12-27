@@ -11,6 +11,7 @@ pub mod merge;
 pub mod names;
 pub mod pipe;
 pub mod spine;
+mod tongue;
 pub mod typing;
 pub mod wav;
 pub mod yours;

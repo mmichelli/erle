@@ -83,6 +83,8 @@ app. It takes the place of Grammarly's button.
   written in Rust (Apache-2.0, English, no model, no network). On a rough sentence here it took
   25 ms and found the misspellings, `its` for `it's` and `their` for `they're`. It did not find
   `wont` for `won't` or a double negative. It is a spelling and grammar check, not an editor.
+  Its rules about taste are off (`TASTE` in `check.rs`): "gonna" stays, "very good" does not become
+  "excellent", no comma before "and", no longer dashes. A sentence that is not English is not checked.
 - **The style sheet comes first.** A word you have said how to spell is never called a mistake,
   and a name heard wrong is offered your spelling, not the dictionary's nearest word. Harper
   offered "aloha" for a name; the style sheet offers the name.
