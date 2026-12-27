@@ -124,14 +124,37 @@ pub enum Refused {
     Properties,
 }
 
+/// The blocks as they were beside how they are now: only those that differ, with how many are
+/// the same before and after them. A long document is not kept whole for each change to it.
+#[derive(Debug, Clone, PartialEq)]
+struct Stood {
+    from: usize,
+    after: usize,
+    blocks: Vec<Block>,
+}
+
+impl Stood {
+    fn of(was: &[Block], now: &[Block]) -> Stood {
+        let from = was.iter().zip(now).take_while(|(a, b)| a == b).count();
+        let after = was[from..].iter().rev().zip(now[from..].iter().rev()).take_while(|(a, b)| a == b).count();
+        Stood { from, after, blocks: was[from..was.len() - after].to_vec() }
+    }
+
+    /// The blocks as they were, from those that stand `now`.
+    fn whole(&self, now: &[Block]) -> Option<Vec<Block>> {
+        let end = now.len().checked_sub(self.after).filter(|end| *end >= self.from)?;
+        Some([&now[..self.from], &self.blocks, &now[end..]].concat())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Entry {
     /// What is written in the journal: what changed and by whom, never the words.
     line: String,
     /// The blocks as they were. `None` is a hand edit: undo does not go past it.
-    before: Option<Vec<Block>>,
+    before: Option<Stood>,
     /// For a change taken back: the blocks as it had made them, until something else changes.
-    again: Option<Vec<Block>>,
+    again: Option<Stood>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -258,14 +281,27 @@ fn blocks_in(v: &serde_json::Value) -> Option<Vec<Block>> {
     v.as_array()?.iter().map(block_in).collect()
 }
 
+fn stood_out(s: &Stood) -> serde_json::Value {
+    serde_json::json!({"from": s.from, "after": s.after, "blocks": s.blocks.iter().map(block_out).collect::<Vec<_>>()})
+}
+
+fn stood_in(v: &serde_json::Value) -> Option<Stood> {
+    // An older Erle kept every block each time.
+    if v.is_array() {
+        return Some(Stood { from: 0, after: 0, blocks: blocks_in(v)? });
+    }
+    let many = |key: &str| usize::try_from(v.get(key)?.as_u64()?).ok();
+    Some(Stood { from: many("from")?, after: many("after")?, blocks: blocks_in(v.get("blocks")?)? })
+}
+
 impl Spine {
     /// Everything needed to carry on later: the blocks, whose they are, and the journal with
     /// what stood before each change. Kept beside the note, never in it.
     pub fn keep(&self) -> String {
         let journal: Vec<_> = self.journal.iter().map(|e| serde_json::json!({
             "line": e.line,
-            "before": e.before.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
-            "again": e.again.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
+            "before": e.before.as_ref().map(stood_out),
+            "again": e.again.as_ref().map(stood_out),
         })).collect();
         serde_json::json!({"lead": self.lead, "blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
     }
@@ -332,7 +368,7 @@ impl Spine {
             return None;
         }
         let journal = v.get("journal")?.as_array()?.iter().map(|e| {
-            let stood = |v: &serde_json::Value| if v.is_null() { Some(None) } else { blocks_in(v).map(Some) };
+            let stood = |v: &serde_json::Value| if v.is_null() { Some(None) } else { stood_in(v).map(Some) };
             // Kept before there was a redo: no `again`, and nothing to put back.
             let again = e.get("again").map_or(Some(None), stood)?;
             Some(Entry { line: e.get("line")?.as_str()?.to_string(), before: stood(e.get("before")?)?, again })
@@ -432,7 +468,6 @@ impl Spine {
 /// The document after `op`, or why not. The document given is never changed.
 pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
     let mut next = spine.clone();
-    let before = Some(spine.blocks.clone());
     let line = match op {
         Op::Add { after, level, text, kind } => {
             let text = text.trim();
@@ -534,27 +569,27 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             // back is passed over: it is no change itself.
             let Some(at) = spine.standing() else { return Err(Refused::NothingToUndo) };
             let Entry { before: Some(before), line, .. } = spine.journal[at].clone() else { return Err(Refused::NothingToUndo) };
-            next.blocks = before;
+            next.blocks = before.whole(&spine.blocks).ok_or(Refused::NothingToUndo)?;
             next.journal.remove(at);
             // What was taken back stays written down.
-            next.journal.push(Entry { line: format!("{TOOK}{line}"), before: None, again: Some(spine.blocks.clone()) });
+            next.journal.push(Entry { line: format!("{TOOK}{line}"), before: None, again: Some(Stood::of(&spine.blocks, &next.blocks)) });
             return Ok(next);
         }
         Op::Redo => {
             let Some(at) = spine.journal.iter().rposition(|e| e.again.is_some()) else { return Err(Refused::NothingToRedo) };
             let Entry { line, again: Some(again), .. } = next.journal.remove(at) else { return Err(Refused::NothingToRedo) };
             let line = line.strip_prefix(TOOK).unwrap_or(&line).to_string();
-            next.blocks = again;
+            next.blocks = again.whole(&spine.blocks).ok_or(Refused::NothingToRedo)?;
             // The change is back where it was: after the last one standing, to be taken back again.
             let after = next.standing().map_or(0, |at| at + 1);
-            next.journal.insert(after, Entry { line: line.clone(), before, again: None });
+            next.journal.insert(after, Entry { line: line.clone(), before: Some(Stood::of(&spine.blocks, &next.blocks)), again: None });
             next.journal.push(Entry { line: format!("{PUT}{line}"), before: None, again: None });
             return Ok(next);
         }
     };
     // Something new: what was taken back before it can no longer be put back over it.
     next.journal.iter_mut().for_each(|e| e.again = None);
-    next.journal.push(Entry { line, before, again: None });
+    next.journal.push(Entry { line, before: Some(Stood::of(&spine.blocks, &next.blocks)), again: None });
     Ok(next)
 }
 
@@ -789,6 +824,29 @@ mod tests {
         assert_eq!(apply(&outside, &Op::Redo), Err(Refused::NothingToRedo));
         // Kept by an Erle that knew no redo.
         assert!(Spine::kept(&s.keep().replace(",\"again\":null", "").replace("\"again\":null,", "")).is_some());
+    }
+
+    #[test]
+    fn what_undo_needs_does_not_grow_with_the_document() {
+        let words = "a paragraph as somebody says it, which is not a short one";
+        let mut stood = vec![Spine::default()];
+        for _ in 0..200 {
+            stood.push(said(stood.last().unwrap(), words));
+        }
+        let long = stood.pop().unwrap().keep();
+        assert!(long.len() < 200 * 1000, "{}", long.len());
+        let mut s = Spine::kept(&long).unwrap();
+        while let Some(was) = stood.pop() {
+            s = apply(&s, &Op::Undo).unwrap();
+            assert_eq!(s.blocks(), was.blocks());
+        }
+        // An older Erle kept every block each time, and a place that is not there is not gone to.
+        let two = apply(&three(), &Op::Cut { id: 1 }).unwrap();
+        let mut kept: serde_json::Value = serde_json::from_str(&two.keep()).unwrap();
+        kept["journal"][3]["before"] = three().blocks().iter().map(block_out).collect();
+        assert_eq!(apply(&Spine::kept(&kept.to_string()).unwrap(), &Op::Undo).unwrap().blocks(), three().blocks());
+        kept["journal"][3]["before"] = serde_json::json!({"from": 2, "after": 9, "blocks": []});
+        assert_eq!(apply(&Spine::kept(&kept.to_string()).unwrap(), &Op::Undo), Err(Refused::NothingToUndo));
     }
 
     #[test]
