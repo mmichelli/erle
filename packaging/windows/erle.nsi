@@ -1,8 +1,8 @@
 ; Erle's installer for Windows. It asks nothing: it puts Erle under the person's own programs,
 ; without an administrator, and opens it. The notes and settings are never touched, not when
 ; Erle is removed either.
-;   makensis -DVERSION=0.1.0 -DFROM=target/Erle-windows -DOUT=target/Erle-setup.exe packaging/windows/erle.nsi
-; With /S it is quiet, and does not open Erle.
+;   makensis -DVERSION=0.1.0 '-DFROM=target\Erle-windows\*' -DOUT=target/Erle-setup.exe packaging/windows/erle.nsi
+; Built on Linux, FROM is written with the other strokes. With /S it is quiet, and does not open Erle.
 Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
@@ -61,7 +61,7 @@ Section
     RMDir /r "$INSTDIR\share"
     RMDir /r "$INSTDIR\fonts"
     SetOutPath "$INSTDIR"
-    File /r "${FROM}/*"
+    File /r "${FROM}"
     File "packaging/icon/erle.ico"
     WriteUninstaller "$INSTDIR\Remove Erle.exe"
     SetOutPath "$INSTDIR\bin"
