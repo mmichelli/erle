@@ -63,7 +63,7 @@ spec = [
         "One circle, 43 dp. White, soft shadow, 2 dp ring.",
         "Ring: ink. Green when the field was checked and is clean.",
         "Listening: filled blue, a stop square. The ring moves with your voice.",
-        "Working: an arc goes round. Out of reach: everything soft.",
+        "Working: the ring bends by itself, slowly. Out of reach: everything soft.",
         "Found: a number sits on top, same width. No tick, no badge.",
     ]),
     ("Where", [
