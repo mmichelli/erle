@@ -92,6 +92,11 @@ Fails == /\ going # None /\ going \in broken /\ going' = None /\ tries' = [tries
          /\ file' = (IF list = going THEN "none" ELSE file)
          /\ UNCHANGED <<broken, served, serves, here, list, given, ran, signed>> /\ Said
 
+\* The computer goes off in the middle, or something else holds the files. The old one is there as
+\* it was, and it was a try. It is not so every time, or no new one would ever be in.
+Stops == /\ going # None /\ tries[going] < MaxTries /\ going' = None
+         /\ UNCHANGED <<broken, served, serves, here, list, file, given, tries, ran, signed>> /\ Said
+
 Begin == /\ doing = "nothing" /\ n < MaxSaid /\ n' = n + 1 /\ doing' = "recording"
          \* What was handed over is taken back, and that was no try.
          /\ going' = None /\ tries' = (IF going = None THEN tries ELSE [tries EXCEPT ![going] = @ - 1])
@@ -106,7 +111,7 @@ Write == /\ doing = "nothing" /\ memory # {} /\ disk' = disk \cup memory /\ memo
 Send(x) == /\ x \in disk /\ disk' = disk \ {x} /\ came' = came \cup {x}
            /\ UNCHANGED <<broken, served, serves, here, list, file, going, given, tries, doing, memory, n, ran, signed>>
 
-Next == (\E o \in Offers : Serve(o)) \/ Look \/ Get \/ Throw \/ Hand \/ Replace \/ Fails
+Next == (\E o \in Offers : Serve(o)) \/ Look \/ Get \/ Throw \/ Hand \/ Replace \/ Fails \/ Stops
         \/ Begin \/ End \/ Write \/ \E x \in 1..MaxSaid : Send(x)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Look) /\ WF_vars(Get) /\ WF_vars(Throw) /\ WF_vars(Hand) /\ WF_vars(Replace)
              /\ WF_vars(Fails) /\ WF_vars(End) /\ WF_vars(Write)
