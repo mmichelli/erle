@@ -70,9 +70,11 @@ being asked twice after every update is worse than an old version.
 
 ## If the new one does not work
 
-On Windows, the Mac and in `~/.local/bin` the version before stays beside the new one. If the new
-service has not answered within a minute of starting, twice, the old one is put back, and that version is not
-tried again. Android and apt look after this themselves.
+It is tried before it is put in, and not after. On Windows, the Mac and in `~/.local/bin` the new
+service is started from where it was unpacked, on a port and a folder of its own, and has to answer.
+If it does not, it is deleted, the old one stays as it was, and that version is not tried again.
+Putting it in is a rename, so there is never half of one. Android and apt look after this
+themselves.
 
 ## The phone and the computer
 
@@ -86,7 +88,7 @@ Only when a phone is too old to be understood does the computer say so, and the 
 - **Never in the middle.** No install starts while something is recorded, heard or unsaved.
 - **Nothing lost.** What waited before an update waits after it, or has arrived.
 - **Only ours.** Nothing is run that the key did not sign.
-- **Never back,** except to the version that worked, after the new one failed.
+- **Never back.** And one that does not answer is never put in.
 - **It ends.** A version that failed is not tried again and again.
 
 ## In this order
