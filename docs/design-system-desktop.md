@@ -123,6 +123,7 @@ to reading; it has the keys below and not the rest of Vim's.
 | speak | Ctrl+Shift+Space | Space | C-c C-SPC |
 | order: each part on one line | Ctrl+Shift+O | `go` | C-c C-o |
 | the editor | Ctrl+Shift+E | `ge` | C-c C-e |
+| ask about the words selected | Ctrl+I | `ga` | C-c C-a |
 | new document | Ctrl+N | Ctrl+N | C-x C-f |
 | next, previous document | Ctrl+PgDn, Ctrl+PgUp | `gt`, `gT` | C-x &lt;right&gt;, C-x &lt;left&gt; |
 

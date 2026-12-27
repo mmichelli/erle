@@ -84,10 +84,11 @@ pub fn change(doc: &Spine, start: usize, end: usize, to: Option<usize>, offer: &
     let (text, head) = (doc.markdown(), head(doc));
     let ends = long(text.trim_end_matches('\n'));
     let body = taken(&cut(&text, head, ends), start.saturating_sub(head), end.saturating_sub(head), to.map(|to| to.saturating_sub(head)), offer);
-    let inside = places(doc).into_iter().find(|p| to.is_none() && p.words <= start && end <= p.end && (p.words, p.end) != (start, end));
+    let inside = places(doc).into_iter().find(|p| to.is_none() && p.words <= start && end <= p.end);
     if let Some((place, block)) = inside.and_then(|p| Some((p, doc.blocks().iter().find(|b| b.id == p.id)?))) {
         let now = taken(&block.text, start - place.words, end - place.words, None, offer);
-        if !now.trim().is_empty() && !now.contains("\n\n") {
+        // Unless it is a part no more, or more than one.
+        if !now.trim().is_empty() && !now.contains("\n\n") && (block.level > 0 || !now.starts_with('#')) {
             return Op::Rework { id: place.id, text: now, kind: crate::spine::Kind::Edited };
         }
     }
@@ -135,6 +136,13 @@ mod tests {
         assert_eq!((now.blocks()[2].id, now.blocks()[2].kind), (doc().blocks()[2].id, Kind::Edited));
         assert_eq!(after(", again", None, "").markdown(), NOTE.replace(", again", ""));
         assert_eq!(after("plan", None, "walk").markdown(), NOTE.replace("plan", "walk"));
+    }
+
+    #[test]
+    fn a_part_that_reads_otherwise_is_still_that_part_and_can_be_moved() {
+        let now = after("We walk in the rain.", None, "We got wet.");
+        assert_eq!((now.blocks()[2].id, now.blocks()[2].text.as_str()), (doc().blocks()[2].id, "We got wet."));
+        assert_eq!(after("We walk in the rain.", None, "## Wet").blocks()[2].level, 2);
     }
 
     #[test]
