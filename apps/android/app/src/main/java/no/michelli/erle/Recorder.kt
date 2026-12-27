@@ -217,7 +217,11 @@ class Recorder : Service() {
                 done(when (heard) {
                     is Heard.Words -> heard.text
                     is Heard.Silence -> heard.why
-                    is Heard.Trouble -> heard.why
+                    // Not tried again: what is typed there could be typed twice.
+                    is Heard.Trouble -> if (!guest && voice != null && (heard.unheard || !heard.sent)) {
+                        Shelf.today(this, voice)
+                        "${heard.why}. It’s kept for today’s note"
+                    } else heard.why
                 })
             }
         }.start()

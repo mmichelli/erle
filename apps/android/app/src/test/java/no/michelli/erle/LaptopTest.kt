@@ -61,7 +61,17 @@ class LaptopTest {
 
     @Test fun `nobody there is said as nobody there`() {
         val gone = listening().let { s -> at(s).also { s.close() } }
-        assertFalse((Laptop.ask(gone, "/type", "k", ByteArray(0), text, 500) as Laptop.Reply.Failed).reached)
+        val r = Laptop.ask(gone, "/type", "k", ByteArray(0), text, 500) as Laptop.Reply.Failed
+        assertFalse(r.reached || r.sent)
+        assertFalse((Desk.read(r) as Heard.Trouble).sent)
+    }
+
+    @Test fun `no answer to what was sent is not the same as nobody there`() {
+        listening().use {
+            val r = Laptop.ask(at(it), "/say", "k", ByteArray(3000), text, 200) as Laptop.Reply.Failed
+            assertFalse(r.reached)
+            assertTrue(r.sent)
+        }
     }
 
     @Test fun `what an answer means`() {

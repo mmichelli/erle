@@ -103,13 +103,21 @@ class Keyboard : InputMethodService() {
         ui.post(watch)
     }
 
-    /** Something said, why it ended if nobody pressed, and the field it was said for. */
-    private class Said(val voice: ByteArray, val why: String, val field: Int)
-
-    /** What the laptop has not answered yet. None of it is dropped because the laptop is away. */
-    private val said = ArrayDeque<Said>()
-    private var asking = false
+    /** What was said, and the field it was said for. */
     private var field = 0
+    private val spoken: Spoken<Int> = Spoken.on(this, ui, { field }) { heard, said ->
+        val shown = when {
+            !heard.away -> place(heard, said.why)
+            spoken.waits -> (heard as Heard.Trouble).why
+            else -> ""
+        }
+        val mood = when {
+            !spoken.waits -> Halo.Mood.WAITING
+            heard.away -> Halo.Mood.GONE
+            else -> Halo.Mood.WORKING
+        }
+        if (state != Halo.Mood.LISTENING) paint(mood, shown)
+    }
 
     /** [why] it ended, if nobody pressed. */
     private fun send(why: String = "") {
@@ -121,53 +129,17 @@ class Keyboard : InputMethodService() {
             rest(if (voice == null) "Couldn’t record anything" else "That was too short")
             return
         }
-        said.addLast(Said(voice, why, field))
         paint(Halo.Mood.WORKING, why)
-        ask()
-    }
-
-    /** The oldest, to the laptop. Tried again while it is out of reach and the field is still here. */
-    private fun ask() {
-        ui.removeCallbacks(again)
-        if (asking) return
-        val next = said.firstOrNull() ?: return
-        asking = true
-        Thread {
-            val heard = Desk.heard(this, next.voice)
-            ui.post {
-                asking = false
-                if (said.firstOrNull() !== next) return@post ask()      // shelved meanwhile
-                val away = heard is Heard.Trouble && !heard.reached
-                val shown = when {
-                    !away -> { said.removeFirst(); place(heard, next) }
-                    next.field != field -> { shelve(); "" }
-                    else -> { ui.postDelayed(again, AGAIN); (heard as Heard.Trouble).why }
-                }
-                val mood = when {
-                    said.isEmpty() -> Halo.Mood.WAITING
-                    away -> Halo.Mood.GONE
-                    else -> Halo.Mood.WORKING
-                }
-                if (state != Halo.Mood.LISTENING) paint(mood, shown)
-                if (!away) ask()
-            }
-        }.start()
-    }
-
-    private val again = Runnable { ask() }
-
-    /** Nobody is waiting for the words in that field any more: into the day's document they go. */
-    private fun shelve() {
-        while (said.isNotEmpty()) Shelf.today(this, said.removeFirst().voice)
+        spoken.say(voice, why)
     }
 
     /**
      * What to say when it is done. Why it was cut stays beside the words it was cut to, so that
      * what is missing is not a surprise.
      */
-    private fun place(heard: Heard, from: Said): String = when (heard) {
+    private fun place(heard: Heard, why: String): String = when (heard) {
         is Heard.Silence -> heard.why
-        is Heard.Trouble -> if (heard.unheard) { Shelf.today(this, from.voice); "Kept for today’s note" } else heard.why
+        is Heard.Trouble -> if (heard.unheard) "Kept for today’s note" else heard.why
         is Heard.Words -> {
             // A keyboard's own connection is the ordinary way in, but it
             // is not always there: the field can lose focus while the
@@ -179,8 +151,8 @@ class Keyboard : InputMethodService() {
             val gap = if (before.isNullOrBlank()) "" else " "
             val put = input?.commitText(gap + heard.text, 1) ?: false
             when {
-                put -> from.why
-                Inserter.insert(heard.text) -> from.why
+                put -> why
+                Inserter.insert(heard.text) -> why
                 else -> {
                     (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                         .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
@@ -194,7 +166,7 @@ class Keyboard : InputMethodService() {
         super.onFinishInput()
         field++
         if (state == Halo.Mood.GONE) {
-            shelve()
+            spoken.shelve()
             rest()
         }
         val m = mic ?: return
@@ -209,11 +181,7 @@ class Keyboard : InputMethodService() {
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
-        shelve()
+        spoken.shelve()
         super.onDestroy()
-    }
-
-    private companion object {
-        const val AGAIN = 3000L
     }
 }

@@ -20,7 +20,8 @@ object Laptop {
 
     sealed class Reply {
         data class Body(val text: String) : Reply()
-        data class Failed(val why: String, val reached: Boolean = true, val code: Int = 0, val error: String = "") : Reply()
+        /** [sent] is whether all of the question went out. Then it may have been done, even if nothing came back. */
+        data class Failed(val why: String, val reached: Boolean = true, val code: Int = 0, val error: String = "", val sent: Boolean = true) : Reply()
     }
 
     /**
@@ -74,8 +75,9 @@ object Laptop {
 
     fun ask(base: String, path: String, key: String, body: ByteArray, kind: String, wait: Int): Reply {
         if (base.startsWith("http://") && !isPrivate(base)) return Reply.Failed(
-            "The address has to start with https://", reached = false)
+            "The address has to start with https://", reached = false, sent = false)
         var conn: HttpURLConnection? = null
+        var sent = false
         return try {
             conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -88,7 +90,7 @@ object Laptop {
                 setRequestProperty("Content-Type", kind)
                 setFixedLengthStreamingMode(body.size)
             }
-            conn.outputStream.use { it.write(body) }
+            conn.outputStream.use { it.write(body); sent = true }
             when (val code = conn.responseCode) {
                 200 -> Reply.Body(conn.inputStream.bufferedReader().readText())
                 else -> {
@@ -103,17 +105,17 @@ object Laptop {
                 }
             }
         } catch (e: MalformedURLException) {
-            Reply.Failed("$base isn’t an address", reached = false)
+            Reply.Failed("$base isn’t an address", reached = false, sent = sent)
         } catch (e: SSLException) {
-            Reply.Failed("${where(base)} isn’t secure, so Erle didn’t connect", reached = false)
+            Reply.Failed("${where(base)} isn’t secure, so Erle didn’t connect", reached = false, sent = sent)
         } catch (e: SocketTimeoutException) {
-            Reply.Failed("${where(base)} didn’t answer", reached = false)
+            Reply.Failed("${where(base)} didn’t answer", reached = false, sent = sent)
         } catch (e: ConnectException) {
-            Reply.Failed("Erle isn’t running on ${where(base)}", reached = false)
+            Reply.Failed("Erle isn’t running on ${where(base)}", reached = false, sent = sent)
         } catch (e: UnknownHostException) {
-            Reply.Failed("Couldn’t find ${where(base)}", reached = false)
+            Reply.Failed("Couldn’t find ${where(base)}", reached = false, sent = sent)
         } catch (e: IOException) {
-            Reply.Failed("Couldn’t connect to ${where(base)}", reached = false)
+            Reply.Failed("Couldn’t connect to ${where(base)}", reached = false, sent = sent)
         } finally {
             conn?.disconnect()
         }

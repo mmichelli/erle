@@ -9,8 +9,11 @@ import org.json.JSONObject
 sealed class Heard {
     data class Words(val text: String) : Heard()
     data class Silence(val why: String) : Heard()
-    /** [reached] is false when nothing answered at the far end. [unheard] is a recording that is to be kept: the laptop could not listen to it now. */
-    data class Trouble(val why: String, val reached: Boolean = true, val unheard: Boolean = false) : Heard()
+    /** [reached] is false when nothing answered at the far end, and [sent] when it cannot have the recording either. [unheard] is a recording that is to be kept: the laptop could not listen to it now. */
+    data class Trouble(val why: String, val reached: Boolean = true, val unheard: Boolean = false, val sent: Boolean = true) : Heard()
+
+    /** The laptop is out of reach, and may be back. */
+    val away get() = this is Trouble && !reached
 }
 
 /** One recording to the laptop. Which of the two is asked says where the words land. */
@@ -78,7 +81,7 @@ object Desk {
     }
 
     fun read(r: Laptop.Reply): Heard = when (r) {
-        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, r.error == Laptop.NOT_HEARD)
+        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, r.error == Laptop.NOT_HEARD, r.sent)
         is Laptop.Reply.Body -> {
             val said = Json.field(r.text, "text")
             when {

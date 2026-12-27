@@ -135,7 +135,7 @@ class Bubble : Service() {
         Inserter.onField = null
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
-        shelve()
+        spoken.shelve()
         takeDown()
         super.onDestroy()
     }
@@ -569,9 +569,11 @@ class Bubble : Service() {
     private var detector: Detector? = null
     private var began = 0L
 
-    /** Said, and not yet written out: the recording, and the field it was said into. Oldest first. */
-    private val said = ArrayDeque<Pair<ByteArray, String?>>()
-    private var asking = false
+    /** What was said, and the field it was said into. */
+    private val spoken: Spoken<String?> = Spoken.on(this, ui, { field?.id }) { heard, said ->
+        if (!heard.away) land(heard, said.into)
+        if (state != Halo.Mood.LISTENING) paint(if (heard.away) Halo.Mood.GONE else if (spoken.waits) Halo.Mood.WORKING else Halo.Mood.WAITING)
+    }
 
     private val watch = object : Runnable {
         override fun run() {
@@ -616,46 +618,12 @@ class Bubble : Service() {
         ui.removeCallbacks(watch)
         val voice = m.stop()
         if (voice == null || voice.size < Desk.ENOUGH) { paint(Halo.Mood.WAITING); return }
-        said.addLast(voice to field?.id)
         paint(Halo.Mood.WORKING)
-        ask()
+        spoken.say(voice)
     }
-
-    /** The oldest that is not written out, to the laptop. Tried again while it is out of reach. */
-    private fun ask() {
-        ui.removeCallbacks(again)
-        if (asking) return
-        val (voice, into) = said.firstOrNull() ?: return
-        asking = true
-        Thread {
-            val heard = Desk.heard(this, voice)
-            ui.post {
-                asking = false
-                // Shelved while it was asked about, and then it is written out there.
-                if (said.firstOrNull()?.first !== voice) return@post ask()
-                val away = heard is Heard.Trouble && !heard.reached
-                if (away) {
-                    if (field?.id != into) shelve() else ui.postDelayed(again, AGAIN)
-                } else {
-                    said.removeFirst()
-                    if (heard is Heard.Trouble && heard.unheard) Shelf.today(this, voice)
-                    land(heard, into)
-                }
-                if (state != Halo.Mood.LISTENING) paint(if (away) Halo.Mood.GONE else if (said.isEmpty()) Halo.Mood.WAITING else Halo.Mood.WORKING)
-                if (!away) ask()
-            }
-        }.start()
-    }
-
-    private val again = Runnable { ask() }
 
     /** The laptop has answered somebody else here. */
-    private val shelf: () -> Unit = { if (state == Halo.Mood.GONE && said.isEmpty() && Shelf.trouble == null) paint(Halo.Mood.WAITING) }
-
-    /** Nobody is waiting for the words in that field any more: into the day's document they go. */
-    private fun shelve() {
-        while (said.isNotEmpty()) Shelf.today(this, said.removeFirst().first)
-    }
+    private val shelf: () -> Unit = { if (state == Halo.Mood.GONE && !spoken.waits && Shelf.trouble == null) paint(Halo.Mood.WAITING) }
 
     private fun land(heard: Heard, into: String?) {
         when (heard) {
