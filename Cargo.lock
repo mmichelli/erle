@@ -2205,7 +2205,7 @@ dependencies = [
 
 [[package]]
 name = "erle-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cpal",
  "erle-core",
@@ -2220,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "erle-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "harper-core",
  "regex",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "erle-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "erle-core",
  "erle-vault",
@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "erle-phone"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "erle-core",
  "erle-tidy",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "erle-service"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anthropic",
  "arboard",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "erle-tidy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "erle-vault"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "erle-core",
  "serde_json",
