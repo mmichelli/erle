@@ -12,6 +12,7 @@ pub mod people;
 pub mod real;
 pub mod renewed;
 pub mod tidier;
+pub mod update;
 
 use axum::body::Body;
 use axum::extract::{Request, State};

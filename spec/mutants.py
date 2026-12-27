@@ -164,6 +164,22 @@ PEOPLE = [
  ("a request that is refused is not answered", "THEN \"in\" ELSE \"answered\"", "THEN \"in\" ELSE \"door\"", {"Answered", "AnsweredInTheEnd"}),
 ]
 
+UPDATE = [
+ ("it is put in while something is recorded", "tries[list] < MaxTries /\\ Quiet", "tries[list] < MaxTries /\\ memory = {}", {"NeverInTheMiddle", "NothingLost"}),
+ ("it is put in while what was typed is not written down", "tries[list] < MaxTries /\\ Quiet", "tries[list] < MaxTries /\\ doing = \"nothing\"", {"NeverInTheMiddle", "NothingLost"}),
+ ("the writer begins to speak, and it goes on", "/\\ going' = None /\\ tries' = (IF going = None THEN tries ELSE [tries EXCEPT ![going] = @ - 1])", "/\\ UNCHANGED <<going, tries>>", {"NeverInTheMiddle", "NothingLost"}),
+ ("what waits to be sent goes with the old one", "/\\ doing' = \"nothing\" /\\ memory' = {}\n           /\\ UNCHANGED <<broken, served, serves, list, file, given, tries, disk, came,", "/\\ doing' = \"nothing\" /\\ memory' = {} /\\ disk' = {}\n           /\\ UNCHANGED <<broken, served, serves, list, file, given, tries, came,", {"NothingLost"}),
+ ("a list that nobody signed is taken", "Look == /\\ served.signed /\\", "Look == /\\", {"OnlyOurs"}),
+ ("a file with another sum is put in", "Hand == /\\ file = \"right\"", "Hand == /\\ file # \"none\"", {"OnlyOurs"}),
+ ("an old release is offered as a new one", "served.v > here /\\ served.v # list", "served.v # here /\\ served.v # list", {"NeverBack"}),
+ ("the older of two lists is put in after the newer", "IF list > here THEN UNCHANGED <<list, file>> ELSE list' = None /\\ file' = \"none\"", "UNCHANGED list /\\ file' = \"none\"", {"NeverBack"}),
+ ("the one that worked is not put back", "here' = before /\\ before' = None", "here' = None /\\ before' = None", {"NeverBack"}),
+ ("one that fails is tried for ever", "given' = (file = \"right\") /\\ tries' = [tries EXCEPT ![list] = @ + 1]", "given' = (file = \"right\") /\\ tries' = tries", {"TriedEnough", "AnsweredInTheEnd"}),
+ ("a wrong file is fetched for ever", "/\\ file' = \"none\" /\\ tries' = [tries EXCEPT ![list] = @ + 1]", "/\\ file' = \"none\" /\\ tries' = tries", {"AnsweredInTheEnd"}),
+ ("one that was taken back counts as tried", "[tries EXCEPT ![going] = @ - 1])", "tries)", {"InTheEnd", "AnsweredInTheEnd"}),
+ ("a wrong file is kept", " /\\ WF_vars(Throw)", "", {"InTheEnd", "AnsweredInTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name.split("-")[0]], cwd=d, capture_output=True, text=True).stdout
@@ -188,7 +204,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Round", ROUND), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Round", ROUND), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE), ("Update", UPDATE))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.
