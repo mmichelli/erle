@@ -161,7 +161,7 @@ toast {{ margin-bottom: {COVERED}px; }}
 .blocks, .blocks row {{ background: transparent; }}
 textview.writing, textview.writing text {{ {text} line-height: normal; background: {sheet}; color: {ink}; caret-color: {ink}; }}
 .offer {{ {press} min-height: {line20}px; padding: {button}px {APART}px; border-radius: {PILL}px; }}
-.welcome {{ {title} margin-top: {PART}px; }}
+.welcome {{ {title} margin: {PART}px 0; }}
 headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .bar {{ {aside} color: {soft}; background: {sheet}; border: 1px solid {line}; min-height: {BUTTON}px; min-width: {LIST}px; padding: 0 {APART}px; border-radius: {ROUND}px; }}
 .footband {{ border-top: 1px solid {line}; }}

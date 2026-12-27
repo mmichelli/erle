@@ -40,9 +40,9 @@ pub fn next_level(level: u8) -> u8 {
 /// called, and the line under its title when it is open.
 pub fn setting(note: &str) -> (String, &'static str) {
     match note {
-        "Setup" => ("Setup".into(), ""),
-        "Style sheet" => ("Style sheet".into(), "heard = spelled"),
-        "Erle/Editor" => ("Editor's brief".into(), ""),
+        "Settings" => ("Settings".into(), ""),
+        "Style sheet" => ("Names and spellings".into(), "What Erle hears = how you spell it"),
+        "Erle/Editor" => ("Notes for the editor".into(), ""),
         kind => (kind.trim_start_matches("Templates/Writing/").to_string(), ""),
     }
 }
@@ -94,8 +94,8 @@ mod tests {
 
     #[test]
     fn the_notes_that_say_how_erle_behaves_are_called_what_they_are() {
-        assert_eq!(setting("Style sheet").0, "Style sheet");
-        assert_eq!(setting("Erle/Editor").0, "Editor's brief");
+        assert_eq!(setting("Style sheet").0, "Names and spellings");
+        assert_eq!(setting("Erle/Editor").0, "Notes for the editor");
         assert_eq!(setting("Templates/Writing/Board paper"), ("Board paper".into(), ""));
     }
 

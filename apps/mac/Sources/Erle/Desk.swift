@@ -4,24 +4,24 @@ import AppKit
 import AVFoundation
 
 enum Act: String, CaseIterable, Identifiable {
-    case speak = "Document: Speak into it, or stop"
-    case order = "Document: Order it, each part on one line, or read it again"
+    case speak = "Document: Start or stop talking"
+    case order = "Document: Start or stop reordering"
     case editor = "Document: Suggest changes"
-    case ask = "Document: Ask about these words, or the page"
-    case moveUp = "Part: Move up"
-    case moveDown = "Part: Move down"
-    case heading = "Part: Heading, a level deeper, or text again"
-    case cut = "Part: Cut"
-    case accept = "Offer: Take the first"
-    case keepMine = "Offer: Keep mine"
+    case ask = "Document: Ask for a change"
+    case moveUp = "Paragraph: Move up"
+    case moveDown = "Paragraph: Move down"
+    case heading = "Paragraph: Change heading level"
+    case cut = "Paragraph: Cut"
+    case accept = "Suggestion: Accept"
+    case keepMine = "Suggestion: Keep mine"
     case undo = "Undo"
     case redo = "Redo"
     case next = "Go: Next document"
     case previous = "Go: Previous document"
     case new = "New document"
-    case folder = "Choose the folder your notes are in"
-    case follow = "Keep this folder the same as another computer's"
-    case model = "Suggestions: Which model"
+    case folder = "Erle: Choose your notes folder"
+    case follow = "Erle: Sync with another computer"
+    case model = "Erle: Choose an AI editor"
     var id: String { rawValue }
     var keys: String {
         switch self {
@@ -200,9 +200,9 @@ final class Desk: ObservableObject {
         // A folder with loads of notes, and another computer they would all go to: ask first.
         if let server, let notes = Desk.notes(in: chosen), notes > Desk.loads {
             let ask = NSAlert()
-            ask.messageText = "\(notes.formatted()) notes in \(chosen.lastPathComponent)"
-            ask.informativeText = "They all go to \(server) as well."
-            ask.addButton(withTitle: "Use it")
+            ask.messageText = "Sync \(notes.formatted()) notes from \(chosen.lastPathComponent)?"
+            ask.informativeText = "They'll be copied to \(server) too."
+            ask.addButton(withTitle: "Sync")
             ask.addButton(withTitle: "Cancel")
             guard ask.runModal() == .alertFirstButtonReturn else { return }
         }
@@ -235,7 +235,7 @@ final class Desk: ObservableObject {
 
     /// How many notes are here and on the other computer, before the two folders become one.
     func counts(_ address: String, _ key: String) async throws -> (here: Int, there: Int) {
-        guard let service else { throw Trouble(why: "Erle's service is not running") }
+        guard let service else { throw Trouble(why: "Erle isn't running on this computer") }
         let said = try JSONSerialization.jsonObject(with: try await service.ask("/follow/ask", ["server": address, "key": key])) as? [String: Any]
         return ((said?["here"] as? Int) ?? 0, (said?["there"] as? Int) ?? 0)
     }
@@ -254,7 +254,7 @@ final class Desk: ObservableObject {
     /// Start the service beside the app, with its own key and this folder, and wait for it.
     private func serve() async {
         guard let folder, let program = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("erle-service") else { return }
-        guard let key = Settings.key(service: program) else { return tell("Erle's service could not be set up") }
+        guard let key = Settings.key(service: program) else { return tell("Couldn't set up Erle's service") }
         let port = Int(Settings.read()["ERLE_PORT"] ?? "") ?? 8439
         let service = Service(port: port, key: key)
         self.service = service
@@ -270,7 +270,7 @@ final class Desk: ObservableObject {
             run.environment = around
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
-            guard (try? run.run()) != nil else { return tell("Erle's service could not be started") }
+            guard (try? run.run()) != nil else { return tell("Couldn't start Erle's service") }
             child = run
             for _ in 0..<40 {
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -343,7 +343,7 @@ final class Desk: ObservableObject {
             if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil; unfold(name) }
             seen = await listing()?.changed?[name]
         } catch {
-            tell((error as? Trouble)?.why ?? "It could not be read")
+            tell((error as? Trouble)?.why ?? "Couldn't open that document")
         }
     }
 
@@ -358,11 +358,11 @@ final class Desk: ObservableObject {
             // Another document may have been opened meanwhile. This one is written all the same.
             guard open?.name == name else { return }
             open = doc
-            if doc.beside == true { tell("That part had changed. Yours is beside it") }
+            if doc.beside == true { tell("That part had changed, so both versions are there") }
             if let then { selected = then }
             seen = await listing()?.changed?[name]
         } catch {
-            tell((error as? Trouble)?.why ?? "It could not be changed")
+            tell((error as? Trouble)?.why ?? "Couldn't save that change")
             if open?.name == name { await show(name, keep: true) }
         }
     }
@@ -444,7 +444,7 @@ final class Desk: ObservableObject {
             if self.offer?.edited == true { reveal() }
             seen = await listing()?.changed?[name]
         } catch {
-            tell((error as? Trouble)?.why ?? "It could not be changed")
+            tell((error as? Trouble)?.why ?? "Couldn't save that change")
             await show(name, keep: true)
         }
     }
@@ -484,9 +484,9 @@ final class Desk: ObservableObject {
             let all = try JSONDecoder().decode(Read.self, from: try await service.ask("/doc/edit", ["name": name])).suggestions
             // Another document may be open by now, or no model chosen any more.
             if open?.name == name, model != nil { think { $0.suggested(all, about: doc.blocks) } }
-            if asked { offering.editing.isEmpty ? tell("Nothing to suggest") : reveal() }
+            if asked { offering.editing.isEmpty ? tell("No suggestions") : reveal() }
         } catch {
-            if asked { tell((error as? Trouble)?.why ?? "The editor did not answer") }
+            if asked { tell((error as? Trouble)?.why ?? "The editor didn't answer") }
         }
         reading = false
         if unread { readSoon() }
@@ -505,7 +505,7 @@ final class Desk: ObservableObject {
     /// Have this model read from now on. It is asked to read a line first, so that what is
     /// written down is known to work.
     func use(_ address: String, _ name: String, _ key: String) async throws {
-        guard let service else { throw Trouble(why: "Erle's service is not running") }
+        guard let service else { throw Trouble(why: "Erle isn't running on this computer") }
         _ = try await service.ask("/editor/ask", ["address": address, "model": name, "key": key])
         await readBy([address, name, key])
         choosing = false
@@ -519,7 +519,7 @@ final class Desk: ObservableObject {
             Settings.set(name, chosen.flatMap { $0[at].isEmpty ? nil : $0[at] })
         }
         if chosen == nil { model = nil }
-        if child == nil { tell("Start Erle's service again") } else { await restart() }
+        if child == nil { tell("Restart Erle's service to use it") } else { await restart() }
         await whoReads()
     }
 
@@ -564,17 +564,17 @@ final class Desk: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             pairing = true
         case .accept:
-            guard let offer, let first = offer.answer?.moves == true ? "" : offer.found.offers.first else { return tell("Nothing is offered") }
+            guard let offer, let first = offer.answer?.moves == true ? "" : offer.found.offers.first else { return tell("There's no suggestion here") }
             take(first)
         case .keepMine:
-            guard offer != nil else { return tell("Nothing is offered") }
+            guard offer != nil else { return tell("There's no suggestion here") }
             keep()
         case .undo, .redo:
             await flush(leaving: false)
             let what = act == .undo ? "undo" : "redo"
             await change([what: [String: Any]()])
         case .moveUp, .moveDown:
-            guard let blocks = open?.blocks, let part, let at = blocks.firstIndex(of: part) else { return tell("Select a part first") }
+            guard let blocks = open?.blocks, let part, let at = blocks.firstIndex(of: part) else { return tell("Click in a paragraph first") }
             // After the one before the one before it, or after the next.
             let after: Any
             if act == .moveUp {
@@ -586,10 +586,10 @@ final class Desk: ObservableObject {
             }
             await change(["move": ["id": part.id, "after": after]], was: part.text, then: part.id)
         case .heading:
-            guard let part else { return tell("Select a part first") }
+            guard let part else { return tell("Click in a paragraph first") }
             await change(["promote": ["id": part.id, "level": (part.level + 1) % 4]], was: part.text, then: part.id)
         case .cut:
-            guard let part else { return tell("Select a part first") }
+            guard let part else { return tell("Click in a paragraph first") }
             await change(["cut": ["id": part.id]], was: part.text)
         }
     }
@@ -659,7 +659,7 @@ final class Desk: ObservableObject {
                 await list()
                 await show(name)
             } catch {
-                tell((error as? Trouble)?.why ?? "It could not be made")
+                tell((error as? Trouble)?.why ?? "Couldn't create that document")
             }
         }
     }
@@ -698,9 +698,9 @@ final class Desk: ObservableObject {
             let all = try JSONDecoder().decode(Answers.self, from: try await service.ask("/doc/ask", ["name": doc.name, "marks": places, "note": note])).suggestions
             guard open?.name == doc.name else { return }
             think { $0.answered(all, about: doc.blocks) }
-            offer?.answer == nil ? tell("Nothing to suggest") : reveal()
+            offer?.answer == nil ? tell("No suggestions") : reveal()
         } catch {
-            tell((error as? Trouble)?.why ?? "The editor did not answer")
+            tell((error as? Trouble)?.why ?? "The editor didn't answer")
         }
     }
 
@@ -714,18 +714,18 @@ final class Desk: ObservableObject {
             self.recorder = nil
             listening = false
             defer { try? FileManager.default.removeItem(at: wav) }
-            guard let heard = try? Data(contentsOf: wav) else { return tell("Nothing was heard") }
+            guard let heard = try? Data(contentsOf: wav) else { return tell("Didn't catch that. Try again") }
             if asking != nil {
                 // It is about the page, and not in it.
                 struct Said: Decodable { let text: String }
                 do {
                     let said = try JSONDecoder().decode(Said.self, from: try await service.ask("/transcribe", recording: heard)).text
                     guard asking != nil else { return }
-                    guard !said.isEmpty else { return tell("Nothing was heard") }
+                    guard !said.isEmpty else { return tell("Didn't catch that. Try again") }
                     wish = (wish + " " + said).trimmingCharacters(in: .whitespaces)
                     await send()
                 } catch {
-                    tell((error as? Trouble)?.why ?? "Nothing was heard")
+                    tell((error as? Trouble)?.why ?? "Didn't catch that. Try again")
                 }
                 return
             }
@@ -733,7 +733,7 @@ final class Desk: ObservableObject {
             do {
                 struct Later: Decodable { let later: Bool }
                 let said = try await service.ask("/doc/say?name=\(Service.percent(name))\(after)&later=1", recording: heard)
-                if (try? JSONDecoder().decode(Later.self, from: said)) != nil { return tell("Not heard yet") }
+                if (try? JSONDecoder().decode(Later.self, from: said)) != nil { return tell("Recording saved. Erle will write it up as soon as it can") }
                 let doc = try JSONDecoder().decode(Doc.self, from: said)
                 guard open?.name == name else { return }
                 // The place moves on, so that what is said next goes after this.
@@ -741,13 +741,13 @@ final class Desk: ObservableObject {
                 if selected != nil, new != open?.blocks.map(\.id).max() { selected = new }
                 open = doc
             } catch {
-                tell((error as? Trouble)?.why ?? "Nothing was heard")
+                tell((error as? Trouble)?.why ?? "Didn't catch that. Try again")
             }
             return
         }
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { return tell("The microphone is not allowed") }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { return tell("Erle isn't allowed to use the microphone") }
         let how: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]
-        guard let started = try? AVAudioRecorder(url: wav, settings: how), started.record() else { return tell("The microphone could not be opened") }
+        guard let started = try? AVAudioRecorder(url: wav, settings: how), started.record() else { return tell("Couldn't open the microphone") }
         recorder = started
         listening = true
         // One that ends by itself is not shown as listening. What it heard is kept.

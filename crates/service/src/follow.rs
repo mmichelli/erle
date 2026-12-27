@@ -152,10 +152,10 @@ impl Follow {
                 self.settled.clear();
                 for memory in [&base, &erle.join("sent")] {
                     if memory.exists() {
-                        std::fs::remove_dir_all(memory).map_err(|_| "this folder cannot be written in")?;
+                        std::fs::remove_dir_all(memory).map_err(|_| "Erle can't save to this folder")?;
                     }
                 }
-                std::fs::create_dir_all(&erle).and_then(|()| std::fs::write(&with, folder)).map_err(|_| "this folder cannot be written in")?;
+                std::fs::create_dir_all(&erle).and_then(|()| std::fs::write(&with, folder)).map_err(|_| "Erle can't save to this folder")?;
             }
         }
         Ok(Vault { root: base }.every().into_keys().collect())
@@ -327,7 +327,7 @@ impl Http {
     /// Send this as it is, a recording for one. A server that is not there is not waited for.
     pub(crate) fn send(&self, path: &str, body: &[u8], patience: Duration) -> Result<(u16, serde_json::Value), String> {
         if !may_go_to(&self.address) {
-            return Err("the server's address needs https".into());
+            return Err("the address has to start with https://".into());
         }
         let asked = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).timeout_connect(Some(Duration::from_secs(3))).build();
         let mut answer = asked.header("X-Erle-Key", &self.key).send(body).map_err(|_| "out of reach".to_string())?;
@@ -337,7 +337,7 @@ impl Http {
     /// Ask, and wait this long for the answer.
     pub(crate) fn ask_for(&self, path: &str, body: serde_json::Value, patience: Duration) -> Result<(u16, serde_json::Value), String> {
         if !may_go_to(&self.address) {
-            return Err("the server's address needs https".into());
+            return Err("the address has to start with https://".into());
         }
         let mut answer = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).build().header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
         let code = answer.status().as_u16();
@@ -353,7 +353,7 @@ impl Server for Http {
             200 => {}
             401 | 403 => return Err("the key is not the server's".into()),
             404 => return Err("the server is an older Erle".into()),
-            _ => return Err(format!("the server answered {code}")),
+            _ => return Err(format!("something went wrong on the server ({code})")),
         }
         let changed = said.get("notes").and_then(|c| c.as_object()).ok_or("the server is an older Erle")?;
         Ok(Listing {

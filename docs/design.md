@@ -245,7 +245,7 @@ grammar check, and sends nothing anywhere.
   server's, with the server's brief, and has nothing to set up. `ERLE_EDITOR=1` alone still signs
   in as the Claude API does (`ant auth login`, or `ANTHROPIC_API_KEY`).
 - **Off unless one is chosen.** A model that is not on this machine is the one thing in Erle that
-  sends words off it. The service says at the start where they go, Setup says it too, and they go
+  sends words off it. The service says at the start where they go, Settings says it too, and they go
   in the clear only on a private network.
 - **Four sorts, and nothing else is shown:** correction, query, word, order.
 - **The model is not trusted.** A suggestion is dropped when its words are not in the text or are

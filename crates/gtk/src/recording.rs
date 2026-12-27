@@ -11,8 +11,8 @@ pub struct Recording(std::process::Child);
 impl Recording {
     /// Open the microphone, into `wav`.
     pub fn start(wav: &Path) -> Result<Recording, String> {
-        let (program, args) = crate::client::recorder(crate::client::have, wav).ok_or("No recorder was found: install pipewire, alsa-utils or ffmpeg")?;
-        std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn().map(Recording).map_err(|_| "The microphone could not be opened".into())
+        let (program, args) = crate::client::recorder(crate::client::have, wav).ok_or("To record, install pipewire, alsa-utils or ffmpeg")?;
+        std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn().map(Recording).map_err(|_| "Couldn't open the microphone".into())
     }
 
     /// It ended by itself: the microphone could not be opened, or was unplugged.
@@ -36,7 +36,7 @@ impl Recording {
         let ended = self.0.wait().is_ok();
         // Longer than the head of the file, or there is no sound in it.
         let heard = std::fs::metadata(wav).is_ok_and(|file| file.len() > 44);
-        (ended && heard).then_some(()).ok_or_else(|| "The microphone could not be opened".into())
+        (ended && heard).then_some(()).ok_or_else(|| "Couldn't open the microphone".into())
     }
 }
 
@@ -48,7 +48,7 @@ mod own {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
 
-    const SHUT: &str = "The microphone could not be opened";
+    const SHUT: &str = "Couldn't open the microphone";
     /// Nobody speaks for longer than this in one go. A microphone left open does not fill the
     /// memory.
     const MINUTES: usize = 30;
@@ -105,12 +105,12 @@ mod own {
             if heard.is_empty() {
                 return Err(SHUT.into());
             }
-            std::fs::write(to, wav::file(&wav::heard(&heard, self.voices, self.rate))).map_err(|_| "Nothing could be recorded".into())
+            std::fs::write(to, wav::file(&wav::heard(&heard, self.voices, self.rate))).map_err(|_| "That didn't record. Try again".into())
         }
     }
 
     fn listen(into: Arc<Mutex<Vec<f32>>>, lost: Arc<AtomicBool>) -> Result<(cpal::Stream, usize, u32), String> {
-        let device = cpal::default_host().default_input_device().ok_or("No microphone was found")?;
+        let device = cpal::default_host().default_input_device().ok_or("Couldn't find a microphone")?;
         let how = device.default_input_config().map_err(|_| SHUT)?;
         let (voices, rate) = (usize::from(how.channels()), how.sample_rate());
         let most = voices * rate as usize * 60 * MINUTES;

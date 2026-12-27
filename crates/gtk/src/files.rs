@@ -163,9 +163,9 @@ impl Ui {
         let Some(root) = self.vault.borrow().as_ref().map(|v| v.root.clone()) else { return };
         self.list();
         let palette = Palette::new(&match &naming {
-            Naming::Document => "Find or new".to_string(),
+            Naming::Document => "Find or create a document".to_string(),
             Naming::From(kind) => format!("New {}", kind.to_lowercase()),
-            Naming::Kind => "New kind of document".to_string(),
+            Naming::Kind => "Name your template".to_string(),
         }, "files");
         let hits: Rc<RefCell<Vec<Hit>>> = Rc::default();
         // Counts what was typed: an answer to what was typed before is let go.

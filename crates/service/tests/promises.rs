@@ -589,7 +589,7 @@ async fn a_document_is_a_note_and_changes_are_lines() {
     assert_eq!(std::fs::read_to_string(desk.notes().join("Pricing.md")).unwrap(), "# Ask\n\nthe list goes out friday\n\n# Numbers\n");
 
     let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"rework": {"id": 2, "text": "The full list goes out Friday.", "kind": "repaired"}}})).await;
-    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would bring a word you did not say")));
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would add a word you didn't say")));
 
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
     assert!(listed["changed"]["Pricing"].as_u64().is_some_and(|at| at > 1_600_000_000_000), "{listed}");
@@ -636,7 +636,7 @@ async fn a_note_changed_in_obsidian_is_by_hand_and_undo_stops_there() {
     assert_eq!(doc["blocks"][0]["kind"], "by hand");
     assert_eq!(doc["whose"]["by hand"], 4);
     let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"undo": {}}})).await;
-    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("there is nothing of Erle's to take back")));
+    assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("there's nothing to undo")));
     assert_eq!(std::fs::read_to_string(desk.notes().join("Pricing.md")).unwrap(), "It's a long list.\n", "the hand edit stands");
 
     desk.ask("/doc/change", add("and the totals")).await;

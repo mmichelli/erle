@@ -51,13 +51,13 @@ impl Refused {
     /// Why not, in words a screen can show.
     pub fn why(self) -> &'static str {
         match self {
-            Refused::NoSuchBlock => "that is not there any more",
-            Refused::Empty => "there is nothing to put there",
-            Refused::NotYourWords => "that would bring a word you did not say",
+            Refused::NoSuchBlock => "that's no longer there",
+            Refused::Empty => "there's nothing to add",
+            Refused::NotYourWords => "that would add a word you didn't say",
             Refused::ByHand => "you changed that by hand",
-            Refused::NothingToUndo => "there is nothing of Erle's to take back",
-            Refused::NothingToRedo => "there is nothing to put back",
-            Refused::Properties => "the note's properties are changed in the note itself",
+            Refused::NothingToUndo => "there's nothing to undo",
+            Refused::NothingToRedo => "there's nothing to redo",
+            Refused::Properties => "you can only change properties in the note itself",
         }
     }
 }

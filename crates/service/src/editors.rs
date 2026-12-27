@@ -96,7 +96,7 @@ impl Chat {
             if may_go_to(&plain) { plain } else { format!("https://{typed}") }
         };
         if host(&address).is_empty() || !may_go_to(&address) {
-            return Err("the address needs https".into());
+            return Err("the address has to start with https://".into());
         }
         if !address.contains("/chat/completions") {
             if address.ends_with(host(&address)) {
@@ -116,7 +116,7 @@ impl Chat {
             request = request.header("Authorization", format!("Bearer {key}"));
         }
         let mut answer = request.send_json(ask).map_err(|e| match e {
-            ureq::Error::Timeout(_) => "it took too long".to_string(),
+            ureq::Error::Timeout(_) => "it took too long to answer".to_string(),
             _ => "out of reach".to_string(),
         })?;
         Ok((answer.status().as_u16(), answer.body_mut().read_json().unwrap_or_default()))
@@ -156,7 +156,7 @@ fn said(message: &Value) -> String {
 fn reading(said: &str) -> Result<Vec<Raw>, String> {
     let said = said.rsplit("</think>").next().unwrap_or(said);
     let json = said.find('{').zip(said.rfind('}')).and_then(|(from, to)| said.get(from..=to)).unwrap_or("");
-    serde_json::from_str::<Reading>(json).map(Into::into).map_err(|_| "the model cannot answer as an editor".into())
+    serde_json::from_str::<Reading>(json).map(Into::into).map_err(|_| "this AI can't work as an editor. Try another model".into())
 }
 
 impl Editor for Chat {
@@ -178,16 +178,16 @@ impl Editor for Chat {
         }
         match code {
             200 => {}
-            401 | 403 => return Err("the key was refused".into()),
-            402 => return Err("the account is out of credit".into()),
+            401 | 403 => return Err("the AI didn't accept that key".into()),
+            402 => return Err("your AI account is out of credit".into()),
             404 => return Err(format!("{} is not there", self.model)),
-            429 => return Err("the account is over its limit".into()),
-            _ => return Err(format!("it answered {code}")),
+            429 => return Err("your AI account has hit its limit. Try again later".into()),
+            _ => return Err(format!("something went wrong with the AI ({code})")),
         }
         let choice = &answer["choices"][0];
         match choice["finish_reason"].as_str() {
-            Some("length") => Err("the editor's answer was cut off".into()),
-            Some("content_filter") => Err("the editor declined to read this".into()),
+            Some("length") => Err("the editor's answer was cut short".into()),
+            Some("content_filter") => Err("the editor wouldn't read this".into()),
             _ => reading(&said(&choice["message"])),
         }
     }
@@ -219,12 +219,12 @@ impl Editor for SignedIn {
         let params = MessageCreateParams::new(self.model.as_str(), [MessageParam::user(fenced(text, request))], 16000).system(brief.to_string());
         let reply = self.runtime.block_on(async { self.client.messages().parse::<Reading>(params).await }).map_err(unread)?;
         match reply.message.stop_reason {
-            Some(StopReason::Refusal) => return Err("the editor declined to read this".into()),
-            Some(StopReason::MaxTokens) => return Err("the editor's answer was cut off".into()),
+            Some(StopReason::Refusal) => return Err("the editor wouldn't read this".into()),
+            Some(StopReason::MaxTokens) => return Err("the editor's answer was cut short".into()),
             _ => {}
         }
         // Why it could not be read may quote the text, and this is logged.
-        reply.parsed_output.map(Into::into).map_err(|_| "the model did not answer as an editor".into())
+        reply.parsed_output.map(Into::into).map_err(|_| "the editor's answer made no sense. Try again".into())
     }
 }
 
@@ -235,11 +235,11 @@ impl Theirs {
     fn ask(&self, path: &str, body: Value) -> Result<Value, String> {
         match self.0.ask_for(path, body, PATIENCE + Duration::from_secs(5))? {
             (200, said) => Ok(said),
-            (503, said) if said["error"] == NO_SIGN_IN => Err("the server is not signed in to its model".into()),
+            (503, said) if said["error"] == NO_SIGN_IN => Err("the server isn't signed in to its AI".into()),
             (503, _) => Err(NONE.into()),
             (401 | 403, _) => Err("the key is not the server's".into()),
             (404, _) => Err("the server is an older Erle".into()),
-            (code, said) => Err(said["error"].as_str().map_or_else(|| format!("the server answered {code}"), String::from)),
+            (code, said) => Err(said["error"].as_str().map_or_else(|| format!("something went wrong on the server ({code})"), String::from)),
         }
     }
 }

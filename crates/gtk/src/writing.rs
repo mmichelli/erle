@@ -513,7 +513,7 @@ impl Ui {
         }
         for offer in now.offers.iter().take(3) {
             let (on, taken) = (self.clone(), offer.clone());
-            self.press(if offer.is_empty() { "Leave out" } else { offer }, move || on.take(&taken));
+            self.press(if offer.is_empty() { "Remove" } else { offer }, move || on.take(&taken));
         }
         let on = self.clone();
         self.press("Keep mine", move || on.keep());
@@ -652,7 +652,7 @@ impl Ui {
         let text = self.sheet.text();
         let marks: Vec<(usize, usize)> = self.sheet.selected().into_iter().collect();
         let field = gtk::Entry::builder().width_chars(44).has_frame(false).build();
-        field.update_property(&[gtk::accessible::Property::Label("What do you want there?")]);
+        field.update_property(&[gtk::accessible::Property::Label("What would you like changed?")]);
         self.bare();
         self.offered.replace(None);
         self.foot.set_visible(true);
@@ -694,7 +694,7 @@ impl Ui {
         if marks.is_empty() && note.is_empty() {
             return;
         }
-        let (Some(name), Some(service)) = (self.open.borrow().clone(), service()) else { return self.say("Erle's service is not set up on this laptop") };
+        let (Some(name), Some(service)) = (self.open.borrow().clone(), service()) else { return self.say("Set Erle up in Settings first") };
         self.unask();
         self.sheet.unselect();
         named(&self.editor, "Reading");
@@ -717,10 +717,10 @@ impl Ui {
                     let none = all.is_empty();
                     on.offering.borrow_mut().suggested(all, !none);
                     on.check();
-                    if none { on.say("Nothing to suggest") } else { on.in_view() }
+                    if none { on.say("No suggestions") } else { on.in_view() }
                 }
                 Ok(Err(why)) => on.say(&why),
-                Err(_) => on.say("The editor did not answer"),
+                Err(_) => on.say("The editor didn't answer"),
             }
         });
     }
@@ -732,7 +732,7 @@ impl Ui {
         let service = if asked { service() } else { self.server() };
         let Some(service) = service else {
             if asked {
-                self.say("Erle's service is not set up on this laptop");
+                self.say("Set Erle up in Settings first");
             }
             return;
         };
@@ -769,13 +769,13 @@ impl Ui {
                     on.offering.borrow_mut().suggested(all, asked);
                     on.check();
                     if asked && !on.offering.borrow().any() {
-                        on.say("Nothing to suggest");
+                        on.say("No suggestions");
                     } else if asked {
                         on.in_view();
                     }
                 }
                 Ok(Err(why)) if asked => on.say(&why),
-                Err(_) if asked => on.say("The editor did not answer"),
+                Err(_) if asked => on.say("The editor didn't answer"),
                 _ => {}
             }
             on.read_soon();

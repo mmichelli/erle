@@ -69,5 +69,5 @@ say=$!
 more() { [ "$(xdotool search --onlyvisible --name '^Erle$' | wc -l)" -gt "$before" ]; }
 wait_for more; [ -z "${SHOT:-}" ] || { sleep 1; import -window root "$SHOT"; }
 if wait $say; then echo "it said it had worked"; exit 1; else [ $? = 1 ]; fi
-grep -q "microphone could not be opened" "$T/say.log"; echo "and without a microphone it says so"
+grep -q "Couldn't open the microphone" "$T/say.log"; echo "and without a microphone it says so"
 if grep -i "panicked\|critical" "$T/app.log"; then exit 1; fi
