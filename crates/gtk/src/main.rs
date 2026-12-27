@@ -4,7 +4,9 @@
 //!
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod client;
+mod engine;
 mod files;
 mod keys;
 mod marks;
@@ -564,7 +566,10 @@ impl Ui {
         if !self.leave() {
             return;
         }
-        self.vault.replace(Some(Vault { root }));
+        self.vault.replace(Some(Vault { root: root.clone() }));
+        if cfg!(windows) {
+            self.attend(&root);
+        }
         self.clear();
         self.empty();
         self.unfolded.borrow_mut().clear();
@@ -807,7 +812,7 @@ fn build(app: &adw::Application) {
 /// writer alone, and never written over.
 fn first_settings(file: &std::path::Path, folder: Option<&str>) -> Result<(), String> {
     use std::io::Write;
-    let made = std::process::Command::new("erle").arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
+    let made = engine::program().arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
     let key = String::from_utf8_lossy(&made.stdout).trim().to_string();
     if !made.status.success() || key.len() < 20 {
         return Err("A key could not be made".into());

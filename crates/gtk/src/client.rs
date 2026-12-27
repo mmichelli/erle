@@ -31,6 +31,17 @@ pub fn setting(env: &str, name: &str) -> Option<String> {
         .map(|(_, v)| unquoted(v))
 }
 
+/// Every setting in the service's file, for the service to be started with.
+pub fn settings(env: &str) -> Vec<(String, String)> {
+    env.lines()
+        .map(|l| l.trim_start().strip_prefix("export ").unwrap_or(l.trim_start()))
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(name, value)| (name.trim().to_string(), unquoted(value)))
+        .filter(|(name, _)| !name.is_empty())
+        .collect()
+}
+
 /// A value as systemd reads it: quotes taken off, and inside double quotes a backslash
 /// stands for the character after it.
 fn unquoted(value: &str) -> String {
@@ -253,6 +264,13 @@ mod tests {
             String::from_utf8_lossy(&asked).to_string()
         });
         (Service { host: "127.0.0.1".into(), port, key: "right".into() }, seen)
+    }
+
+    #[test]
+    fn the_service_is_started_with_every_setting_as_it_was_written() {
+        let env = set(&set("# mine\nexport ERLE_KEY='k'\n", "ERLE_FOLDER", Some(r"C:\Users\Ada\My notes")), "ERLE_PORT", Some("8439"));
+        let all: Vec<(String, String)> = [("ERLE_KEY", "k"), ("ERLE_FOLDER", r"C:\Users\Ada\My notes"), ("ERLE_PORT", "8439")].map(|(n, v)| (n.into(), v.into())).into();
+        assert_eq!(settings(&env), all);
     }
 
     #[test]

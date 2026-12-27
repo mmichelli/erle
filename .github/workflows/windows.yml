@@ -30,7 +30,7 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
             unzip
-      - run: cargo build --release -p erle-app
+      - run: cargo build --release -p erle-app -p erle-service
       - run: packaging/windows/bundle.sh
       - name: Open it from its own folder, with nothing else in reach, and take a picture
         run: |
@@ -43,6 +43,25 @@ jobs:
           echo "APP-LOG"; tail -20 /tmp/app.log
           tasklist | grep -i "Erle.exe"
           ! grep -q "couldn't load font" /tmp/app.log
+          # The app has set up its service, and started it, with nobody asked anything.
+          settings="$(cygpath -u "$APPDATA")/erle/env"
+          key=$(sed -n 's/^ERLE_KEY=//p' "$settings" | tr -d '"\r')
+          ask() { curl -sS -X POST -H "X-Erle-Key: $1" -H "Content-Type: application/json" -d "$4" "http://127.0.0.1:$2$3"; echo; }
+          ask "$key" 8439 /docs '{}' | grep "Board paper"
+          # Another computer to follow: what is there comes here, and a rename here is one there.
+          mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
+          PATH="/c/Windows/System32:/c/Windows" ERLE_KEY=other ERLE_PORT=8451 ERLE_FOLDER="$(cygpath -m /tmp/other)" ./target/Erle-windows/bin/erle-service.exe > /tmp/other.log 2>&1 &
+          sleep 3
+          ask "$key" 8439 /follow/set '{"server":"127.0.0.1:8451","key":"other"}'
+          sleep 10; ask "$key" 8439 /follow '{}'
+          test -f "/tmp/vault/From there.md"; test -f "/tmp/other/Board paper.md"
+          mv "/tmp/vault/From there.md" "/tmp/vault/Renamed here.md"
+          sleep 10; test -f "/tmp/other/Renamed here.md"; test ! -e "/tmp/other/From there.md"; test -f "/tmp/other/.trash/From there.md"
+          # The app is ended the hard way, and its service with it. The other one goes on.
+          tasklist | grep -ic "erle-service.exe" | grep -qx 2
+          taskkill //F //IM Erle.exe; sleep 4
+          tasklist | grep -ic "erle-service.exe" | grep -qx 1
+          ! ask "$key" 8439 /docs '{}'
       - uses: actions/upload-artifact@v4
         with:
           name: Erle-windows
