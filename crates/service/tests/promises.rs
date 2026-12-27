@@ -1245,6 +1245,21 @@ async fn a_key_opens_from_when_it_is_given_until_it_is_taken_back() {
 }
 
 #[tokio::test]
+async fn a_person_may_have_several_devices_and_is_out_with_all_of_them() {
+    let d = desk(Setup::default());
+    for (name, key) in [("Kari", "her-phone"), ("kari", "her-laptop"), ("Ola", "olas")] {
+        d.people().add(name, key).unwrap();
+    }
+    assert_eq!(d.people().names().unwrap(), ["Kari", "Ola"]);
+    d.asks("/follow/write", "her-phone", serde_json::json!({"name": "Plan", "was": "", "now": "From the phone."})).await;
+    assert_eq!(d.asks("/follow/text", "her-laptop", serde_json::json!({"name": "Plan"})).await.1["text"], "From the phone.");
+    d.people().remove("Kari").unwrap();
+    for (key, stands) in [("her-phone", StatusCode::FORBIDDEN), ("her-laptop", StatusCode::FORBIDDEN), ("olas", StatusCode::OK)] {
+        assert_eq!(d.asks("/docs", key, serde_json::json!({})).await.0, stands);
+    }
+}
+
+#[tokio::test]
 async fn a_guest_has_their_own_names_and_their_words_are_never_logged() {
     let d = desk(Setup { log_text: true, ..Setup::default() });
     let (_, folder) = d.people().add("Kari", "karis").unwrap();

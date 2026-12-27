@@ -3,14 +3,20 @@
 //! share what hears, tidies and reads, and nothing they write. What this promises is in
 //! `spec/People.tla`.
 //!
+//! Nobody types a key. It comes in an invitation, `erle://<address>/<key>`, shown as a code for a
+//! phone's camera. Each invitation has a key of its own, so that a person may have several
+//! devices, and none of them had to be told another's.
+//!
 //! The file that says who they are holds what each key is known by, and no key.
 
 use crate::near::Near;
 use crate::{short, App};
 use erle_core::pipe::Keys;
 use erle_core::typing::Landed;
+use qrcodegen::{QrCode, QrCodeEcc};
 use std::collections::HashMap;
 use std::io::Write;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -23,7 +29,7 @@ pub struct People {
     /// Where their folders are, each under its person's name.
     home: PathBuf,
     finds: Option<Finds>,
-    /// Those who have been here since this started, by what their key is known by.
+    /// Those who have been here since this started, by name.
     here: Mutex<HashMap<String, Arc<App>>>,
 }
 
@@ -50,6 +56,11 @@ fn places() -> Option<(PathBuf, PathBuf)> {
     let settings = set("XDG_CONFIG_HOME").or_else(|| windows("APPDATA")).or_else(|| Some(set("HOME")?.join(".config")))?;
     let kept = set("XDG_DATA_HOME").or_else(|| windows("LOCALAPPDATA")).or_else(|| Some(set("HOME")?.join(".local/share")))?;
     Some((settings.join("erle/people"), kept.join("erle/people")))
+}
+
+/// The folder the service's settings are in.
+pub fn settings() -> Option<PathBuf> {
+    places()?.0.parent().map(Path::to_path_buf)
 }
 
 /// A name that can be a folder's, on any computer.
@@ -98,15 +109,23 @@ impl People {
     }
 
     pub fn names(&self) -> Result<Vec<String>, String> {
-        Ok(self.read()?.into_iter().map(|(_, name)| name).collect())
+        let mut names: Vec<String> = Vec::new();
+        for (_, name) in self.read()? {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        Ok(names)
     }
 
-    /// Their name as it is written down, and where their notes are. Notes from before are theirs.
+    /// One more key for this person, who is there from now on if they were not. Their name as it
+    /// is written down, and where their notes are: notes from before are theirs.
     pub fn add(&self, name: &str, key: &str) -> Result<(String, PathBuf), String> {
-        let name = named(name)?;
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut name = named(name)?;
         let mut all = self.read()?;
         if let Some((_, there)) = all.iter().find(|(_, n)| same(n, &name)) {
-            return Err(format!("{there} is there already."));
+            name = there.clone();
         }
         let folder = self.home.join(&name);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
@@ -115,11 +134,12 @@ impl People {
         Ok((name, folder))
     }
 
-    /// Their key opens nothing from now on. Their notes stay.
+    /// None of their keys opens anything from now on. Their notes stay.
     pub fn remove(&self, name: &str) -> Result<(String, PathBuf), String> {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let mut all = self.read()?;
-        let at = all.iter().position(|(_, n)| same(n, name.trim())).ok_or_else(|| format!("{} is not there.", name.trim()))?;
-        let (_, name) = all.remove(at);
+        let (_, name) = all.iter().find(|(_, n)| same(n, name.trim())).cloned().ok_or_else(|| format!("{} is not there", name.trim()))?;
+        all.retain(|(_, n)| *n != name);
         self.write(&all)?;
         let folder = self.home.join(&name);
         Ok((name, folder))
@@ -134,9 +154,9 @@ impl People {
             Vec::new()
         });
         let mut here = self.here.lock().unwrap_or_else(PoisonError::into_inner);
-        here.retain(|known, _| all.iter().any(|(mark, _)| mark == known));
+        here.retain(|known, _| all.iter().any(|(_, name)| name == known));
         let (_, name) = all.iter().find(|(known, _)| *known == mark)?;
-        if let Some(app) = here.get(&mark) {
+        if let Some(app) = here.get(name) {
             return Some(app.clone());
         }
         // Their notes would be the owner's too.
@@ -146,7 +166,7 @@ impl People {
         }
         let folder = self.home.join(name);
         let app = Arc::new(App {
-            key: key.to_string(),
+            key: String::new(),
             log_text: false,
             names: folder.join("Style sheet.md"),
             house: folder.join("Erle/Editor.md"),
@@ -157,9 +177,54 @@ impl People {
             people: None,
             ..owner.clone()
         });
-        here.insert(mark, app.clone());
+        here.insert(name.clone(), app.clone());
         Some(app)
     }
+}
+
+/// A change reads the file and writes it, one at a time.
+static TURN: Mutex<()> = Mutex::new(());
+
+pub fn key() -> String {
+    use base64::Engine;
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).expect("the system has random numbers");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// This computer's address on a VPN such as Tailscale, which encrypts what goes there, if it is
+/// on one. Asking which way it would send sends nothing.
+pub fn on_a_vpn() -> Option<IpAddr> {
+    let out = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    out.connect("100.100.100.100:53").ok()?;
+    match out.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]) => Some(IpAddr::V4(ip)),
+        _ => None,
+    }
+}
+
+/// Where another device reaches this one, listening as it does (`bind:port`). None if it does not.
+pub fn reached(here: &str) -> Option<String> {
+    let (host, port) = here.rsplit_once(':')?;
+    let alone = host == "localhost" || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    let everywhere = host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_unspecified());
+    match (alone, everywhere) {
+        (true, _) => None,
+        (_, true) => on_a_vpn().map(|ip| format!("{ip}:{port}")),
+        // An address of the newer kind, as it was set, has no brackets.
+        _ if host.contains(':') && !host.starts_with('[') => Some(format!("[{host}]:{port}")),
+        _ => Some(here.to_string()),
+    }
+}
+
+pub fn invitation(address: &str, key: &str) -> String {
+    format!("erle://{address}/{key}")
+}
+
+/// The code for a camera: a line for each row, `#` where it is dark.
+pub fn code(text: &str) -> Vec<String> {
+    let Ok(code) = QrCode::encode_text(text, QrCodeEcc::Medium) else { return Vec::new() };
+    (0..code.size()).map(|y| (0..code.size()).map(|x| if code.get_module(x, y) { '#' } else { ' ' }).collect()).collect()
 }
 
 fn within(inner: &Path, outer: &Path) -> bool {
@@ -181,7 +246,8 @@ mod tests {
         let all = people(&dir);
         assert_eq!(all.names(), Ok(vec![]));
         assert_eq!(all.add(" Kari  Nes ", "a-key-of-hers"), Ok(("Kari Nes".into(), dir.path().join("kept/Kari Nes"))));
-        assert!(all.add("kari nes", "another").is_err());
+        // Another device of hers, not another Kari.
+        assert_eq!(all.add("kari nes", "another").unwrap().0, "Kari Nes");
         assert!(all.add("Bjørn", "his-key").is_ok());
         assert_eq!(all.names(), Ok(vec!["Kari Nes".into(), "Bjørn".into()]));
         let file = std::fs::read_to_string(dir.path().join("settings/people")).unwrap();
@@ -203,6 +269,21 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("settings")).unwrap();
         std::fs::write(dir.path().join("settings/people"), format!("{} ../../out\n{} Kari\n", short("k"), short("l"))).unwrap();
         assert_eq!(people(&dir).names(), Ok(vec!["Kari".into()]));
+    }
+
+    #[test]
+    fn an_invitation_leads_where_another_device_gets_in() {
+        assert_eq!(reached("100.64.0.12:8439").as_deref(), Some("100.64.0.12:8439"));
+        assert_eq!(reached("laptop:8439").as_deref(), Some("laptop:8439"));
+        assert_eq!(reached("fd7a::1:8439").as_deref(), Some("[fd7a::1]:8439"));
+        for alone in ["127.0.0.1:8439", "localhost:8439", "::1:8439"] {
+            assert_eq!(reached(alone), None);
+        }
+        let said = invitation("100.64.0.12:8439", &key());
+        let code = code(&said);
+        assert!(code.len() >= 29 && code.iter().all(|row| row.len() == code.len()), "{}", code.len());
+        // The corner a camera looks for.
+        assert!(code[0].starts_with("####### ") && code[1].starts_with("#     # ") && code[2].starts_with("# ### # "));
     }
 
     #[test]

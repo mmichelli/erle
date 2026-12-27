@@ -154,11 +154,12 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
     let known = length.clone().and_then(Result::ok);
     // Whose key it is, and with that which folder. A page from elsewhere is not told.
     let owner = door::allowed(&app.key, key);
-    let app = match (&app.people, key) {
-        (Some(people), Some(key)) if !owner && door::same_origin(head("origin"), head("host")) => people.who(&app, key).unwrap_or(app),
-        _ => app,
+    let guest = match (&app.people, key) {
+        (Some(people), Some(key)) if !owner && door::same_origin(head("origin"), head("host")) => people.who(&app, key),
+        _ => None,
     };
-    match door::admit(&app.key, key, head("origin"), head("host"), known, app.max_upload) {
+    let opens = if guest.is_some() { key.unwrap_or_default() } else { &app.key };
+    match door::admit(opens, key, head("origin"), head("host"), known, app.max_upload) {
         Entry::Origin => return refuse(StatusCode::FORBIDDEN, "origin"),
         Entry::Key => return refuse(StatusCode::FORBIDDEN, "key"),
         Entry::TooBig => {
@@ -167,6 +168,7 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
         }
         Entry::In => {}
     }
+    let app = guest.unwrap_or(app);
     if !owner && !people::may(path) {
         return refuse(StatusCode::FORBIDDEN, "not yours");
     }

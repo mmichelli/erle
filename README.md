@@ -59,11 +59,15 @@ and your voice would be on the wire in clear.
 erle add Kari
 ```
 
-That prints a key for Kari, who signs in on their phone and computers with it and the server's
-address. Kari has their own notes, style sheet and brief to the editor, in
+That shows a code. Kari points the phone's camera at it, or pastes the link under it where Erle on a
+computer asks for the server's address. No key is typed. Once for each device; `erle add` alone is
+for your own. Whoever is at the server's command line is its admin, and so is an assistant that is:
+`erle help` says all of it, `erle people` who is there, and `erle remove Kari` shuts all of Kari's
+devices out and leaves the notes. The server is not restarted for any of it.
+
+Kari has their own notes, style sheet and brief to the editor, in
 `~/.local/share/erle/people/Kari`, and shares the recogniser, the cleaner and the editor. A guest's
-key types nothing on the server and changes none of its settings. `erle remove Kari` takes the key
-back and leaves the notes; `erle people` says who has one. The server is not restarted for any of it.
+key types nothing on the server and changes none of its settings.
 
 Whoever owns the server can read what is on its disk, and what a guest asks the editor to read goes
 to the model the owner chose.

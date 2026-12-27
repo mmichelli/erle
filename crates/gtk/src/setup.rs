@@ -20,6 +20,13 @@ fn line(typed: &str) -> String {
     typed.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
 }
 
+/// An invitation, as the address and the key in it.
+fn invited(pasted: &str) -> Option<(String, String)> {
+    let (address, key) = pasted.trim().strip_prefix("erle://")?.trim_end_matches('/').split_once('/')?;
+    let whole = !address.is_empty() && !key.is_empty() && !key.contains('/');
+    whole.then(|| (address.to_string(), key.to_string()))
+}
+
 /// The question, if there are loads of notes.
 fn question(counts: &Value) -> Option<String> {
     let of = |side: &str| counts[side].as_u64().unwrap_or(0);
@@ -370,10 +377,24 @@ impl Ui {
             form.fields[1].set_text(key);
         }
         form.fields[0].grab_focus();
+        // An invitation says both.
+        let (key, go) = (form.fields[1].clone(), form.go.clone());
+        form.fields[0].connect_changed(move |address| {
+            let link = address.text().trim_start().starts_with("erle:");
+            key.set_visible(!link);
+            go.set_sensitive(if link { invited(&address.text()).is_some() } else { !line(&address.text()).is_empty() && !line(&key.text()).is_empty() });
+        });
+        if let Some(address) = form.fields[0].downcast_ref::<gtk::Entry>() {
+            let go = form.go.clone();
+            address.connect_activate(move |address| if invited(&address.text()).is_some() { go.activate(); });
+        }
         let on = self.clone();
         form.done(move |typed| {
             let on = on.clone();
-            async move { on.connect(&typed[0], &typed[1]).await }
+            async move {
+                let (server, key) = invited(&typed[0]).unwrap_or_else(|| (typed[0].clone(), typed[1].clone()));
+                on.connect(&server, &key).await;
+            }
         });
     }
 
@@ -506,5 +527,15 @@ mod tests {
     fn it_says_which_model_reads_and_where() {
         assert_eq!(editor(&json!({"editor": {"model": "mistral-large", "at": "api.mistral.ai"}})), "mistral-large on api.mistral.ai");
         assert_eq!(editor(&json!({"editor": null})), "Off");
+    }
+
+    #[test]
+    fn an_invitation_is_an_address_and_a_key() {
+        let two = |a: &str, k: &str| Some((a.to_string(), k.to_string()));
+        assert_eq!(invited(" erle://100.64.0.12:8439/a-Key_1\n"), two("100.64.0.12:8439", "a-Key_1"));
+        assert_eq!(invited("erle://[fd7a::1]:8439/k/"), two("[fd7a::1]:8439", "k"));
+        for not in ["100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k", "erle://a/b/c"] {
+            assert_eq!(invited(not), None, "{not}");
+        }
     }
 }

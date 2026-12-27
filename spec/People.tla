@@ -1,7 +1,7 @@
 ------------------------------ MODULE People ------------------------------
 (* Several people on one server: `crates/service/src/people.rs`. The owner has the key and the
    folder the server was started with. Everybody else is added by name, with a key and a folder
-   of their own, and may be removed while the server runs.
+   of their own and one more key for each device, and may be removed while the server runs.
 
    A request comes with a key. At the door it is let in as somebody or refused, and it is then
    done, perhaps much later. It is a note to write, or something for the owner's own computer:
@@ -40,8 +40,9 @@ Init ==
 
 Added(p) == \E k \in good : k.who = p
 
+\* One more key: for somebody new, or for another device of theirs.
 Add(p) ==
-    /\ changes < MaxChanges /\ changes' = changes + 1 /\ ~Added(p)
+    /\ changes < MaxChanges /\ changes' = changes + 1
     /\ given' = [given EXCEPT ![p] = @ + 1]
     /\ good' = good \cup {[who |-> p, n |-> given[p] + 1]}
     /\ UNCHANGED <<req, notes, done, wrote, late>>

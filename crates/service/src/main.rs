@@ -1,10 +1,10 @@
-//! `erle` starts the laptop end. `erle key` prints a key to give it. `erle add Kari` gives Kari a
-//! key and a folder on it, `erle remove Kari` takes the key back, and `erle people` says who has one.
+//! `erle` starts the service. The rest is in `HELP`: who else may use it, said on the computer it
+//! runs on and nowhere else.
 
-use base64::Engine;
 use erle_service::editors::{Chat, SignedIn};
-use erle_service::people::{Finds, People};
+use erle_service::people::{self, key, Finds, People};
 use erle_service::{near, real, tidier, App, Editor, Log};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,12 +19,6 @@ fn setting(name: &str) -> Option<String> {
 
 fn on(name: &str) -> bool {
     setting(name).is_some_and(|v| !matches!(v.as_str(), "0" | "false" | "no"))
-}
-
-fn key() -> String {
-    let mut bytes = [0u8; 24];
-    getrandom::fill(&mut bytes).expect("the system has random numbers");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
 /// Whichever model was chosen to read as the editor. Off unless one was: it is sent the words.
@@ -47,18 +41,94 @@ fn editor() -> Result<Option<Arc<dyn Editor>>, String> {
     Ok(Some(Arc::new(SignedIn { client, model, runtime: tokio::runtime::Handle::current() })))
 }
 
-/// `erle add`, `erle remove` and `erle people`. The service need not be stopped for any of them.
-fn people(what: &str, name: &str) -> Result<(), String> {
+const HELP: &str = "\
+erle                    start the service
+erle add                a code for one more of your own devices
+erle add Kari           a code for one of Kari's: their own key and folder on this computer
+erle add Kari --svg     the same, as a picture on standard output
+erle people             who has a key
+erle remove Kari        their keys open nothing from now on, and their notes stay
+erle key                a new key, for ERLE_KEY
+
+A code is an invitation, erle://address/key. Point a phone's camera at it, or paste the link
+where Erle asks for the server's address. None of this needs the service to be restarted.";
+
+/// A setting, from the service's own settings file when nothing else says it: whoever adds
+/// somebody is at a prompt, where the service's settings are not.
+fn of_the_service(name: &str) -> Option<String> {
+    let file = || std::fs::read_to_string(people::settings()?.join("env")).ok();
+    setting(name).or_else(|| {
+        let line = format!("ERLE_{name}=");
+        file()?.lines().find_map(|l| l.trim().strip_prefix(&line)).map(|v| v.trim_matches(['"', '\'']).to_string()).filter(|v| !v.is_empty())
+    })
+}
+
+/// Where another device reaches the service, or what to do about it.
+fn reached() -> Result<String, String> {
+    let bind = of_the_service("BIND").unwrap_or_else(|| "127.0.0.1".into());
+    let port = of_the_service("PORT").unwrap_or_else(|| "8439".into());
+    people::reached(&format!("{bind}:{port}")).ok_or_else(|| {
+        let file = people::settings().map_or("the settings".into(), |dir| dir.join("env").display().to_string());
+        match people::on_a_vpn() {
+            Some(ip) => format!("Only this computer reaches the service. Put ERLE_BIND={ip} in {file} and restart it."),
+            None => "Only this computer reaches the service, and it is on no VPN. Tailscale is one.".into(),
+        }
+    })
+}
+
+/// The code as a picture.
+fn pictured(code: &[String]) -> String {
+    let wide = code.len() + 8;
+    let dark: String = code.iter().enumerate().flat_map(|(y, row)| row.bytes().enumerate().filter(|(_, b)| *b == b'#').map(move |(x, _)| format!("M{} {}h1v1h-1z", x + 4, y + 4))).collect();
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{0}\" height=\"{0}\" viewBox=\"0 0 {wide} {wide}\" shape-rendering=\"crispEdges\"><path fill=\"#fff\" d=\"M0 0h{wide}v{wide}H0z\"/><path d=\"{dark}\"/></svg>\n", wide * 8)
+}
+
+/// The code, two rows to a line, dark on light whatever the terminal's colours are.
+fn drawn(code: &[String]) -> String {
+    let wide = code.len() + 4;
+    let dark = |y: usize, x: usize| (y >= 2 && x >= 2).then(|| code.get(y - 2)?.as_bytes().get(x - 2)).flatten() == Some(&b'#');
+    (0..wide).step_by(2).map(|y| {
+        let row: String = (0..wide).map(|x| match (dark(y, x), dark(y + 1, x)) { (true, true) => '█', (true, false) => '▀', (false, true) => '▄', _ => ' ' }).collect();
+        format!("\x1b[30;107m{row}\x1b[0m\n")
+    }).collect()
+}
+
+/// `erle add`, `erle remove` and `erle people`.
+fn guests(what: &str, mut said: Vec<String>) -> Result<(), String> {
     let people = People::of_this_computer(None).ok_or("There is no home folder to keep them in.")?;
+    let picture = said.iter().any(|word| word == "--svg");
+    said.retain(|word| word != "--svg");
+    if let Some(odd) = said.iter().find(|word| word.starts_with('-')) {
+        return Err(format!("{odd} means nothing here.\n\n{HELP}"));
+    }
+    let name = said.join(" ");
     match what {
         "add" => {
-            let key = key();
-            let (name, folder) = people.add(name, &key)?;
-            println!("{key}\n\nThat is {name}'s key. It is not shown again.\nTheir notes: {}", folder.display());
+            // Before anybody is given a key that leads nowhere.
+            let address = reached()?;
+            let (key, whose) = if name.is_empty() {
+                (of_the_service("KEY").ok_or("The service has no key yet: ERLE_KEY.")?, "For one of your own devices.".to_string())
+            } else {
+                let key = key();
+                let (name, folder) = people.add(&name, &key)?;
+                (key, format!("For one of {name}'s devices. It is not shown again.\nTheir notes: {}", folder.display()))
+            };
+            let invitation = people::invitation(&address, &key);
+            let code = people::code(&invitation);
+            if picture {
+                print!("{}", pictured(&code));
+                eprintln!("{whose}");
+            } else {
+                // Drawn for somebody at a terminal. A program that asked gets the words.
+                if std::io::stdout().is_terminal() {
+                    println!("{}", drawn(&code));
+                }
+                println!("{invitation}\n\n{whose}");
+            }
         }
         "remove" => {
-            let (name, folder) = people.remove(name)?;
-            println!("{name}'s key opens nothing now.\nTheir notes are still here: {}", folder.display());
+            let (name, folder) = people.remove(&name)?;
+            println!("{name}'s keys open nothing now.\nTheir notes are still here: {}", folder.display());
         }
         _ => people.names()?.iter().for_each(|name| println!("{name}")),
     }
@@ -67,16 +137,28 @@ fn people(what: &str, name: &str) -> Result<(), String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("key") {
-        println!("{}", key());
-        return Ok(());
-    }
-    if let Some(what) = std::env::args().nth(1).filter(|what| ["add", "remove", "people"].contains(&what.as_str())) {
-        if let Err(why) = people(&what, &std::env::args().skip(2).collect::<Vec<_>>().join(" ")) {
+    let said: Vec<String> = std::env::args().skip(1).collect();
+    let done = match said.first().map(String::as_str) {
+        None => None,
+        Some("key") => {
+            println!("{}", key());
+            Some(Ok(()))
+        }
+        Some(what @ ("add" | "remove" | "people")) => Some(guests(what, said[1..].to_vec())),
+        Some("help" | "--help" | "-h") => {
+            println!("{HELP}");
+            Some(Ok(()))
+        }
+        // Not taken for a wish to start it.
+        Some(other) => Some(Err(format!("{other} means nothing here.\n\n{HELP}"))),
+    };
+    match done {
+        Some(Ok(())) => return Ok(()),
+        Some(Err(why)) => {
             eprintln!("{why}");
             std::process::exit(1);
         }
-        return Ok(());
+        None => {}
     }
     let Some(secret) = setting("KEY") else {
         eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");

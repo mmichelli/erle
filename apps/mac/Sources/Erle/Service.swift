@@ -74,6 +74,15 @@ struct Service {
     let port: Int
     let key: String
 
+    /// An invitation, `erle://address/key`, as the two things in it.
+    static func invited(_ pasted: String) -> (address: String, key: String)? {
+        let pasted = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pasted.hasPrefix("erle://") else { return nil }
+        let parts = pasted.dropFirst("erle://".count).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
+    }
+
     /// Ask with a JSON body, or with a recording and a query.
     func ask(_ path: String, _ body: [String: Any] = [:], recording: Data? = nil) async throws -> Data {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)

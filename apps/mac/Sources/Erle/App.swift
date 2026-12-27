@@ -430,11 +430,14 @@ struct Pairing: View {
             } else {
                 TextField("Address", text: $address).textFieldStyle(.plain).font(Sys.text).focused($typing).onSubmit { Task { await connect(sure: false) } }
                 Rectangle().fill(Sys.line).frame(height: 1)
-                SecureField("Key", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit { Task { await connect(sure: false) } }
-                Rectangle().fill(Sys.line).frame(height: 1)
+                // An invitation says both.
+                if !address.hasPrefix("erle:") {
+                    SecureField("Key", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit { Task { await connect(sure: false) } }
+                    Rectangle().fill(Sys.line).frame(height: 1)
+                }
                 if !said.isEmpty { Text(said).font(Sys.aside).foregroundStyle(Sys.soft) }
                 HStack(spacing: Sys.apart) {
-                    Button("Connect") { Task { await connect(sure: false) } }.buttonStyle(Fill()).disabled(address.isEmpty || key.isEmpty)
+                    Button("Connect") { Task { await connect(sure: false) } }.buttonStyle(Fill()).disabled(invitation == nil && (address.isEmpty || key.isEmpty))
                     if desk.server != nil {
                         Button("Stop") { Task { await desk.follow(nil, nil); desk.pairing = false } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                     }
@@ -450,8 +453,10 @@ struct Pairing: View {
         .onExitCommand { desk.pairing = false }
     }
 
+    private var invitation: (address: String, key: String)? { Service.invited(address) }
+
     private func connect(sure: Bool) async {
-        let (address, key) = (address.trimmingCharacters(in: .whitespaces), key.trimmingCharacters(in: .whitespaces))
+        let (address, key) = invitation ?? (address.trimmingCharacters(in: .whitespaces), key.trimmingCharacters(in: .whitespaces))
         guard !address.isEmpty, !key.isEmpty else { return }
         do {
             let counts = try await desk.counts(address, key)
