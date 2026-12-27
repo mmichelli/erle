@@ -37,6 +37,7 @@ struct ErleApp: App {
                 Divider()
                 Button("Next Document") { desk.run(.next) }.keyboardShortcut("]", modifiers: [.command, .shift])
                 Button("Previous Document") { desk.run(.previous) }.keyboardShortcut("[", modifiers: [.command, .shift])
+                Button("Suggestions…") { desk.choosing = true }
                 Button("Follow Another Computer…") { desk.pairing = true }
                 Divider()
                 Button("Take the First Offer") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
@@ -83,6 +84,7 @@ struct Window: View {
         .background(Sys.ground)
         .sheet(isPresented: $desk.palette) { Palette() }
         .sheet(isPresented: $desk.pairing) { Pairing() }
+        .sheet(isPresented: $desk.choosing) { Choosing() }
     }
 }
 
@@ -329,6 +331,7 @@ struct Offers: View {
         return HStack(spacing: Sys.apart) {
             // The editor says why. A slip needs no reason.
             Text(offer.edited && !offer.found.why.isEmpty ? offer.found.why : offer.was).font(Sys.aside).foregroundStyle(Sys.soft).lineLimit(1).layoutPriority(-1)
+                .onTapGesture { desk.reveal() }
             ForEach(Array(fixes), id: \.self) { fix in
                 Button(fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
             }
@@ -348,7 +351,6 @@ struct Bar: View {
         HStack(spacing: Sys.joined) {
             tool(desk.listening ? "Stop" : "Speak", Act.speak.keys, on: desk.listening) { desk.run(.speak) }
             tool("Order", Act.order.keys, on: desk.ordering) { desk.run(.order) }
-            tool(desk.reading ? "Reading" : "Suggest", Act.editor.keys, on: desk.reading) { desk.run(.editor) }
             tool("Actions", "⇧⌘P", on: false) { desk.palette = true }
         }
         .padding(Sys.joined)
@@ -429,6 +431,60 @@ struct Pairing: View {
     }
 }
 
+/// Which model suggests: any that answers as ollama, Mistral and the rest do. On a computer that
+/// follows a server it is the server's.
+struct Choosing: View {
+    @EnvironmentObject var desk: Desk
+    @State private var address = ""
+    @State private var model = ""
+    @State private var key = ""
+    @State private var said = ""
+    @State private var busy = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Sys.apart) {
+            Text("Suggestions").font(Sys.display(21)).foregroundStyle(Sys.ink)
+            if desk.model != nil || desk.server != nil {
+                Text(desk.model ?? "Off").font(Sys.text).foregroundStyle(Sys.ink)
+                if let server = desk.server {
+                    Text("From \(server)").font(Sys.aside).foregroundStyle(Sys.soft)
+                } else {
+                    Button("Turn off") { Task { await desk.readBy(nil) } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+                }
+            } else {
+                TextField("Address", text: $address).textFieldStyle(.plain).font(Sys.text).focused($typing).onSubmit(connect)
+                Rectangle().fill(Sys.line).frame(height: 1)
+                TextField("Model", text: $model).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
+                Rectangle().fill(Sys.line).frame(height: 1)
+                SecureField("Key", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
+                Rectangle().fill(Sys.line).frame(height: 1)
+                if !said.isEmpty { Text(said).font(Sys.aside).foregroundStyle(Sys.soft) }
+                Button(busy ? "Connecting" : "Connect", action: connect).buttonStyle(Fill()).disabled(line(address).isEmpty || line(model).isEmpty)
+            }
+        }
+        .padding(Sys.group).frame(width: 420, alignment: .leading)
+        .background(Sys.sheet)
+        .onAppear { typing = true }
+        .onExitCommand { desk.choosing = false }
+    }
+
+    /// What was typed or pasted, on one line: it becomes a line of the settings.
+    private func line(_ typed: String) -> String {
+        typed.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
+    }
+
+    private func connect() {
+        guard !busy, !line(address).isEmpty, !line(model).isEmpty else { return }
+        busy = true
+        said = ""
+        Task {
+            do { try await desk.use(line(address), line(model), line(key)) } catch { said = (error as? Trouble)?.why ?? "It did not answer" }
+            busy = false
+        }
+    }
+}
+
 /// Everything Erle can do, by name, with its keys.
 struct Palette: View {
     @EnvironmentObject var desk: Desk
@@ -437,7 +493,7 @@ struct Palette: View {
 
     private var found: [Act] {
         let words = asked.lowercased().split(separator: " ")
-        return Act.allCases.filter { act in (act != .editorOff || desk.editorOn) && words.allSatisfy { act.rawValue.lowercased().contains($0) } }
+        return Act.allCases.filter { act in words.allSatisfy { act.rawValue.lowercased().contains($0) } }
     }
 
     var body: some View {
