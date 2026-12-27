@@ -139,7 +139,7 @@ class Keyboard : InputMethodService() {
      */
     private fun place(heard: Heard, why: String): String = when (heard) {
         is Heard.Silence -> heard.why
-        is Heard.Trouble -> if (heard.unheard) "Kept for today’s note" else heard.why
+        is Heard.Trouble -> if (heard.unheard) "${heard.why}. It’s kept for today’s note" else heard.why
         is Heard.Words -> {
             // A keyboard's own connection is the ordinary way in, but it
             // is not always there: the field can lose focus while the

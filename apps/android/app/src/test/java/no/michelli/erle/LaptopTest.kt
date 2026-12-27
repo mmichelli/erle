@@ -79,6 +79,8 @@ class LaptopTest {
         assertTrue(Desk.read(Laptop.Reply.Body("""{"text":""}""")) is Heard.Silence)
         assertTrue(Desk.read(Laptop.Reply.Body("<html>")) is Heard.Trouble)
         assertTrue((Desk.read(Laptop.Reply.Failed("", code = 503, error = "not heard")) as Heard.Trouble).unheard)
+        // It may have been typed before something on the way gave up.
+        assertFalse((Desk.read(Laptop.Reply.Failed("", code = 504)) as Heard.Trouble).unheard)
     }
 
     @Test fun `why not is said as the laptop says it`() {

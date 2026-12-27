@@ -138,8 +138,21 @@ class SpokenTest {
         assertEquals(listOf(unheard, Heard.Words("two")), came.map { it.first })
     }
 
-    @Test fun `silence and a refusal are told, and not kept`() {
-        val no = Heard.Trouble("That key isn’t right")
+    @Test fun `what the laptop or something before it refused is kept, and told`() {
+        val refused = listOf(403 to """{"error":"key"}""", 403 to "<html>", 404 to "", 500 to """{"error":"failed"}""", 502 to "<html>", 503 to "", 504 to "")
+            .map { (code, said) -> Laptop.Reply.Failed(Laptop.why(code, said, "laptop"), code = code, error = Json.field(said, "error") ?: "") } + Laptop.Reply.Body("<html>")
+        for ((n, reply) in refused.withIndex()) {
+            laptop = { Desk.read(reply, typed = false) }
+            say("$n")
+            answer()
+            assertEquals("$reply", (0..n).map { "$it" }, shelved)
+            assertTrue("$reply", (came.last().first as Heard.Trouble).unheard)
+        }
+        assertFalse(spoken.waits)
+    }
+
+    @Test fun `silence and what is too long are told, and not kept`() {
+        val no = Desk.read(Laptop.Reply.Failed("That’s too long to send", code = 413, error = "too big"), typed = false)
         for (heard in listOf(Heard.Silence("nothing"), no)) {
             laptop = { heard }
             say("one")

@@ -91,12 +91,13 @@ class WalkTest {
 
     /**
      * What is said into a field of another app: each recording is in the end words, or kept for the
-     * day's note, or was told to be silence or refused, and one of these once.
+     * day's note, or was told to be silence or too long, and one of these once.
      */
     @Test fun `whatever the laptop does, what was said is told of or kept, once and in order`() {
         val away = Heard.Trouble("away", reached = false)
         val unheard = Heard.Trouble("not now", unheard = true)
-        val no = Heard.Trouble("no")
+        val no = Desk.read(Laptop.Reply.Failed("no", code = 403), typed = false)
+        val long = Desk.read(Laptop.Reply.Failed("too long", code = 413), typed = false)
         val ends = HashMap<String, Int>()
         for (seed in 0 until 5000) {
             val dice = Random(seed)
@@ -111,7 +112,7 @@ class WalkTest {
             fun told() = "seed $seed\n${steps.joinToString("\n")}\n$end"
             fun ended(n: Int, how: String) { steps += "$n $how"; end.getOrPut(n) { mutableListOf() } += how }
             val spoken = Spoken<Int>(
-                { voice -> if (works) Heard.Words(String(voice)) else listOf(away, away, unheard, no, Heard.Silence(""), Heard.Words(String(voice))).random(dice) },
+                { voice -> if (works) Heard.Words(String(voice)) else listOf(away, away, unheard, no, long, Heard.Silence(""), Heard.Words(String(voice))).random(dice) },
                 { out.addLast(it) },
                 { wait, run -> due += now + wait to run },
                 { ended(String(it).toInt(), "kept") },
@@ -122,7 +123,7 @@ class WalkTest {
                     when {
                         heard is Heard.Words -> { assertEquals(told(), n.toString(), heard.text); ended(n, "words") }
                         heard is Heard.Silence -> ended(n, "silence")
-                        heard === no -> ended(n, "refused")
+                        heard === long -> ended(n, "too long")
                     }
                 })
             fun pass(time: Long) {
@@ -153,6 +154,6 @@ class WalkTest {
             assertEquals("in order\n${told()}", end.keys.sorted(), end.keys.toList())
             end.values.forEach { ends.merge(it[0], 1, Int::plus) }
         }
-        assertTrue("it hardly did anything: $ends", listOf("words", "kept", "silence", "refused").all { (ends[it] ?: 0) > 500 })
+        assertTrue("it hardly did anything: $ends", listOf("words", "kept", "silence", "too long").all { (ends[it] ?: 0) > 500 })
     }
 }
