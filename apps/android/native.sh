@@ -16,9 +16,15 @@ for ONE in aarch64:arm64-v8a x86_64:x86_64; do
     # Android unpacks, and lets an app start, only what is named as a library.
     cp "${CARGO_TARGET_DIR:-target}/${ONE%%:*}-linux-android/release/erle-phone" "$TO/liberle-phone.so"
 done
-# The model for typing goes in beside it, if there is one here. Without it the rules still work.
-TYPING="${ERLE_TYPING:-$HOME/.cache/erle/typing-1}"
-if [ -d "$TYPING" ]; then
-    mkdir -p apps/android/app/src/main/assets/typing
-    cp "$TYPING"/{layers.onnx,table.bin,words.json} apps/android/app/src/main/assets/typing/
+# The model for typing goes in beside it. It is fetched once, and only this very file is taken.
+# ERLE_TYPING is a folder with another.
+TYPING="${ERLE_TYPING:-${XDG_CACHE_HOME:-$HOME/.cache}/erle/typing-1}"
+if [ ! -d "$TYPING" ]; then
+    mkdir -p "$(dirname "$TYPING")"
+    curl -fL --retry 3 -o "$TYPING.zip" https://github.com/mmichelli/erle/releases/download/typing-1/erle-typing-1.zip
+    echo "2546d317b3d76721e7aaf31be3c00c1db774c6dfaef9a995c4497d0ff6e7eb02  $TYPING.zip" | sha256sum -c -
+    unzip -qo "$TYPING.zip" -d "$TYPING.half"
+    mv "$TYPING.half" "$TYPING"
 fi
+mkdir -p apps/android/app/src/main/assets/typing
+cp "$TYPING"/{layers.onnx,table.bin,words.json} apps/android/app/src/main/assets/typing/
