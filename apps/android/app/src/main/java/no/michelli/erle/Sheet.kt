@@ -109,6 +109,7 @@ data class Sheet(val name: String, val base: String, val now: String,
 
         /** Both changes to [was]: [mine], which is a key or a few, and [theirs]. */
         fun both(was: String, mine: String, theirs: String): String {
+            if (mine == theirs) return mine         // the same suggestion taken at both places
             val (from, to, put) = change(was, mine) ?: return theirs
             val (start, end, other) = change(was, theirs) ?: return mine
             val moved = other.length - (end - start)

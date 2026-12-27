@@ -2,6 +2,7 @@ package no.michelli.erle
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.random.Random
 
 class SheetTest {
     private val sheet = Sheet("Plan", "One.\n", "One.\n")
@@ -83,6 +84,34 @@ class SheetTest {
         assertEquals("Zero\n\nOne\n\nTwo!\n\nThree", Sheet.both(was, "One\n\nTwo!\n\nThree", "Zero\n\n$was"))
         assertEquals("One!\n\nTwo\n\nThree, there", Sheet.both(was, "One!\n\nTwo\n\nThree", "$was, there"))
         assertEquals("X", Sheet.both("a", "a", "X"))
+    }
+
+    @Test fun `the same change at both places is made once`() {
+        assertEquals("One two", Sheet.both("One", "One two", "One two"))
+        assertEquals("Won", Sheet.both("One", "Won", "Won"))
+    }
+
+    /** Every sign stands once in [was], so that one that is lost, doubled or moved can be seen. */
+    @Test fun `two changes at once lose nothing, whatever they are`() {
+        val old = ('a'..'z').map { it.toString() } + listOf("\uD83D\uDE00", "\uD83D\uDE01", "\uD83D\uDE02", "\n")
+        val chance = Random(7)
+        fun signs(text: String) = text.codePoints().toArray().map { String(Character.toChars(it)) }
+        fun changed(from: List<String>, new: List<String>): List<String> {
+            val start = chance.nextInt(from.size + 1)
+            val end = start + chance.nextInt(minOf(4, from.size - start) + 1)
+            return from.take(start) + new.take(chance.nextInt(4)) + from.drop(end)
+        }
+        repeat(20_000) {
+            val was = old.shuffled(chance).take(chance.nextInt(9))
+            val mine = changed(was, listOf("A", "B", "C"))
+            val theirs = changed(was, listOf("1", "2", "3"))
+            val both = signs(Sheet.both(was.joinToString(""), mine.joinToString(""), theirs.joinToString("")))
+            val case = "$was, $mine, $theirs: $both"
+            assertEquals(case, both.distinct(), both)
+            assertEquals(case, mine - was.toSet(), both.filter { it in "ABC" })
+            assertEquals(case, theirs - was.toSet(), both.filter { it in "123" })
+            assertEquals(case, was.filter { it in mine && it in theirs }, both.filter { it in was && it in mine && it in theirs })
+        }
     }
 
     @Test fun `a change does not go through the middle of a character`() {
