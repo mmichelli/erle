@@ -1,7 +1,8 @@
 name: Windows
 # Erle on Windows: the service, and the laptop app built with the Windows parts of GTK.
-on: [push]
-# Every commit on main is built. On a branch only the newest is.
+on:
+  push: { paths-ignore: ["site/**"] }
+# Every commit on main is built, unless it is only the website. On a branch only the newest is.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
