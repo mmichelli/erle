@@ -189,20 +189,9 @@ impl Vault {
     }
 
     /// Whose the parts of a document are when it reads `text`, for another computer that has it
-    /// too. None for a note that is not a document, or that Erle knows nothing about.
+    /// too. None for a note that is not a document. Where nothing is known all is by hand.
     pub fn marks(&self, name: &str, text: &str) -> Option<Spine> {
-        let held = self.held(placed(name).ok()?)?;
-        apply(&held, &Op::Absorb { markdown: text.into() }).ok()
-    }
-
-    /// Learn whose the parts are from another computer where the note reads the same, if nothing
-    /// is known here.
-    pub fn learn(&self, name: &str, theirs: &Spine) {
-        if let (Ok(name), None) = (placed(name), self.marks(name, "")) {
-            if read(&self.root, &self.note(name)).is_some_and(|text| text == theirs.markdown()) {
-                let _ = write_whole(&self.root, &self.beside(name), &theirs.marks());
-            }
-        }
+        apply(&self.kept(placed(name).ok()?), &Op::Absorb { markdown: text.into() }).ok()
     }
 
     /// A document as it stands now: what Erle kept, with whatever was changed in the note since.
@@ -380,9 +369,13 @@ impl Vault {
         match read(&self.root, &path) {
             Some(stands) if stands != was => Ok(Some(stands)),
             None if path.symlink_metadata().is_ok() => Err(Trouble::Folder("the note could not be read".into())),
+            // The same words, and only more known about them: a note that is gone stays gone.
+            None if was == now && !now.is_empty() => Ok(None),
             _ => {
                 let known = theirs.filter(|_| placed(name).is_ok()).map(|theirs| self.kept(name).received(now, theirs));
-                write_whole(&self.root, &path, now)?;
+                if was != now || now.is_empty() {
+                    write_whole(&self.root, &path, now)?;
+                }
                 known.map_or(Ok(()), |known| write_whole(&self.root, &self.beside(name), &known.keep())).map(|()| None)
             }
         }

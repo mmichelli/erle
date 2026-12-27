@@ -55,6 +55,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");
         std::process::exit(NOT_SET_UP);
     };
+    // Started by the laptop app, which holds the other end: it ends when the app does.
+    if on("ATTENDED") {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            std::process::exit(0);
+        });
+    }
     // Localhost unless told otherwise: reaching it from a phone is a deliberate act.
     let bind = setting("BIND").unwrap_or_else(|| "127.0.0.1".to_string());
     let port: u16 = setting("PORT").and_then(|p| p.parse().ok()).unwrap_or(8439);
@@ -92,6 +99,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             style: setting("STYLE").unwrap_or_else(|| "semi-formal".to_string()),
             log: log.clone(),
         }),
+        #[cfg(any(windows, target_os = "macos"))]
+        keys: Arc::new(erle_service::native::NativeKeys { log: log.clone() }),
+        #[cfg(not(any(windows, target_os = "macos")))]
         keys: Arc::new(real::ProcessKeys {
             typers: setting("TYPERS").unwrap_or_else(|| "wtype,xdotool".to_string()).split(',').map(String::from).collect(),
             log: log.clone(),

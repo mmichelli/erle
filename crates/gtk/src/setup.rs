@@ -9,7 +9,6 @@ use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::path::PathBuf;
-use std::process::Command;
 use std::rc::Rc;
 
 /// More notes than this on either side, and it is asked before the two folders become one.
@@ -447,15 +446,30 @@ impl Ui {
             return false;
         }
         self.stale.set(false);
-        if !Command::new("systemctl").args(["--user", "enable", "--now", "erle"]).status().is_ok_and(|s| s.success()) {
+        if !crate::engine::start(&env_file()) {
             self.say("The service could not be started from here");
         }
         true
     }
 
+    /// Where the app keeps the service itself, have it run for this folder.
+    pub fn attend(&self, root: &std::path::Path) {
+        let root = root.display().to_string();
+        let env = std::fs::read_to_string(env_file()).unwrap_or_default();
+        if client::service(&env).is_none() {
+            self.begin();
+        } else if client::setting(&env, "ERLE_FOLDER").as_ref() == Some(&root) {
+            if !crate::engine::start(&env_file()) {
+                self.say("The service could not be started from here");
+            }
+        } else if !write(&[("ERLE_FOLDER", Some(&root))]) || !crate::engine::restart(&env_file()) {
+            self.say(UNWRITTEN);
+        }
+    }
+
     /// Start the service again and show Setup while it comes up.
     fn restart(self: &Rc<Self>) {
-        let done = Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
+        let done = crate::engine::restart(&env_file());
         self.stale.set(!done);
         if !done {
             self.say("The service could not be restarted from here");

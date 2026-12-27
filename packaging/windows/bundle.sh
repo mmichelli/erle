@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Erle for Windows, in one folder that needs nothing else: the program, the parts of GTK it
-# uses, and its faces. Run in MSYS2 (UCRT64) after `cargo build --release -p erle-app`.
+# Erle for Windows, in one folder that needs nothing else: the app, its service, the parts of
+# GTK it uses, and its faces. Run in MSYS2 (UCRT64) after `cargo build --release -p erle-app -p erle-service`.
 #   packaging/windows/bundle.sh          makes target/Erle-windows
 set -euo pipefail
 OUT=target/Erle-windows
 # bin beside share and lib: where the parts of GTK look for each other.
 rm -rf "$OUT"; mkdir -p "$OUT/bin" "$OUT/fonts" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/lib"
 cp target/release/erle-app.exe "$OUT/bin/Erle.exe"
+cp target/release/erle.exe "$OUT/bin/erle-service.exe"
 # What draws pictures, icons among them, is loaded while it runs: bring it and what it needs.
 cp -r "$MINGW_PREFIX/lib/gdk-pixbuf-2.0" "$OUT/lib/"
-for part in "$OUT/bin/Erle.exe" $(find "$OUT/lib" -name '*.dll'); do
+for part in "$OUT/bin/Erle.exe" "$OUT/bin/erle-service.exe" $(find "$OUT/lib" -name '*.dll'); do
     ldd "$part" | awk -v at="$(cygpath -u "$MINGW_PREFIX")/" 'index($3, at) == 1 { print $3 }'
 done | sort -u | xargs -I{} cp {} "$OUT/bin/"
 cp "$MINGW_PREFIX/share/glib-2.0/schemas/gschemas.compiled" "$OUT/share/glib-2.0/schemas/"

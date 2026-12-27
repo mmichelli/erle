@@ -25,6 +25,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// What is known about the same words in two places. By hand is also what is said of words
+    /// nobody knows about, so anything else is better known; and the editor's words are not
+    /// called the writer's by either.
+    fn surer(self, other: Kind) -> Kind {
+        let known = |kind| [Kind::Hand, Kind::Said, Kind::Repaired, Kind::Edited].iter().position(|k| *k == kind);
+        if known(other) > known(self) { other } else { self }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Kind::Said => "said",
@@ -267,8 +275,16 @@ impl Spine {
 
     /// The note as it came from another computer, which knew whose the parts were as in `theirs`.
     /// A part that stands there or here as it was is whose it was; the rest is by hand. Undo does
-    /// not go past this, as it does not go past any change made elsewhere.
+    /// not go past this, as it does not go past any change made elsewhere. `spec/Whose.tla`.
     pub fn received(&self, markdown: &str, theirs: &Spine) -> Spine {
+        // By its words, and not by which part it is: brought together, one may stand twice.
+        let whose = |text: &str| self.blocks.iter().chain(&theirs.blocks).filter(|b| b.text == text).fold(Kind::Hand, |kind, b| kind.surer(b.kind));
+        if self.markdown() == markdown {
+            // The words are the same: only what is known about them may be more.
+            let mut next = self.clone();
+            next.blocks.iter_mut().for_each(|b| b.kind = whose(&b.text));
+            return next;
+        }
         let (lead, read) = read(markdown);
         let (mut there, mut here) = (theirs.blocks.clone(), self.blocks.clone());
         let mut next = self.next.max(theirs.next);
@@ -282,22 +298,26 @@ impl Spine {
             .map(|(level, text, gap)| {
                 let was = here.iter().position(|b| b.text == text).map(|at| here.remove(at));
                 changed += usize::from(was.is_none());
-                let (id, kind) = match (there.iter().position(|b| b.text == text), was) {
-                    (Some(at), _) => {
-                        let b = there.remove(at);
-                        (b.id, b.kind)
-                    }
+                let id = match (there.iter().position(|b| b.text == text), was) {
+                    (Some(at), _) => there.remove(at).id,
                     // Its number may be another part's there.
-                    (None, Some(b)) => (if theirs.blocks.iter().any(|t| t.id == b.id) { fresh() } else { b.id }, b.kind),
-                    (None, None) => (fresh(), Kind::Hand),
+                    (None, Some(b)) if theirs.blocks.iter().all(|t| t.id != b.id) => b.id,
+                    _ => fresh(),
                 };
-                Block { id, kind, level, text, gap }
+                Block { id, kind: whose(&text), level, text, gap }
             })
             .collect();
         let mut journal = self.journal.clone();
         journal.iter_mut().for_each(|e| (e.before, e.again) = (None, None));
         journal.push(Entry { line: format!("from another computer: {changed} changed, {} gone", here.len()), before: None, again: None });
         Spine { lead, blocks, next, journal }
+    }
+
+    /// Whether this knows more than `theirs` about whose the parts of a note are that reads the
+    /// same to both.
+    pub fn adds_to(&self, theirs: &Spine) -> bool {
+        let kinds = |spine: &Spine| spine.blocks.iter().map(|b| b.kind).collect::<Vec<_>>();
+        kinds(&theirs.received(&theirs.markdown(), self)) != kinds(theirs)
     }
 
     /// What `keep` wrote. Anything that does not read whole is not read at all.
@@ -597,6 +617,120 @@ mod tests {
             assert_eq!(s.blocks().len(), left);
         }
         assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo), "nothing is left to take back");
+    }
+
+    /// spec/Document.tla on this code: steps at random, on notes as people write them, and what
+    /// the spec promises looked at after each.
+    #[test]
+    fn whatever_is_done_to_a_document_the_code_keeps_what_the_spec_promises() {
+        const WORDS: [&str; 9] = ["the lira", "fell um in march", "- one\n- two", "blåbær 20 %", "a  b", "```\ncode\n\nmore\n```", "said so", "1. first", "> quoted"];
+        let (mut undone, mut redone, mut refused) = (0, 0, 0);
+        for seed in 0..1500u64 {
+            let mut at = seed;
+            let mut dice = |n: usize| {
+                at = at.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let z = (at ^ (at >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                ((z ^ (z >> 31)) % n as u64) as usize
+            };
+            let mut s = if seed % 3 == 0 { absorbed(REAL) } else { Spine::default() };
+            // What stood before each change that can be taken back, and what was taken back.
+            let (mut before, mut again): (Vec<Spine>, Vec<Spine>) = (Vec::new(), Vec::new());
+            let mut trace = Vec::new();
+            for _ in 0..25 {
+                let id = |n: usize| s.blocks.get(n).map_or(99, |b| b.id);
+                let (one, other) = (id(dice(s.blocks.len() + 1)), id(dice(s.blocks.len() + 1)));
+                let after = (dice(4) > 0).then_some(other);
+                let kind = [Kind::Said, Kind::Repaired, Kind::Edited, Kind::Hand][dice(4)];
+                let words = format!("{}{}", WORDS[dice(9)], ["", " again", "\n\nand on"][dice(3)]);
+                let markdown = s.markdown();
+                let outside = match dice(4) {
+                    0 => format!("{markdown}\n{words}\n"),
+                    1 => format!("{words}\n\n{markdown}"),
+                    2 => markdown.lines().skip(dice(4)).collect::<Vec<_>>().join("\n"),
+                    _ => markdown.replacen("the", "a", 1),
+                };
+                let op = match dice(16) {
+                    0..=2 => Op::Add { after, level: 0, text: words, kind },
+                    3 => Op::Add { after, level: 1 + dice(3) as u8, text: words, kind },
+                    4 | 5 => Op::Rework { id: one, text: words, kind },
+                    // A tidying that brings no word.
+                    6 => Op::Rework { id: one, text: s.blocks.iter().find(|b| b.id == one).map_or(String::new(), |b| b.text.replace("um ", "")), kind: Kind::Repaired },
+                    7 => Op::Move { id: one, after },
+                    8 => Op::Promote { id: one, level: dice(4) as u8 },
+                    9 => Op::Cut { id: one },
+                    10 => Op::Absorb { markdown: outside },
+                    11..=13 => Op::Undo,
+                    _ => Op::Redo,
+                };
+                trace.push(format!("{op:?}"));
+                let told = || format!("seed {seed}\n{}\nfrom {:#?}", trace.join("\n"), s.blocks);
+                // Typing in Erle is taken in as a change outside is.
+                let done = match &op {
+                    Op::Absorb { markdown } if dice(2) == 0 => Ok(s.typed(markdown)),
+                    op => apply(&s, op),
+                };
+                let next = match done {
+                    Ok(next) => next,
+                    Err(why) => {
+                        refused += 1;
+                        assert!(why != Refused::NothingToUndo || before.is_empty(), "{}", told());
+                        assert!(why != Refused::NothingToRedo || again.is_empty(), "{}", told());
+                        continue;
+                    }
+                };
+                match &op {
+                    // UndoIsExact, NotPastAHandEdit
+                    Op::Undo => {
+                        let was = before.pop().unwrap_or_else(|| panic!("past a hand edit: {}", told()));
+                        assert_eq!((&next.blocks, next.markdown()), (&was.blocks, was.markdown()), "{}", told());
+                        again.push(s.clone());
+                        undone += 1;
+                    }
+                    // RedoIsExact, NotOverANewChange
+                    Op::Redo => {
+                        let was = again.pop().unwrap_or_else(|| panic!("over a new change: {}", told()));
+                        assert_eq!((&next.blocks, next.markdown()), (&was.blocks, was.markdown()), "{}", told());
+                        before.push(s.clone());
+                        redone += 1;
+                    }
+                    Op::Absorb { markdown } => {
+                        assert_eq!(next.markdown(), *markdown, "{}", told());
+                        if next.blocks != s.blocks || next.journal != s.journal {
+                            (before, again) = (Vec::new(), Vec::new());
+                        }
+                        // What still stands as it was is still whose it was.
+                        for b in &next.blocks {
+                            assert!(b.kind == Kind::Hand || s.blocks.iter().any(|was| (was.id, was.kind, &was.text) == (b.id, b.kind, &b.text)), "{}", told());
+                        }
+                    }
+                    op => {
+                        before.push(s.clone());
+                        again.clear();
+                        // HandIsNotWrittenOver, YoursStaysYours
+                        if let Op::Rework { id, text, kind: kind @ (Kind::Said | Kind::Repaired) } = op {
+                            let was = s.blocks.iter().find(|b| b.id == *id).unwrap();
+                            assert!(was.kind != Kind::Hand, "{}", told());
+                            assert!(*kind != Kind::Repaired || yours::added(&was.text, text).is_empty(), "{}", told());
+                        }
+                        // And no other part is touched.
+                        let aimed = match op {
+                            Op::Rework { id, .. } | Op::Move { id, .. } | Op::Promote { id, .. } | Op::Cut { id } => *id,
+                            _ => s.next,
+                        };
+                        let rest = |s: &Spine| s.blocks.iter().filter(|b| b.id != aimed).map(|b| (b.id, b.kind, b.level, b.text.clone())).collect::<Vec<_>>();
+                        assert_eq!(rest(&next), rest(&s), "{}", told());
+                    }
+                }
+                let mut ids: Vec<_> = next.blocks.iter().map(|b| b.id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                assert!(ids.len() == next.blocks.len() && ids.iter().all(|id| *id < next.next), "{}", told());
+                // It is kept and read back between any two changes, as the service does.
+                s = if dice(2) == 0 { Spine::kept(&next.keep()).unwrap() } else { next };
+            }
+        }
+        assert!(undone > 1500 && redone > 500 && refused > 1000, "it hardly did anything: {undone} {redone} {refused}");
     }
 
     #[test]

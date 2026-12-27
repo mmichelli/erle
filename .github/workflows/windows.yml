@@ -3,7 +3,7 @@ name: Windows
 on: [push]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   windows:
     runs-on: windows-latest
@@ -29,8 +29,9 @@ jobs:
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-nsis
             unzip
-      - run: cargo build --release -p erle-app
+      - run: cargo build --release -p erle-app -p erle-service
       - run: packaging/windows/bundle.sh
       - name: Open it from its own folder, with nothing else in reach, and take a picture
         run: |
@@ -42,7 +43,60 @@ jobs:
           echo "SHOT-BEGIN win-document"; base64 -w 76 shot.jpg; echo "SHOT-END win-document"
           echo "APP-LOG"; tail -20 /tmp/app.log
           tasklist | grep -i "Erle.exe"
-          ! grep -q "couldn't load font" /tmp/app.log
+          if grep "couldn't load font" /tmp/app.log; then exit 1; fi
+          # The app has set up its service, and started it, with nobody asked anything.
+          settings="$(cygpath -u "$APPDATA")/erle/env"
+          key=$(sed -n 's/^ERLE_KEY=//p' "$settings" | tr -d '"\r')
+          ask() { curl -sS -X POST -H "X-Erle-Key: $1" -H "Content-Type: application/json" -d "$4" "http://127.0.0.1:$2$3"; echo; }
+          ask "$key" 8439 /docs '{}' | grep "Board paper"
+          # Another computer to follow: what is there comes here, and a rename here is one there.
+          mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
+          other="$(cygpath -m /tmp/other)"
+          PATH="/c/Windows/System32:/c/Windows" ERLE_KEY=other ERLE_PORT=8451 ERLE_FOLDER="$other" ./target/Erle-windows/bin/erle-service.exe > /tmp/other.log 2>&1 &
+          sleep 3
+          ask "$key" 8439 /follow/set '{"server":"127.0.0.1:8451","key":"other"}'
+          sleep 10; ask "$key" 8439 /follow '{}'
+          test -f "/tmp/vault/From there.md"; test -f "/tmp/other/Board paper.md"
+          mv "/tmp/vault/From there.md" "/tmp/vault/Renamed here.md"
+          sleep 10; test -f "/tmp/other/Renamed here.md"; test ! -e "/tmp/other/From there.md"; test -f "/tmp/other/.trash/From there.md"
+          # What the phone heard is typed in the window that has focus, any letter there is.
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci-box.ps1 "$(cygpath -w /tmp/typed.txt)" &
+          sleep 6
+          curl -sS -X POST -H "X-Erle-Key: $key" --data-binary $'Blåbær og æøå: “it’s” 20 %.\nA second line.' http://127.0.0.1:8439/type; echo
+          sleep 3; cat /tmp/typed.txt; echo
+          test "$(tr -d '\r' < /tmp/typed.txt)" = $'Blåbær og æøå: “it’s” 20 %.\nA second line.'
+          # The app is ended the hard way, and its service with it. The other one goes on.
+          tasklist | grep -ic "erle-service.exe" | grep -qx 2
+          taskkill //F //IM Erle.exe; sleep 4
+          tasklist | grep -ic "erle-service.exe" | grep -qx 1
+          if ask "$key" 8439 /docs '{}' | grep .; then exit 1; fi
+      - run: makensis -V2 -DVERSION=0.1.0 '-DFROM=target\Erle-windows\*' -DOUT=target/Erle-setup.exe packaging/windows/erle.nsi
+      - name: Install it, put it over one that is open, and remove it
+        run: |
+          home="$(cygpath -u "$LOCALAPPDATA")/Programs/Erle"
+          menu="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Erle.lnk"
+          settings="$(cygpath -u "$APPDATA")/erle/env"
+          entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Erle'
+          taskkill //F //IM erle-service.exe || true
+          MSYS2_ARG_CONV_EXCL='*' ./target/Erle-setup.exe /S
+          test -f "$home/bin/Erle.exe"; test -f "$menu"; du -sh "$home"; ls -la target/Erle-setup.exe
+          MSYS2_ARG_CONV_EXCL='*' reg query "$entry"
+          PATH="/c/Windows/System32:/c/Windows" "$home/bin/Erle.exe" & sleep 15
+          tasklist | grep -i "erle-service.exe"
+          # One that is open is closed first, and its service with it.
+          touch "$home/bin/left from before.dll"
+          MSYS2_ARG_CONV_EXCL='*' ./target/Erle-setup.exe /S
+          if tasklist | grep -i "erle"; then exit 1; fi
+          test ! -e "$home/bin/left from before.dll"; test -f "$home/bin/Erle.exe"
+          # Removed: the program is gone, and what is the writer's own is not.
+          MSYS2_ARG_CONV_EXCL='*' "$home/Remove Erle.exe" /S; sleep 10
+          test ! -e "$home"; test ! -e "$menu"
+          if MSYS2_ARG_CONV_EXCL='*' reg query "$entry"; then exit 1; fi
+          test -f "$settings"; test -f "/tmp/vault/Board paper.md"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Erle-setup
+          path: target/Erle-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Erle-windows

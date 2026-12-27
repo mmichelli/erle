@@ -28,5 +28,10 @@ anthropic = { version = "0.5.0", features = ["schemars"] }
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 
+# Typing on Windows and on a Mac. On Linux other programs do it.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+enigo = { version = "0.6", default-features = false }
+arboard = { version = "3", default-features = false }
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

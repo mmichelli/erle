@@ -4,11 +4,14 @@
 //!
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod client;
+mod engine;
 mod files;
 mod keys;
 mod marks;
 mod page;
+mod recording;
 mod seek;
 mod setup;
 mod system;
@@ -27,6 +30,7 @@ use erle_vault::{Trouble, Vault};
 use keys::{Act, Habit, Heard, Writing};
 use page::Page;
 use std::cell::{Cell, RefCell};
+use recording::Recording;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -76,7 +80,7 @@ struct Ui {
     /// with the part it is about as that reads.
     editing: RefCell<Vec<(String, Suggestion)>>,
     /// The recorder, while the microphone is open, and the file it writes.
-    recording: RefCell<Option<(std::process::Child, tempfile::TempPath)>>,
+    recording: RefCell<Option<(Recording, tempfile::TempPath)>>,
     speak: gtk::Button,
     split: adw::OverlaySplitView,
     seek: seek::Seek,
@@ -234,42 +238,37 @@ impl Ui {
     fn speak(self: &Rc<Self>) {
         let Some(name) = self.open.borrow().clone() else { return };
         let running = self.recording.borrow_mut().take();
-        let Some((mut child, wav)) = running else {
+        let Some((mut recording, wav)) = running else {
             let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
             drop(service);
             let Ok(file) = tempfile::Builder::new().prefix("erle-said-").suffix(".wav").tempfile() else { return self.say("Nothing could be recorded") };
             let wav = file.into_temp_path();
-            let Some((program, args)) = client::recorder(client::have, &wav) else { return self.say("No recorder was found: install pipewire, alsa-utils or ffmpeg") };
-            match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn() {
-                Ok(child) => {
-                    self.recording.replace(Some((child, wav)));
+            match Recording::start(&wav) {
+                Ok(recording) => {
+                    self.recording.replace(Some((recording, wav)));
                     named(&self.speak, "Stop");
                     self.speak.add_css_class("live");
                 }
-                Err(_) => self.say("The microphone could not be opened"),
+                Err(why) => self.say(&why),
             }
             return;
         };
         named(&self.speak, "Speak");
         self.speak.remove_css_class("live");
-        // Asked to stop, so it finishes the file. Killed only if it will not.
-        let asked = std::process::Command::new("kill").args(["-INT", &child.id().to_string()]).status().is_ok_and(|s| s.success());
-        if !asked {
-            let _ = child.kill();
-        }
+        recording.stop();
         let Some(service) = service() else { return };
         let after = self.before();
         let on = self.clone();
         glib::spawn_future_local(async move {
             let said = name.clone();
             let done = gtk::gio::spawn_blocking(move || {
-                let _ = child.wait();
-                let done = service.say(&said, after, &wav);
+                let done = recording.finish(&wav).and_then(|()| service.say(&said, after, &wav));
                 drop(wav); // the recording is deleted here, heard or not
                 done
             })
             .await;
             match done {
+                Ok(Ok(said)) if said["later"] == true => on.say("Not heard yet"),
                 Ok(Ok(_)) => {}
                 Ok(Err(why)) => on.say(&why),
                 Err(_) => on.say("Nothing was heard"),
@@ -564,7 +563,10 @@ impl Ui {
         if !self.leave() {
             return;
         }
-        self.vault.replace(Some(Vault { root }));
+        self.vault.replace(Some(Vault { root: root.clone() }));
+        if cfg!(windows) {
+            self.attend(&root);
+        }
         self.clear();
         self.empty();
         self.unfolded.borrow_mut().clear();
@@ -807,7 +809,7 @@ fn build(app: &adw::Application) {
 /// writer alone, and never written over.
 fn first_settings(file: &std::path::Path, folder: Option<&str>) -> Result<(), String> {
     use std::io::Write;
-    let made = std::process::Command::new("erle").arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
+    let made = engine::program().arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
     let key = String::from_utf8_lossy(&made.stdout).trim().to_string();
     if !made.status.success() || key.len() < 20 {
         return Err("A key could not be made".into());

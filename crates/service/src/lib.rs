@@ -4,6 +4,9 @@
 
 pub mod editors;
 pub mod follow;
+mod hearing;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod native;
 pub mod near;
 pub mod real;
 
@@ -106,7 +109,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/editor" | "/editor/ask") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -175,7 +178,7 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
                 return json(StatusCode::OK, serde_json::json!({"already": true}));
             }
         }
-        let answer = if path == "/doc/say" { say_into(&app, &query, raw) } else { act(&app, &path, raw) };
+        let answer = if path == "/doc/say" { hearing::say(&app, &query, raw) } else { act(&app, &path, raw) };
         if let (Some(id), Some(done), true) = (&once, &done, answer.status() == StatusCode::OK) {
             use std::io::Write;
             let _ = std::fs::create_dir_all(done.parent().expect("it is in a folder"));
@@ -210,7 +213,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         // The documents in the folder, and one of them, and changes to it.
         "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
-        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" => follow::asked(app, path, &raw),
+        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -304,9 +307,9 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let names = Table::load(&app.names);
             let typing = path == "/say";
             let said = if typing {
-                pipe::say(&*app.ears, &*app.cleaner, &*app.keys, &names, wav.path()).map(|(words, _)| words)
+                pipe::say(&*hearing::ears(app), &*hearing::cleaner(app), &*app.keys, &names, wav.path()).map(|(words, _)| words)
             } else {
-                pipe::read(&*app.ears, &*app.cleaner, &names, wav.path())
+                pipe::read(&*hearing::ears(app), &*hearing::cleaner(app), &names, wav.path())
             };
             drop(wav);
             let said = said.unwrap_or_default();
@@ -358,47 +361,51 @@ fn asked(query: &str, key: &str) -> Option<String> {
 }
 
 /// A recording, said into a document: heard, tidied if every word of the tidying was said, and
-/// added as a block after `after`, or at the end. Nothing is typed.
-fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
+/// added as a block after `after`, or first. Nothing is typed. The document as it is now, or the
+/// answer that says why nothing was added.
+fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
     use erle_core::spine::{Kind, Op};
     let (Some(root), Some(name)) = (&app.folder, asked(query, "name")) else {
-        return refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" });
+        return Err(refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" }));
     };
     if raw.len() < 2000 {
-        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+        return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     }
-    let wav = match app.decoder.decode(&raw) {
+    let wav = match app.decoder.decode(raw) {
         Ok(wav) => wav,
         Err(why) => {
             (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
-            return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
+            return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
         }
     };
-    let heard = app.ears.hear(wav.path());
+    let heard = hearing::ears(app).hear(wav.path());
     drop(wav);
     // Not the same as silence: whoever sent it must not throw it away for this.
     let Some(heard) = heard else {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
+        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
     };
-    let Some((heard, written)) = pipe::tidy(&heard, &*app.cleaner, &Table::load(&app.names)) else {
-        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+    let Some((heard, written)) = pipe::tidy(&heard, &*hearing::cleaner(app), &Table::load(&app.names)) else {
+        return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     };
     let kind = if written == heard { Kind::Said } else { Kind::Repaired };
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
-    let after = match asked(query, "after").map(|a| a.parse::<u32>()) {
-        Some(Ok(id)) => Some(id),
-        Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "after"),
-        None => match folder.open(&name) {
-            Ok(doc) => doc.blocks().last().map(|b| b.id),
-            Err(_) => None, // the change below says what is wrong
-        },
-    };
+    // After the part it was said after, or if that is gone, at the end. A document that cannot be
+    // read is told of by the change below.
+    let doc = folder.open(&name).unwrap_or_default();
+    let stands = |id: u32| doc.blocks().iter().any(|b| b.id == id);
+    let after = hearing::past(root, &name, after, stands).filter(|id| stands(*id)).or_else(|| after.and(doc.blocks().last().map(|b| b.id)));
     if let Err(vault::Trouble::Folder(why)) = folder.heard(&(app.now)(), &heard) {
         (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
     }
     (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
-    answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
+    let done = folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)());
+    if let (true, Ok(now)) = (held, &done) {
+        if let Some(new) = now.blocks().iter().map(|b| b.id).max() {
+            hearing::landed(root, &name, after, new);
+        }
+    }
+    Ok(done)
 }
 
 /// What `/ask` is sent: the page, and what the writer marked and said about it.

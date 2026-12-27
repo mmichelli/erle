@@ -111,21 +111,32 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow/away` | `{"name", "was"}` | moved to `.trash` if the note still reads `was`; if not, `{"changed": <what stands>}` and nothing is moved |
 | `/follow/editor` | `{}` | `{"model", "at"}`: this computer's own editor. 503 `no editor` |
 | `/follow/read` | `{"text"}` | `{"suggestions": [{"sort", "was", "offers", "why"}]}`: what it said, for the following computer to let through or not |
+| `/follow/hear` | a WAV, 16 kHz, one channel, 16 bits | `{"heard"}`: what this computer's recogniser heard. 503 `not heard` |
+| `/follow/clean` | `{"text"}` | `{"text"}`: tidied by this computer's cleaner. 503 `not tidied` |
 
-The last six are what the following computer asks of the server.
+The last eight are what the following computer asks of the server. It hears with the server's
+recogniser and reads with its editor, so those are set up once. It hears with its own, if it has
+one, when the server is out of reach.
 
 Every few seconds each note that changed on either side is brought together with the other:
 what each changed since they last agreed is kept, and where both changed the same words both
 stand. A new note goes to the other side. A note deleted or renamed on one side goes to `.trash`
 on the other, unless it was written in there since: then it comes back. If more than half the
 notes are gone at once, and not there under other names, they come back too. Every note travels: documents, the style sheet, the editor's brief, templates
-and what was heard on walks. Whose words each part is goes with a document; undo does
-not. Hidden folders stay where they are. The address is asked over plain HTTP, as inside a VPN.
+and what was heard on walks. Whose words each part is goes with a document, and each
+side learns what the other knows about it; undo does not travel. Hidden folders stay where they are. The address is asked over plain HTTP, as inside a VPN.
 
 ## Other
 
 `GET /erle.apk` is the app, for a phone to install. There are no pages: the service is spoken
 to by apps.
+
+## Said now, heard later
+
+`/doc/say?...&later=1`: if nothing can hear the recording now, the answer is `{"later": true}`, and
+the service holds it in memory and tries again until its words are in the document, in the order
+they were said. It is never on the disk, so it is gone if the service ends first. An app that
+keeps its own recordings, as the phone does, leaves `later` out.
 
 ## Sent later, landed once
 

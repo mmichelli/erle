@@ -31,6 +31,17 @@ pub fn setting(env: &str, name: &str) -> Option<String> {
         .map(|(_, v)| unquoted(v))
 }
 
+/// Every setting in the service's file, for the service to be started with.
+pub fn settings(env: &str) -> Vec<(String, String)> {
+    env.lines()
+        .map(|l| l.trim_start().strip_prefix("export ").unwrap_or(l.trim_start()))
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(name, value)| (name.trim().to_string(), unquoted(value)))
+        .filter(|(name, _)| !name.is_empty())
+        .collect()
+}
+
 /// A value as systemd reads it: quotes taken off, and inside double quotes a backslash
 /// stands for the character after it.
 fn unquoted(value: &str) -> String {
@@ -173,7 +184,7 @@ impl Service {
     pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
         let after = after.map_or(String::new(), |id| format!("&after={id}"));
-        self.send(&format!("/doc/say?name={}{after}", percent(name)), "audio/wav", &bytes, 120)
+        self.send(&format!("/doc/say?name={}{after}&later=1", percent(name)), "audio/wav", &bytes, 120)
     }
 }
 
@@ -256,6 +267,13 @@ mod tests {
     }
 
     #[test]
+    fn the_service_is_started_with_every_setting_as_it_was_written() {
+        let env = set(&set("# mine\nexport ERLE_KEY='k'\n", "ERLE_FOLDER", Some(r"C:\Users\Ada\My notes")), "ERLE_PORT", Some("8439"));
+        let all: Vec<(String, String)> = [("ERLE_KEY", "k"), ("ERLE_FOLDER", r"C:\Users\Ada\My notes"), ("ERLE_PORT", "8439")].map(|(n, v)| (n.into(), v.into())).into();
+        assert_eq!(settings(&env), all);
+    }
+
+    #[test]
     fn the_service_is_found_from_its_own_settings() {
         assert_eq!(service("# Erle\nERLE_KEY=abc\nERLE_PORT=9000\n"), Some(Service { host: "127.0.0.1".into(), port: 9000, key: "abc".into() }));
         assert_eq!(service("export ERLE_KEY=\"abc\"\n"), Some(Service { host: "127.0.0.1".into(), port: 8439, key: "abc".into() }));
@@ -320,7 +338,7 @@ mod tests {
         let (service, seen) = fake(200, r#"{"name":"Board paper","blocks":[]}"#);
         assert!(service.say("Board paper & more", Some(4), &wav).is_ok());
         let asked = seen.join().unwrap();
-        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4 HTTP/1.1"), "{asked}");
+        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4&later=1 HTTP/1.1"), "{asked}");
         assert!(asked.ends_with("RIFF-some-sound"));
         assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("Nothing was recorded".into()));
     }

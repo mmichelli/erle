@@ -18,7 +18,7 @@
 (*     no recording of it on disk.                                         *)
 (*  7. NOTHING WRITTEN DOWN - the words are in the log only when logging   *)
 (*     them was turned on.                                                 *)
-(*  8. NAMES HIS WAY - what lands has the names spelled from the table,    *)
+(*  8. NAMES YOUR WAY - what lands has the names spelled from the table,   *)
 (*     also when the cleaner rewrote one.                                  *)
 (*  9. YOUR WORDS - every word that lands was said.  The cleaner may take  *)
 (*     words out; an answer with a word of its own in it is not used.      *)
