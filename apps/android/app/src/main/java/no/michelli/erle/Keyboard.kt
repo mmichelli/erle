@@ -93,7 +93,7 @@ class Keyboard : InputMethodService() {
             setup()
             return
         }
-        val m = Mic(this, "keyboard.ogg")
+        val m = Mic(this, "keyboard.ogg", ::send)
         if (!m.start()) {
             rest("The microphone did not start")
             return
@@ -103,19 +103,21 @@ class Keyboard : InputMethodService() {
         ui.post(watch)
     }
 
-    private fun send() {
+    /** [why] it ended, if nobody pressed. */
+    private fun send(why: String = "") {
         val m = mic ?: return
         mic = null
         ui.removeCallbacks(watch)
         val voice = m.stop()
-        paint(Halo.Mood.WORKING)
+        paint(Halo.Mood.WORKING, why)
         Thread {
             val heard = Desk.heard(this, voice)
-            ui.post { place(heard) }
+            ui.post { place(heard, why) }
         }.start()
     }
 
-    private fun place(heard: Heard) {
+    /** [why] stays beside the words it was cut to, so that what is missing is not a surprise. */
+    private fun place(heard: Heard, why: String) {
         if (heard is Heard.Trouble && !heard.reached) {
             paint(Halo.Mood.GONE, heard.why)
             return
@@ -134,8 +136,8 @@ class Keyboard : InputMethodService() {
                 val gap = if (before.isNullOrBlank()) "" else " "
                 val put = field?.commitText(gap + heard.text, 1) ?: false
                 when {
-                    put -> rest()
-                    Inserter.insert(heard.text) -> rest()
+                    put -> rest(why)
+                    Inserter.insert(heard.text) -> rest(why)
                     else -> {
                         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                             .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))

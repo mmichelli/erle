@@ -84,6 +84,9 @@ class Page : AppCompatActivity() {
 
     /** Something to say beside the control for a moment. */
     private var word: String? = null
+
+    /** What the recorder said last about this page. */
+    private var ended: String? = null
     private val quiet = Runnable { word = null; show() }
 
     /** How the page read, and where the cursor was. [taken] says that what differs from it is a suggestion's. */
@@ -110,6 +113,7 @@ class Page : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         name = intent.getStringExtra(NAME)!!
+        ended = Recorder.told(name)
         find = intent.getStringExtra(FIND).takeIf { b == null }
         setContentView(screen())
         onBackPressedDispatcher.addCallback(this, out)
@@ -562,6 +566,8 @@ class Page : AppCompatActivity() {
             val idle = Recorder.state == Recorder.Companion.State.IDLE
             val away = Shelf.trouble != null || Asks.away && waits
             if (Recorder.hears(name) != hearing) { hearing = !hearing; slips() }
+            val now = Recorder.told(name)
+            if (now != ended) { ended = now; now?.let(::say); show() }
             control.mood = when {
                 !idle -> Widget.moodOf(Recorder.state)
                 away -> Halo.Mood.GONE

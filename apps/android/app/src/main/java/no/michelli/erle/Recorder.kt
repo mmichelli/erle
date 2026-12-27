@@ -37,7 +37,7 @@ class Recorder : Service() {
     private var sending: Any? = null
     private var lock: PowerManager.WakeLock? = null
     private val ui = Handler(Looper.getMainLooper())
-    private val enough = Runnable { longEnough() }
+    private val enough = Runnable { cut("Stopped at 5 minutes") }
 
     companion object {
         const val START = "no.michelli.erle.START"
@@ -95,6 +95,9 @@ class Recorder : Service() {
         /** Whether it is open for a request about it. */
         fun asks(name: String) = hears(name) && into?.about == true
 
+        /** What came of the last thing said into this document, if there is something to say about it. */
+        fun told(name: String) = if (into?.name == name) said else null
+
         /** Stop listening to a request, which goes on being a draft. */
         fun hold(c: Context) { held = true; toggle(c) }
 
@@ -150,6 +153,7 @@ class Recorder : Service() {
     private fun start() {
         if (state != State.IDLE) return
         if (!ready(this)) { stopSelf(); return }
+        said = null
         channel()
         startForeground(WORKING, notice(getString(R.string.listening)))
         // Without this the processor sleeps between words with the phone in a
@@ -157,7 +161,7 @@ class Recorder : Service() {
         lock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Erle:widget")
             .also { it.acquire(LONGEST + PATIENCE) }
-        val m = Mic(this, "widget.ogg")
+        val m = Mic(this, "widget.ogg", ::cut)
         if (!m.start()) {
             // From a widget there is no screen to put a message on, so it goes
             // where the recording notification was going to be.
@@ -170,28 +174,22 @@ class Recorder : Service() {
         ui.postDelayed(enough, LONGEST)
     }
 
-    /** Long enough. Send what there is rather than recording into the night. */
-    private fun longEnough() {
+    /** It ended without a press: long enough, or the microphone was taken. What there is, is sent. */
+    private fun cut(why: String) {
         if (state != State.LISTENING) return
-        channel().notify(REPORT, Notification.Builder(this, CHANNEL)
-            .setContentTitle("Stopped at 5 minutes")
-            .setSmallIcon(R.drawable.ic_wave)
-            .setAutoCancel(true)
-            .setTimeoutAfter(30_000)
-            .build())
-        stop()
+        report(why)
+        stop(why)
     }
 
-    private fun stop() {
+    /** [why] it ended, if nobody pressed. */
+    private fun stop(why: String? = null) {
         ui.removeCallbacks(enough)
         val m = mic ?: return
         mic = null
         val voice = m.stop()
-        into?.let { (name, near, about) ->
-            // Kept on the phone first, and sent when the laptop can be reached.
-            if (about) Asks.said(this, name, voice, !held)
-            else if (voice != null && voice.size >= Desk.ENOUGH) Shelf.say(this, name, near, voice)
-            done(null)
+        into?.let {
+            keep(it, voice)
+            done(why)
             return
         }
         // The service stays up while the laptop works, so the widget can say
@@ -220,6 +218,12 @@ class Recorder : Service() {
         }.start()
     }
 
+    /** What is said into a document is kept on the phone first, and sent when the laptop can be reached. */
+    private fun keep(into: Into, voice: ByteArray?) {
+        if (into.about) Asks.said(this, into.name, voice, !held)
+        else if (voice != null && voice.size >= Desk.ENOUGH) Shelf.say(this, into.name, into.near, voice)
+    }
+
     /** Put the service away, and leave a note only if there is something to say. */
     private fun done(said: String?) {
         Recorder.said = said
@@ -229,16 +233,17 @@ class Recorder : Service() {
         mic?.stop()
         mic = null
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (said != null) {
-            channel().notify(REPORT, Notification.Builder(this, CHANNEL)
-                .setContentTitle(said)
-                .setSmallIcon(R.drawable.ic_wave)
-                .setAutoCancel(true)
-                .setTimeoutAfter(30_000)
-                .build())
-        }
+        said?.let(::report)
         stopSelf()
     }
+
+    private fun report(what: String) =
+        channel().notify(REPORT, Notification.Builder(this, CHANNEL)
+            .setContentTitle(what)
+            .setSmallIcon(R.drawable.ic_wave)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .build())
 
     /**
      * Whatever else happened, the button is pressable again.
@@ -252,7 +257,11 @@ class Recorder : Service() {
         sending = null
         try { lock?.takeIf { it.isHeld }?.release() } catch (e: Exception) { }
         lock = null
-        mic?.stop()
+        // Put away by Android while it listened.
+        mic?.let { m ->
+            val voice = m.stop()
+            into?.let { keep(it, voice) }
+        }
         mic = null
         become(State.IDLE)
         super.onDestroy()

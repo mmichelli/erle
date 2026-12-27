@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -20,8 +22,11 @@ import java.io.File
  * and one in the widget, identical apart from the filename. Ogg/Opus at 16k
  * mono: a sentence is a few tens of kilobytes on a phone connection, and
  * ffmpeg on the other end reads it without being told what it is.
+ *
+ * It can end by itself: a call takes the microphone, or the recorder fails. Then [ended] is told
+ * why, on the main thread, and what was heard until then is had by [stop] as always.
  */
-class Mic(private val c: Context, name: String) {
+class Mic(private val c: Context, name: String, private val ended: (String) -> Unit) {
 
     companion object {
         /** Android ends the app if a recording service starts without this. */
@@ -48,6 +53,13 @@ class Mic(private val c: Context, name: String) {
     private val file = File(c.cacheDir, name)
     private var rec: MediaRecorder? = null
 
+    /** What Android takes from this app is not an error to it: it goes on recording, and records silence. */
+    private val taken = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(now: List<AudioRecordingConfiguration>) {
+            if (rec != null && now.any { it.isClientSilenced }) ended("The phone muted the microphone")
+        }
+    }
+
     /**
      * True if it is recording. False means the microphone refused, which is
      * almost always the permission, and the caller has to say so: from a
@@ -64,6 +76,8 @@ class Mic(private val c: Context, name: String) {
                 setAudioSamplingRate(16000)
                 setAudioChannels(1)
                 setOutputFile(file.absolutePath)
+                setOnErrorListener { _, _, _ -> if (rec != null) ended("The recording stopped") }
+                registerAudioRecordingCallback(c.mainExecutor, taken)
                 prepare(); start()
             }
             true
@@ -74,15 +88,15 @@ class Mic(private val c: Context, name: String) {
     }
 
     /**
-     * The recording, or null if the press was too quick to have captured one.
+     * The recording, as far as it came, or null if the press was too quick to have captured one.
      *
      * The file is deleted here and not after the send: it is somebody's voice, and the next
      * recording uses the same name while this one may still be on its way.
      */
     fun stop(): ByteArray? {
-        val whole = try { rec?.stop(); rec != null } catch (e: Exception) { false }
+        try { rec?.stop() } catch (e: Exception) { }        // it had failed, or had nothing yet
         release()
-        val said = if (whole && file.exists()) file.readBytes() else null
+        val said = if (file.length() > 0) file.readBytes() else null
         file.delete()
         return said
     }
@@ -100,7 +114,9 @@ class Mic(private val c: Context, name: String) {
     }
 
     private fun release() {
-        try { rec?.release() } catch (e: Exception) { }
+        val done = rec ?: return
         rec = null
+        try { done.unregisterAudioRecordingCallback(taken) } catch (e: Exception) { }
+        done.release()
     }
 }
