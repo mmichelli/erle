@@ -9,7 +9,7 @@ is 404 `{}`.
 
 The key says who asks, and so which folder this is about. A guest (`erle add Kari`) may ask for
 everything here except what is done to the owner's computer: `/say`, `/type`, `/bobby`, `/follow`,
-`/follow/ask`, `/follow/set` and `/editor/ask` are 403 `not yours` to them.
+`/follow/ask`, `/follow/set`, `/editor/ask` and `/update` are 403 `not yours` to them.
 
 A phone gets in with an invitation, `erle://address/key`. It asks before it keeps one. The notes it
 has are copies of one person's: with another key they are taken away, and while something is not
@@ -91,6 +91,7 @@ by hand", "that would add a word you didn't say", "that's no longer there",
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
 | `/editor` | `{}` | `{"editor": {"model", "at"}}`: which model reads, and the machine it is on. `null` for none |
 | `/editor/ask` | `{"address", "model", "key"}` | `{}` if that model answers as an editor. It is not kept: that is the settings' work. 502 with why not, such as `the key was refused` |
+| `/update` | `{}` | `{"stuck": true}` when a new Erle could not be put in for three days, and the writer has to fetch it |
 | `/doc/ask` | `{"name", "marks": [{"block", "start", "end"}], "note"}` | the same as `/ask`, about a document and by its parts: `{"suggestions": [{"sort", "marks": [{"block", "start", "end"}], "from", "was", "why", "offers", "before"?}]}` |
 | `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |
 

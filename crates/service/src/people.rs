@@ -68,6 +68,11 @@ pub fn held() -> Option<PathBuf> {
     Some(places()?.1.with_file_name("held"))
 }
 
+/// Where a new Erle waits until it is put in, and what is remembered about it.
+pub fn update() -> Option<PathBuf> {
+    Some(places()?.1.with_file_name("update"))
+}
+
 /// A name that can be a folder's, on any computer.
 fn named(name: &str) -> Result<String, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -28,6 +28,9 @@ sha2 = "0.10"
 qrcodegen = "1.8"
 zip = { version = "8.6", default-features = false, features = ["deflate"] }
 getrandom = "0.3"
+# To take the programs out of a package. Both are in it already, for the dictionary and the models.
+tar = { version = "0.4", default-features = false }
+ruzstd = "0.9"
 base64 = "0.22"
 anthropic = { version = "0.5.0", features = ["schemars"] }
 schemars = "1.2.3"

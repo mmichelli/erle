@@ -131,6 +131,7 @@ the door as `X-Erle-Key` does.
 | `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/erle.apk`, and at `/saydesk.apk` for the old app |
 | `ERLE_LOG_TEXT` | `0` | log the words, while you debug your own setup |
 | `ERLE_MAX_UPLOAD` | `8388608` | bytes |
+| `ERLE_UPDATES` | `on` | `off` if you put in new versions yourself: see `docs/updates.md` |
 
 ## Differences from saydesk
 
