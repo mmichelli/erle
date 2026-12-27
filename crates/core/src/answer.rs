@@ -30,8 +30,10 @@ fn without(before: &str, after: &str) -> String {
     let (opens, ends) = (before.is_empty() || before.ends_with('\n'), after.is_empty() || after.starts_with('\n'));
     if opens && ends {
         // All of a paragraph, and the empty line it had.
+        // One line of a list leaves the list whole.
+        let gap = if before.ends_with("\n\n") || after.starts_with("\n\n") { "\n\n" } else { "\n" };
         let (before, after) = (before.trim_end_matches('\n'), after.trim_start_matches('\n'));
-        return if before.is_empty() || after.is_empty() { format!("{before}{after}") } else { format!("{before}\n\n{after}") };
+        return if before.is_empty() || after.is_empty() { format!("{before}{after}") } else { format!("{before}{gap}{after}") };
     }
     if opens || before.ends_with(' ') && after.starts_with(' ') {
         return before.to_string() + after.trim_start_matches(' ');

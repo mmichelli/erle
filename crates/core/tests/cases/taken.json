@@ -8,6 +8,7 @@
   {"text": "a big dog", "was": "big ", "offer": "", "now": "a dog"},
   {"text": "a big dog", "was": "big", "offer": "", "now": "a dog"},
   {"text": "I think we should keep it.", "was": "think", "offer": "", "now": "I we should keep it."},
+  {"text": "- one\n- two\n- three", "was": "- two", "offer": "", "now": "- one\n- three"},
   {"text": "we go now.", "was": "now", "offer": "", "now": "we go."},
   {"text": "we go now", "was": "now", "offer": "", "now": "we go"},
   {"text": "we go now\nand then", "was": "now", "offer": "", "now": "we go\nand then"},
