@@ -62,7 +62,6 @@ Section
     RMDir /r "$INSTDIR\fonts"
     SetOutPath "$INSTDIR"
     File /r "${FROM}"
-    File "packaging/icon/erle.ico"
     WriteUninstaller "$INSTDIR\Remove Erle.exe"
     SetOutPath "$INSTDIR\bin"
     CreateShortcut "$SMPROGRAMS\Erle.lnk" "$INSTDIR\bin\Erle.exe" "" "$INSTDIR\erle.ico"
