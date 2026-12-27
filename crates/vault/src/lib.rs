@@ -16,6 +16,9 @@ pub struct Vault {
     pub root: PathBuf,
 }
 
+/// What is kept for notes that are no longer there, and how each read.
+pub struct Left(Vec<(PathBuf, String)>);
+
 #[derive(Debug, PartialEq)]
 pub enum Trouble {
     /// A name that is not a note's name: empty, hidden, or one that leaves the folder.
@@ -180,21 +183,27 @@ impl Vault {
 
     /// What Erle kept for a note, and how many journal lines of it are already written down.
     fn kept(&self, name: &str) -> Spine {
-        self.held(name).unwrap_or_default()
+        self.held(name, || self.left()).unwrap_or_default()
     }
 
     /// The same, or none if Erle never kept anything about it. A note that was renamed or moved
     /// in another program is known by its words: what was kept under the old name follows it.
-    fn held(&self, name: &str) -> Option<Spine> {
+    /// `left` is only asked for when that has to be looked into.
+    fn held<L: std::borrow::Borrow<Left>>(&self, name: &str, left: impl FnOnce() -> L) -> Option<Spine> {
         let kept = |path: &Path| read(&self.root, path).and_then(|k| Spine::kept(&k));
         let beside = self.beside(name);
         if beside.symlink_metadata().is_ok() {
             return kept(&beside);
         }
         let stands = read(&self.root, &self.note(name)).filter(|text| !text.trim().is_empty())?;
-        let mut left = Vec::new();
-        left_behind(&self.root.join(".erle"), &self.root, DEEP, &mut left);
-        let (old, spine) = left.into_iter().find_map(|old| kept(&old).filter(|spine| spine.markdown() == stands).map(|spine| (old, spine)))?;
+        let left = left();
+        // Read once more: another note may have taken it since `left` was looked for.
+        let (old, spine) = left
+            .borrow()
+            .0
+            .iter()
+            .filter(|(_, read)| *read == stands)
+            .find_map(|(old, _)| Some((old, kept(old).filter(|spine| spine.markdown() == stands)?)))?;
         if !linked(&self.root, &beside) && beside.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) {
             // If it cannot be moved it is found again the next time.
             let _ = std::fs::rename(old, &beside);
@@ -202,10 +211,23 @@ impl Vault {
         Some(spine)
     }
 
+    /// What was kept for notes that were renamed or are gone. Finding it is a walk through all
+    /// that is kept, so whoever asks about many notes in one go asks for this once.
+    pub fn left(&self) -> Left {
+        let mut left = Vec::new();
+        left_behind(&self.root.join(".erle"), &self.root, DEEP, &mut left);
+        Left(left.into_iter().filter_map(|old| read(&self.root, &old).and_then(|k| Spine::kept(&k)).map(|spine| (old, spine.markdown()))).collect())
+    }
+
     /// Whose the parts of a document are when it reads `text`, for another computer that has it
     /// too. None for a note that is not a document. Where nothing is known all is by hand.
     pub fn marks(&self, name: &str, text: &str) -> Option<Spine> {
-        apply(&self.kept(placed(name).ok()?), &Op::Absorb { markdown: text.into() }).ok()
+        self.marks_with(name, text, || self.left())
+    }
+
+    /// The same, for whoever asks about many.
+    pub fn marks_with<L: std::borrow::Borrow<Left>>(&self, name: &str, text: &str, left: impl FnOnce() -> L) -> Option<Spine> {
+        apply(&self.held(placed(name).ok()?, left).unwrap_or_default(), &Op::Absorb { markdown: text.into() }).ok()
     }
 
     /// A document as it stands now: what Erle kept, with whatever was changed in the note since.

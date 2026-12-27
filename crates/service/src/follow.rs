@@ -10,6 +10,7 @@
 use erle_core::merge;
 use erle_core::spine::Spine;
 use erle_vault::Vault;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -74,6 +75,8 @@ pub struct Follow {
     settled: BTreeMap<String, Stamps>,
     /// The notes that were refused, as they were and when.
     refused: BTreeMap<String, (Stamps, Instant)>,
+    /// What is kept here for notes that were renamed, looked for once in a round.
+    left: OnceCell<erle_vault::Left>,
 }
 
 /// What two texts have in common, for when nobody remembers what they both were: bringing them
@@ -123,7 +126,7 @@ fn believed(side: &BTreeMap<String, u64>, other: &BTreeMap<String, u64>, known: 
 
 impl Follow {
     pub fn new(root: PathBuf) -> Self {
-        Self { here: Vault { root }, settled: BTreeMap::new(), refused: BTreeMap::new() }
+        Self { here: Vault { root }, settled: BTreeMap::new(), refused: BTreeMap::new(), left: OnceCell::new() }
     }
 
     fn base(&self, name: &str) -> PathBuf {
@@ -136,6 +139,11 @@ impl Follow {
         self.here.root.join(".erle").join("sent").join(format!("{name}.md"))
     }
 
+    /// Whose the parts of a note here are.
+    fn marks(&self, name: &str, text: &str) -> Option<Spine> {
+        self.here.marks_with(name, text, || self.left.get_or_init(|| self.here.left()))
+    }
+
     fn agreed(&self, name: &str, text: &str) {
         remember(&self.base(name), text);
         let _ = std::fs::remove_file(self.sent(name));
@@ -144,7 +152,7 @@ impl Follow {
     /// Write to the server, and what came of it. If no answer comes, what was sent is remembered.
     fn send(&self, server: &dyn Server, name: &str, was: &str, now: &str) -> Result<bool, String> {
         remember(&self.sent(name), now);
-        match server.write(name, was, now, self.here.marks(name, now).as_ref())? {
+        match server.write(name, was, now, self.marks(name, now).as_ref())? {
             Wrote::Down => {
                 self.agreed(name, now);
                 Ok(true)
@@ -191,6 +199,8 @@ impl Follow {
         let Listing { folder, notes: theirs } = server.docs()?;
         let known = self.known(folder.as_deref())?;
         let ours = self.here.every();
+        // After the notes were listed: one that has a new name there has left its old one.
+        self.left = OnceCell::new();
         let away = (folder.is_some() && believed(&theirs, &ours, &known), folder.is_some() && believed(&ours, &theirs, &known));
         let names: BTreeSet<&String> = theirs.keys().chain(ours.keys()).chain(&known).collect();
         let mut done = Round::default();
@@ -245,7 +255,7 @@ impl Follow {
             (Some(m), Some(o)) if m == o => {
                 self.agreed(name, m);
                 // Each tells the other what it knows more about whose the words are.
-                if let (Some(ours), Some(theirs)) = (self.here.marks(name, m), theirs) {
+                if let (Some(ours), Some(theirs)) = (self.marks(name, m), theirs) {
                     if theirs.adds_to(&ours) {
                         self.take(name, Some(m), m, Some(theirs));
                     }
