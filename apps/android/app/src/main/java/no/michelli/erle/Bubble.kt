@@ -95,9 +95,41 @@ class Bubble : Service() {
         fun start(c: Context) { c.startForegroundService(Intent(c, Bubble::class.java)) }
         fun stop(c: Context) = c.stopService(Intent(c, Bubble::class.java))
 
+        private fun wanted(c: Context) = Config.floating(c) && Mic.allowed(c) && android.provider.Settings.canDrawOverlays(c)
+
         /** Put it on screen if it was asked for and Android allows it. */
-        fun asWanted(c: Context) {
-            if (Config.floating(c) && Mic.allowed(c) && android.provider.Settings.canDrawOverlays(c)) start(c)
+        fun asWanted(c: Context) { if (wanted(c)) start(c) }
+
+        /** It was there before an update, and is not there yet. */
+        private var due = false
+
+        /** Whether it could be put back after an update just now. It cannot be with the phone locked, unless the accessibility service runs. */
+        fun returns(c: Context) = live == null || Inserter.running() || !c.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+        /**
+         * Put it back after an update, with none of Erle's pages in front. Android gives a service
+         * the microphone then only if something of the app can be seen, or if its accessibility
+         * service runs, which begins a moment later: see [ready]. So there is a window first, with
+         * nothing in it, until the button is there. [over] is told when that is done.
+         */
+        fun back(c: Context, over: () -> Unit) {
+            if (!wanted(c)) return over()
+            due = true
+            val windows = c.getSystemService(WindowManager::class.java)
+            val seen = View(c)
+            try {
+                windows.addView(seen, WindowManager.LayoutParams(1, 1, TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT))
+            } catch (e: Exception) { return over() }
+            seen.postDelayed({ bring(c) }, 500)
+            seen.postDelayed({ windows.removeViewImmediate(seen); over() }, 1500)
+        }
+
+        /** The accessibility service runs. */
+        fun ready(c: Context) { if (due) bring(c) }
+
+        /** Not as a foreground service from the start: Android ends the app if it then may not be one. */
+        private fun bring(c: Context) {
+            if (live == null) try { c.startService(Intent(c, Bubble::class.java)) } catch (e: IllegalStateException) { }
         }
     }
 
@@ -113,11 +145,16 @@ class Bubble : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(2, notice())
+        // Android does not give it the microphone now. It is back when Erle is opened.
+        try { startForeground(2, notice()) } catch (e: RuntimeException) { return stopSelf() }
         live = this
+        due = false
         Shelf.warm(this)
         Shelf.told += shelf
         Inserter.onField = { now -> ui.post { told(now) } }
+        Middle.watch(this) {
+            state == Halo.Mood.LISTENING || state == Halo.Mood.WORKING || spoken.waits || field?.keys != null || done != null || sheet.open
+        }
         draw()
     }
 
@@ -137,12 +174,13 @@ class Bubble : Service() {
 
     override fun onDestroy() {
         live = null
+        Middle.leave(this)
         Shelf.told -= shelf
         Inserter.onField = null
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
         spoken.shelve()
-        sheet.close()
+        if (::sheet.isInitialized) sheet.close()
         takeDown()
         super.onDestroy()
     }
@@ -172,6 +210,7 @@ class Bubble : Service() {
         else if (keys != null && !ui.hasCallbacks(keysGone)) ui.postDelayed(keysGone, BLINK)
         val now = seen?.copy(keys = keys)
         field = now
+        if (now?.keys != null || was?.keys != null) Middle.touched()
         if (now == null) {
             if (was != null) { forget(); leftAt = SystemClock.elapsedRealtime() }
             draw()

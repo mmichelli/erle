@@ -40,6 +40,14 @@ class Keyboard : InputMethodService() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        Middle.watch(this) { mic != null || spoken.waits || isInputViewShown }
+    }
+
+    override fun onWindowShown() { super.onWindowShown(); Middle.touched() }
+    override fun onWindowHidden() { super.onWindowHidden(); Middle.touched() }
+
     override fun onCreateInputView(): View {
         val v = layoutInflater.inflate(R.layout.keyboard, null)
         // Android's own buttons are drawn over the bottom of a keyboard.
@@ -178,6 +186,7 @@ class Keyboard : InputMethodService() {
     }
 
     override fun onDestroy() {
+        Middle.leave(this)
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
         spoken.shelve()

@@ -121,7 +121,7 @@ class Inserter : AccessibilityService() {
     @Volatile private var inPage: AccessibilityNodeInfo? = null
     private var asked = 0
 
-    override fun onServiceConnected() { live = this; soon() }
+    override fun onServiceConnected() { live = this; soon(); Bubble.ready(this) }
     override fun onDestroy() { live = null; onField?.invoke(null); thread.quitSafely(); super.onDestroy() }
     override fun onInterrupt() {}
     override fun onAccessibilityEvent(e: AccessibilityEvent?) = soon()

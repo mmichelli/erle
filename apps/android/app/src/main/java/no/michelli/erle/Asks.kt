@@ -114,6 +114,9 @@ object Asks {
         return now
     }
 
+    /** Every request is on the disk when this returns. */
+    fun settle() { disk.submit { }.get() }
+
     private fun write(c: Context, name: String) {
         val now = of(c, name)
         val file = File(dir(c), Shelf.filed(name) + ".json")

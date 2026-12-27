@@ -66,6 +66,7 @@ class Mic(private val c: Context, name: String, private val ended: (String) -> U
      * keyboard or a floating window there is no dialog to raise.
      */
     fun start(): Boolean {
+        Middle.touched()
         file.delete()
         return try {
             rec = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(c)
