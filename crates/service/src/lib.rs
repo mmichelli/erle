@@ -11,6 +11,7 @@ pub mod near;
 pub mod people;
 pub mod real;
 pub mod tidier;
+pub mod update;
 
 use axum::body::Body;
 use axum::extract::{Request, State};

@@ -33,6 +33,8 @@ android {
             ndk { abiFilters += "arm64-v8a" }
         }
     }
+    // Whether it is a debug build: only those take updates signed with the test key.
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
