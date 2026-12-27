@@ -424,12 +424,12 @@ impl Ui {
                 let Some(found) = checked.get(text) else { continue };
                 let offering = self.offering.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
-                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, asked: false, to: None,
+                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, slip: Some(f.kind), asked: false, to: None,
                 })
                 // The word being typed is not finished yet.
                 .filter(|o| !offering.mine(&o.was) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
                     && !(self.sheet.opens_item(o.start) && o.offers.iter().any(|offer| offer.to_lowercase() == o.was.to_lowercase()))).collect();
-                let spans: Vec<(usize, usize)> = found.iter().map(|o| (o.start, o.end)).collect();
+                let spans: Vec<_> = found.iter().filter_map(|o| Some((o.start, o.end, o.slip?))).collect();
                 self.sheet.found(*at, at + long(text), &spans);
                 all.extend(found);
             }
@@ -490,7 +490,7 @@ impl Ui {
     pub fn footer(self: &Rc<Self>) {
         let text = self.sheet.text();
         let now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
-        self.sheet.offered(now.as_ref().map(|o| (o.start, o.end)));
+        self.sheet.offered(now.as_ref().map(|o| (o.start, o.end)), now.as_ref().and_then(|o| o.slip));
         let was = self.offered.replace(now.clone());
         self.sheet.goes(now.as_ref().and_then(|o| o.to));
         // The line is where the writer says what they want, until that is sent.

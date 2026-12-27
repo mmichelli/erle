@@ -2,6 +2,7 @@
 //! of it, and shows it as it reads. The signs show on the line the cursor is on.
 use crate::marks::{self, Line, Look, Row, Stroke};
 use crate::system::{self, Type};
+use erle_core::check::Kind as Slip;
 use erle_core::merge;
 use gtk::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -69,7 +70,7 @@ struct Tags {
     hidden: gtk::TextTag,
     bullet: gtk::TextTag,
     /// What was found, the one that is offered on now, and what the editor's words are.
-    found: gtk::TextTag,
+    found: [gtk::TextTag; 3],
     offered: gtk::TextTag,
     edited: gtk::TextTag,
     /// What is looked for, and the one the caret is at.
@@ -98,6 +99,8 @@ pub struct Page {
     hangs: RefCell<HashMap<(String, Line), gtk::TextTag>>,
     /// The line whose signs are shown.
     lit: Cell<Option<usize>>,
+    /// What kind of slip is on offer. The editor's are none.
+    slip: Cell<Option<Slip>>,
     /// Where a paragraph on offer would go to.
     goes: Cell<Option<usize>>,
     /// Whether the writer has been in the document since it was opened. Until then it is read.
@@ -129,6 +132,15 @@ fn mono() -> pango::FontDescription {
     font.set_family("monospace");
     font.set_absolute_size(f64::from(system::ASIDE.size * pango::SCALE));
     font
+}
+
+/// Which of the three colours a slip has. A name spelled another way than yours is spelling.
+fn hue(kind: Slip) -> usize {
+    match kind {
+        Slip::Spelling | Slip::Yours => 0,
+        Slip::Grammar => 1,
+        Slip::Marks => 2,
+    }
 }
 
 /// How far up from the foot of its line a word's mark is drawn, as a part of the line's height.
@@ -173,7 +185,7 @@ impl Page {
         };
         let tags = Tags {
             heads: [tag(), tag(), tag()], code: tag(), gap: tag(), under: tag(), first: tag(), bold: tag(), italic: tag(), struck: tag(),
-            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: tag(), offered: tag(), edited: tag(), sought: tag(), here: tag(),
+            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: [tag(), tag(), tag()], offered: tag(), edited: tag(), sought: tag(), here: tag(),
         };
         tags.bold.set_weight(system::HEADS);
         tags.italic.set_style(pango::Style::Italic);
@@ -191,7 +203,7 @@ impl Page {
         scroll.add_css_class("sheet");
 
         let page = Rc::new(Page {
-            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), goes: Cell::new(None), touched: Cell::new(false),
+            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), slip: Cell::new(None), goes: Cell::new(None), touched: Cell::new(false),
             quiet: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(),
         });
         page.measure();
@@ -688,11 +700,13 @@ impl Page {
         }
     }
 
-    /// One mark under a word that was found: a thin wave in soft ink. In full ink under the
-    /// one that is on offer. No fill, and no colour of its own.
+    /// One mark under a word that was found: a thin wave, whose colour says what kind of slip it
+    /// is. A thicker one under what is on offer, in ink if it is no slip but the editor's. No fill.
     fn waves(&self, snapshot: &gtk::Snapshot, seen: gdk::Rectangle) {
         let c = self.colours.get();
-        for (tag, colour, thick) in [(&self.tags.found, c.soft, 1.0), (&self.tags.offered, c.ink, 1.25)] {
+        let found = self.tags.found.iter().zip(c.slips).map(|(tag, colour)| (tag, colour, 1.25));
+        let offered = (&self.tags.offered, self.slip.get().map_or(c.ink, |kind| c.slips[hue(kind)]), 2.0);
+        for (tag, colour, thick) in found.chain([offered]) {
             let mut at = self.view.line_at_y(seen.y()).0;
             let mut last = self.view.line_at_y(seen.y() + seen.height()).0;
             last.forward_to_line_end();
@@ -850,12 +864,16 @@ impl Page {
     }
 
     /// Underline what was found from `start` to `end`, and nothing else there.
-    pub fn found(&self, start: usize, end: usize, all: &[(usize, usize)]) {
-        self.only(&self.tags.found, start, end, all);
+    pub fn found(&self, start: usize, end: usize, all: &[(usize, usize, Slip)]) {
+        for (n, tag) in self.tags.found.iter().enumerate() {
+            let these: Vec<(usize, usize)> = all.iter().filter(|one| hue(one.2) == n).map(|one| (one.0, one.1)).collect();
+            self.only(tag, start, end, &these);
+        }
     }
 
-    /// The words what is offered now is about.
-    pub fn offered(&self, now: Option<(usize, usize)>) {
+    /// The words what is offered now is about, and what kind of slip it is, if it is one.
+    pub fn offered(&self, now: Option<(usize, usize)>, slip: Option<Slip>) {
+        self.slip.set(slip);
         self.only(&self.tags.offered, 0, self.buffer.char_count() as usize, now.as_slice());
     }
 

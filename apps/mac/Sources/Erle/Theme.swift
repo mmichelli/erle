@@ -20,6 +20,15 @@ enum Sys {
     static let soft = colour(0x5A6577, 0xA3ADBE)
     static let line = colour(0xDCE1E6, 0x2B3446)
     static let live = colour(0x2F63B0, 0x7AA7E8)
+    /// Under a word: what kind of slip it is. What the editor suggests is no slip, and is in ink.
+    static func slip(_ kind: String) -> Color {
+        switch kind {
+        case "spelling", "yours": return colour(0xA8201A, 0xF2705C)
+        case "grammar": return colour(0xBC7C00, 0xF0CB6A)
+        case "marks": return colour(0x6B4BB8, 0xB49AF5)
+        default: return ink
+        }
+    }
 
     /// The face of titles and headings, from the bundle. The system's own if it is not there.
     static func display(_ size: CGFloat) -> Font {

@@ -133,9 +133,19 @@ two actions share keys in a habit and none hides behind the start of another.
 
 ## Marks on a word
 
-One mark, and it is not a colour of its own. A word with a problem has a thin wave under it in
-soft ink, set a little below the baseline. The one the bar is offering fixes for has the same
-wave in full ink. No fill behind the word, no red, no bar beside the paragraph.
+One mark: a thin wave, set a little below the baseline. Its colour says what kind of slip it is.
+The one the bar is offering fixes for has a thicker wave. No fill behind the word, and no key to
+the colours on the screen.
+
+| Under | Light | Dark |
+|---|---|---|
+| spelling, and a name not spelled your way | `#A8201A` | `#F2705C` |
+| grammar | `#BC7C00` | `#F0CB6A` |
+| commas and capitals | `#6B4BB8` | `#B49AF5` |
+| what the editor suggests, which is no slip | ink | ink |
+
+They differ in how light they are and not only in hue, so whoever does not see red from green can
+tell them apart. Each has a contrast of 3 to 1 or more on the page.
 
 ## Order
 

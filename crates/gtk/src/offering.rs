@@ -3,6 +3,7 @@
 //! random against them.
 
 use crate::client::Suggestion;
+use erle_core::check::Kind as Slip;
 use erle_core::spine::Kind;
 use std::collections::HashSet;
 
@@ -18,6 +19,8 @@ pub struct Offer {
     pub offers: Vec<String>,
     /// Whose words they are if the writer takes them.
     pub kind: Kind,
+    /// What kind of slip it is, if the checker found it.
+    pub slip: Option<Slip>,
     /// It answers what the writer asked.
     pub asked: bool,
     /// Where the words would go to, if it is that and not other words.
@@ -106,7 +109,7 @@ impl Edit {
             Some(Goes::Before(lines)) => Some(page.line(lines)?),
         };
         let s = &self.found;
-        Some(Offer { start: at + s.start, end: at + s.end, was: self.was(), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited, asked: self.asked, to })
+        Some(Offer { start: at + s.start, end: at + s.end, was: self.was(), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited, slip: None, asked: self.asked, to })
     }
 }
 
@@ -315,7 +318,7 @@ mod tests {
     }
 
     fn found(start: usize, was: &str) -> Offer {
-        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, asked: false, to: None }
+        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, slip: Some(Slip::Spelling), asked: false, to: None }
     }
 
     #[test]

@@ -90,10 +90,13 @@ pub struct Colours {
     pub line: &'static str,
     pub good: &'static str,
     pub live: &'static str,
+    /// Under a word: spelling, grammar, and commas and capitals. Told apart by whoever does not
+    /// see red from green too, by how light they are.
+    pub slips: [&'static str; 3],
 }
 
-const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", good: "#1E7A4C", live: "#2F63B0" };
-const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", good: "#6FD0A0", live: "#7AA7E8" };
+const LIGHT: Colours = Colours { ground: "#F5F6F3", sheet: "#FFFFFF", ink: "#18233A", soft: "#5A6577", line: "#DCE1E6", good: "#1E7A4C", live: "#2F63B0", slips: ["#A8201A", "#BC7C00", "#6B4BB8"] };
+const DARK: Colours = Colours { ground: "#12161E", sheet: "#1A2030", ink: "#EEF1F6", soft: "#A3ADBE", line: "#2B3446", good: "#6FD0A0", live: "#7AA7E8", slips: ["#F2705C", "#F0CB6A", "#B49AF5"] };
 
 pub fn colours(dark: bool) -> &'static Colours {
     if dark { &DARK } else { &LIGHT }
@@ -106,7 +109,7 @@ fn face(t: &Type) -> String {
 /// The window's style sheet. GTK cannot ask for dark inside a style sheet, so the colours are
 /// put in here.
 pub fn css(dark: bool) -> String {
-    let Colours { ground, sheet, ink, soft, line, good, live } = colours(dark);
+    let Colours { ground, sheet, ink, soft, line, good, live, .. } = colours(dark);
     let (aside, press, text, title, second, third) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&TITLE), face(&SECOND), face(&THIRD));
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;

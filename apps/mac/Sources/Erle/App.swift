@@ -279,9 +279,10 @@ struct Part: View {
     }
 }
 
-/// Under a word something was found in: a thin wave in soft ink, in full ink for the one on offer.
+/// Under a word something was found in: a thin wave, whose colour says what kind of slip it is. Thicker for the one on offer.
 @available(macOS 15, *)
 struct Wave: TextAttribute {
+    let kind: String
     let offered: Bool
 }
 
@@ -303,7 +304,7 @@ struct Waves: TextRenderer {
                     path.addQuadCurve(to: CGPoint(x: next, y: y), control: CGPoint(x: (x + next) / 2, y: y + (up ? -2.5 : 2.5)))
                     (x, up) = (next, !up)
                 }
-                context.stroke(path, with: .color(wave.offered ? Sys.ink : Sys.soft), lineWidth: wave.offered ? 1.25 : 1)
+                context.stroke(path, with: .color(Sys.slip(wave.kind)), lineWidth: wave.offered ? 2 : 1.25)
             }
         }
     }
@@ -324,7 +325,7 @@ struct Marks: View {
         var (whole, at) = (Text(verbatim: ""), 0)
         for one in found where one.start >= at {
             whole = whole + Text(verbatim: Offering.words(text, at, one.start))
-                + Text(verbatim: Offering.words(text, one.start, one.end)).customAttribute(Wave(offered: one == offered))
+                + Text(verbatim: Offering.words(text, one.start, one.end)).customAttribute(Wave(kind: one.kind, offered: one == offered))
             at = one.end
         }
         return whole + Text(verbatim: Offering.words(text, at, text.unicodeScalars.count))

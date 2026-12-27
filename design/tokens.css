@@ -61,6 +61,7 @@
   --fill: #18233A; --on-fill: #FFFFFF;   /* the one likely button: ink, because colour is spoken for */
   --live: #2F63B0; --on-live: #FFFFFF; --live-wash: #E2EBF8;   /* the microphone is open, or words are on offer; never both at once. Elg's tick. */
   --tint: #D5E0F0;    /* under words that are on offer, and under what could stand there */
+  --spelling: #A8201A; --grammar: #BC7C00; --marks: #6B4BB8;   /* the wave under a slip, by its kind. What the editor suggests is no slip: ink. */
   --good: #1E7A4C;    /* nothing found, or a check that passed. A tick is never this colour's only sign. */
   --mark: #EEDDC0;    /* what changed just now. Elg's antler. */
 }
@@ -71,6 +72,7 @@
     --ink: #EEF1F6; --soft: #A3ADBE; --edge: #6B7382; --line: #2B3446;
     --fill: #EEF1F6; --on-fill: #12161E;
     --live: #8FB1EA; --on-live: #12161E; --live-wash: #22314D; --tint: #2C405F;
+    --spelling: #F2705C; --grammar: #F0CB6A; --marks: #B49AF5;
     --good: #6FD0A0;
     --mark: #4A3A22;
   }
