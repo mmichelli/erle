@@ -2,6 +2,8 @@
 //! wrote into the same note. What each side changed is kept. Where both changed the same words,
 //! both stand, one after the other: nothing anybody wrote is lost.
 
+use std::collections::HashSet;
+
 /// Where one text differs from another. Places count characters of the text that is changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edit {
@@ -146,7 +148,33 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> String {
         let together = three(&words(was), &words(mine), &words(other), &|_, _, _| None);
         Some(together.unwrap_or_else(|| apart(was, mine, other)))
     };
-    three(&lines(base), &lines(ours), &lines(theirs), &in_words).unwrap_or_else(|| both(ours, theirs))
+    let together = three(&lines(base), &lines(ours), &lines(theirs), &in_words).unwrap_or_else(|| both(ours, theirs));
+    parted(&together, &[ours, theirs])
+}
+
+/// The empty line before a line that had one wherever it stood. One side may have written over the
+/// place where the other began a new paragraph, and two paragraphs are not to become one.
+fn parted(text: &str, sides: &[&str]) -> String {
+    let (mut begins, mut goes_on) = (HashSet::new(), HashSet::new());
+    for side in sides {
+        let mut before = "";
+        for line in lines(side) {
+            let which = if before.trim().is_empty() { &mut begins } else { &mut goes_on };
+            which.insert(line.trim_end());
+            before = line;
+        }
+    }
+    let mut out = String::new();
+    let mut before = "";
+    for line in lines(text) {
+        let words = line.trim_end();
+        if !before.trim().is_empty() && !words.is_empty() && begins.contains(words) && !goes_on.contains(words) {
+            out += "\n";
+        }
+        out += line;
+        before = line;
+    }
+    out
 }
 
 /// What to change in `from` for it to read as `to`, first to last, touching nothing else: so
@@ -219,6 +247,16 @@ mod tests {
         let gone = NOTE.replace("First this.\n\n", "");
         assert!(merge(NOTE, &gone, &theirs).contains("First theirs."));
         assert!(merge(NOTE, &ours, &gone).contains("First mine."));
+    }
+
+    #[test]
+    fn two_paragraphs_do_not_become_one() {
+        // The empty line between them was the end of the note, and one side wrote over it.
+        assert_eq!(merge("One.\n\n", "One.\n\nNew here.\n", "Changed there.\n"), "Changed there.\n\nNew here.\n");
+        assert_eq!(merge("One.\n\n", "Changed here.\n", "One.\n\nNew there.\n"), "Changed here.\n\nNew there.\n");
+        // Joined by one of them, or lines of one paragraph: they stay so.
+        assert_eq!(merge("One.\n\nTwo.\n", "One.\nTwo.\n", "One!\n\nTwo.\n"), "One!\nTwo.\n");
+        assert_eq!(merge("- a\n- b\n", "- a\n- b\n- c\n", "- A\n- b\n"), "- A\n- b\n- c\n");
     }
 
     #[test]
