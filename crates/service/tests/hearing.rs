@@ -22,16 +22,23 @@ async fn serve(app: Router) -> String {
     at
 }
 
-/// Something that hears `words` in any recording, and tidies any words to `tidied`.
-async fn ears(words: &'static str, tidied: &'static str) -> (String, Heard) {
+/// Something that hears `words` in any recording.
+async fn ears(words: &'static str) -> (String, Heard) {
     let heard = Heard::default();
     let kept = heard.clone();
     let listens = post(move |body: Bytes| async move {
         kept.lock().unwrap().push(body);
         json!({"text": words}).to_string()
     });
-    let tidies = post(move || async move { json!({"response": tidied}).to_string() });
-    (serve(Router::new().route("/hear", listens).route("/clean", tidies)).await, heard)
+    (serve(Router::new().route("/hear", listens)).await, heard)
+}
+
+/// Leaves out the "um", and nothing else.
+struct NoUms;
+impl erle_core::pipe::Cleaner for NoUms {
+    fn clean(&self, heard: &str) -> Option<String> {
+        Some(heard.replace("um ", ""))
+    }
 }
 
 fn computer(folder: &std::path::Path, ears: &str) -> Arc<App> {
@@ -47,7 +54,7 @@ fn computer(folder: &std::path::Path, ears: &str) -> Arc<App> {
         here: "127.0.0.1".into(),
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: format!("http://{ears}/hear"), log: log.clone() }),
-        cleaner: Arc::new(real::Ollama { url: format!("http://{ears}/clean"), model: String::new(), style: String::new(), log: log.clone() }),
+        cleaner: Arc::new(NoUms),
         keys: Arc::new(real::ProcessKeys { typers: Vec::new(), log: log.clone() }),
         assistant: None,
         editor: None,
@@ -76,7 +83,7 @@ async fn a_computer_that_follows_hears_with_the_server_and_by_itself_when_it_is_
     let _one = ONE.lock().await;
     let disk = tempfile::tempdir().unwrap();
     let voice: Vec<u8> = (0..8000u16).flat_map(u16::to_le_bytes).collect();
-    let (theirs, heard) = ears("um the lira fell", "The lira fell.").await;
+    let (theirs, heard) = ears("um the lira fell").await;
     let server = serve(router(computer(&disk.path().join("server"), &theirs))).await;
     let deaf = serve(router(computer(&disk.path().join("deaf"), "127.0.0.1:1"))).await;
     let here = disk.path().join("laptop");
@@ -89,14 +96,14 @@ async fn a_computer_that_follows_hears_with_the_server_and_by_itself_when_it_is_
 
     follow::set(Some((server.clone(), "right".into())));
     let (code, doc) = say(&laptop, INTO, &voice).await;
-    assert_eq!((code, note().as_str()), (200, "First.\n\nThe lira fell.\n"));
+    assert_eq!((code, note().as_str()), (200, "First.\n\nthe lira fell\n"));
     let doc: Value = serde_json::from_str(&doc).unwrap();
     assert_eq!(doc["blocks"][1]["kind"], "repaired");
     // What the recogniser was given is the voice as it was said, and the server kept none of it.
     let given = heard.lock().unwrap()[0].clone();
     assert!(given.windows(voice.len()).any(|part| part == &voice[..]));
     assert_eq!(std::fs::read_to_string(disk.path().join("server/Plan.md")).unwrap(), "First.\n");
-    assert_eq!(say(&laptop, "/transcribe", &voice).await, (200, json!({"text": "The lira fell."}).to_string()));
+    assert_eq!(say(&laptop, "/transcribe", &voice).await, (200, json!({"text": "the lira fell"}).to_string()));
 
     // A server with no ears, one that is away, and a wrong key: it is not heard, and it says so.
     for (at, key) in [(deaf.as_str(), "right"), ("127.0.0.1:1", "right"), (&server, "wrong"), (&laptop, "right")] {
@@ -104,10 +111,10 @@ async fn a_computer_that_follows_hears_with_the_server_and_by_itself_when_it_is_
         assert_eq!(say(&laptop, INTO, &voice).await.0, 503, "{at} {key}");
     }
     // With ears of its own it goes on when the server is away.
-    let (own, _) = ears("by myself", "By myself.").await;
+    let (own, _) = ears("by myself").await;
     let other = serve(router(computer(&disk.path().join("other"), &own))).await;
     follow::set(Some(("127.0.0.1:1".into(), "right".into())));
-    assert_eq!(say(&other, "/transcribe", &voice).await.1, json!({"text": "By myself."}).to_string());
+    assert_eq!(say(&other, "/transcribe", &voice).await.1, json!({"text": "by myself"}).to_string());
     follow::set(None);
 }
 

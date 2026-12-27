@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ollama = setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string());
     let find_model = setting("FIND_MODEL").unwrap_or_else(|| "bge-m3".to_string());
     let near = setting("FOLDER").zip(near::cache()).map(|(folder, cache)| {
-        let meaning = Box::new(real::OllamaMeaning { url: ollama.clone(), model: find_model.clone() });
+        let meaning = Box::new(real::OllamaMeaning { url: ollama, model: find_model.clone() });
         near::start(near::Near::new(folder.into(), meaning, &find_model, &cache, log.clone()))
     });
     let assistant = setting("ASSISTANT");
@@ -79,22 +79,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("{why}");
         std::process::exit(NOT_SET_UP);
     });
-    // The ums are taken out here, unless a model in ollama is named to do it.
-    let (cleaner, cleans): (Arc<dyn erle_core::pipe::Cleaner>, String) = match (setting("CLEAN_MODEL"), near::cache()) {
-        (None, Some(cache)) => {
-            let own = tidier::Tidier::new(&cache, log.clone());
-            // A computer that follows a server cleans there, and needs its own only if that is out of reach.
-            if setting("SERVER").is_none() {
-                own.begin();
-            }
-            (Arc::new(own), "here".into())
-        }
-        (model, _) => {
-            let model = model.unwrap_or_else(|| "hf.co/superwhisper/s1-mini-GGUF:latest".to_string());
-            let style = setting("STYLE").unwrap_or_else(|| "semi-formal".to_string());
-            (Arc::new(real::Ollama { url: ollama, model: model.clone(), style, log: log.clone() }), model)
-        }
-    };
+    // The ums are taken out here. A computer that follows a server cleans there, and needs its own
+    // only if that is out of reach.
+    let cleaner = tidier::Tidier::new(&near::cache().unwrap_or_else(std::env::temp_dir), log.clone());
+    if setting("SERVER").is_none() {
+        cleaner.begin();
+    }
     let app = Arc::new(App {
         key: secret,
         max_upload: setting("MAX_UPLOAD").and_then(|n| n.parse().ok()).unwrap_or(8 * 1024 * 1024),
@@ -108,7 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         here: format!("{bind}:{port}"),
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: asr.clone(), log: log.clone() }),
-        cleaner,
+        cleaner: Arc::new(cleaner),
         #[cfg(any(windows, target_os = "macos"))]
         keys: Arc::new(erle_service::native::NativeKeys { log: log.clone() }),
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -139,7 +129,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await.map_err(|e| format!("{bind}:{port} can't be listened on: {e}"))?;
     println!("erle on http://{bind}:{port}");
     println!("  asr      {asr}");
-    println!("  clean    {cleans}");
     println!("  find     {find_model}. It keeps numbers about your documents, not words, among your caches");
     match &app.folder {
         Some(folder) => println!("  folder   {}", folder.display()),

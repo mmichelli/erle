@@ -48,6 +48,13 @@ async fn a_model() -> (String, Asked) {
     (serve(Router::new().route("/v1/chat/completions", post(model)).with_state(asked.clone())).await, asked)
 }
 
+struct AsHeard;
+impl erle_core::pipe::Cleaner for AsHeard {
+    fn clean(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
 fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
     std::fs::create_dir_all(folder.join("Erle")).unwrap();
     let nowhere = || "http://127.0.0.1:1/".to_string();
@@ -61,7 +68,7 @@ fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
         here: "127.0.0.1".into(),
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: nowhere(), log: log.clone() }),
-        cleaner: Arc::new(real::Ollama { url: nowhere(), model: String::new(), style: String::new(), log: log.clone() }),
+        cleaner: Arc::new(AsHeard),
         keys: Arc::new(real::ProcessKeys { typers: Vec::new(), log: log.clone() }),
         assistant: None,
         editor: editor.map(|e| Arc::new(e) as Arc<dyn Editor>),

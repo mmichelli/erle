@@ -3,7 +3,7 @@
 
 use crate::near::Meaning;
 use crate::{Assistant, Decoder, Log};
-use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
+use erle_core::pipe::{self, Keys, Recogniser};
 use erle_core::typing::{self, Landed};
 use erle_core::wav;
 use std::io::Write;
@@ -51,32 +51,6 @@ impl Recogniser for HttpEars {
             Ok(text) => Some(text),
             Err(why) => {
                 (self.log)(format!("  asr      unavailable: {why}"));
-                None
-            }
-        }
-    }
-}
-
-/// A small model in ollama that turns speech into written prose.
-pub struct Ollama {
-    pub url: String,
-    pub model: String,
-    pub style: String,
-    pub log: Log,
-}
-
-impl Cleaner for Ollama {
-    fn clean(&self, heard: &str) -> Option<String> {
-        let ask = pipe::cleaning(&self.model, &self.style, heard);
-        let cleaned = || -> Result<String, String> {
-            let mut answer = agent(60).post(&self.url).send_json(&ask).map_err(short)?;
-            let answer: serde_json::Value = answer.body_mut().read_json().map_err(short)?;
-            pipe::answered(&answer)
-        };
-        match cleaned() {
-            Ok(text) => Some(text).filter(|t| !t.is_empty()),
-            Err(why) => {
-                (self.log)(format!("  clean    unavailable: {why}"));
                 None
             }
         }

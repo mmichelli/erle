@@ -87,13 +87,11 @@ the door as `X-Erle-Key` does.
 | `ERLE_BIND` | `127.0.0.1` | address to listen on |
 | `ERLE_PORT` | `8439` | |
 | `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
-| `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | where ollama is, for the two models below |
-| `ERLE_CLEAN_MODEL` | *none* | an ollama model to take the "um"s out with, such as `hf.co/superwhisper/s1-mini-GGUF:latest`, instead of Erle's own |
+| `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | where ollama is, for the model below |
 | `ERLE_FIND_MODEL` | `bge-m3` | the ollama model that finds documents by what they are about |
 | `ERLE_EDITOR_URL` | *none* | the model that reads and suggests: any server with the OpenAI `/v1/chat/completions` shape, such as ollama (`127.0.0.1:11434`), LM Studio, `api.openai.com`, `api.mistral.ai` or `https://openrouter.ai/api/v1`. It is sent the text it reads |
 | `ERLE_EDITOR_MODEL` | *none* | which model there |
 | `ERLE_EDITOR_KEY` | *none* | its key, if it wants one |
-| `ERLE_STYLE` | `semi-formal` | for `ERLE_CLEAN_MODEL`: or `formal`; the casual ones keep the "um"s |
 | `ERLE_TYPERS` | `wtype,xdotool` | on Linux: tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |

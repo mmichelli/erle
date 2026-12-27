@@ -4,8 +4,8 @@
 //! capital it wants. It cannot write a word, so what comes out is always words that were said.
 //! What it may leave out is held back further by `hold`.
 //!
-//! The model is Hex's, and `NOTICE.md` says whose the ideas are. Hex also turns "eighteen thirty"
-//! into "18:30" and the like; that is writing, so it is left out here.
+//! The model is Erle's own, in the shape of Hex's, and `NOTICE.md` says what it is made from. Hex
+//! also turns "eighteen thirty" into "18:30" and the like; that is writing, so it is left out here.
 
 mod english;
 mod hold;

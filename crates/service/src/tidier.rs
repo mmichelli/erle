@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Once, OnceLock};
 use std::time::Duration;
 
-const FROM: &str = "https://github.com/anomalyco/hex/releases/download/model-cleanup-tagger-3/HexCleanupTagger-3-onnx.zip";
-const SUM: &str = "e8e468e3e36b45a0c62f6aab136a49ecb0de451e43690f02bffe5303140c42ce";
-const SIZE: u64 = 26_975_342;
+const FROM: &str = "https://github.com/mmichelli/erle/releases/download/cleaner-1/erle-cleaner-1.zip";
+const SUM: &str = "5e34d2e1b9fe397614a3f8d2c6aa5274981b967048914f3e8797bc123110d5cc";
+const SIZE: u64 = 27_027_078;
 
 pub struct Tidier {
     folder: PathBuf,
@@ -26,7 +26,7 @@ pub struct Tidier {
 impl Tidier {
     /// `cache` is where this person's caches are.
     pub fn new(cache: &Path, log: Log) -> Tidier {
-        Tidier { folder: cache.join("erle/tidy-3.1"), log, tidy: Arc::default(), begun: Once::new() }
+        Tidier { folder: cache.join("erle/cleaner-1"), log, tidy: Arc::default(), begun: Once::new() }
     }
 
     /// Get the model ready, on a thread of its own. A second time does nothing.
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fetches 27 MB"]
+    #[ignore = "fetches the model"]
     fn it_is_fetched_and_takes_the_ums_out() {
         let cache = tempfile::tempdir().unwrap();
         let folder = cache.path().join("erle/tidy");
