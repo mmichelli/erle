@@ -571,14 +571,14 @@ packaging/       Linux and Windows: the user service, the package, the installer
 
 | specification | promises |
 |---|---|
-| `Erle.tla` | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
+| `Erle.tla` | no key, no keys; too big is refused; one place; said is not lost; nothing kept, but for what `Held.tla` is about; nothing written down; names your way; answered in the end |
 | `Document.tla` | no block holds a word that is nobody's but a machine's; a machine never changes what was done by hand; undo and redo are exact, and undo does not reach past a hand edit |
 | `Together.tla` | two places write in one note: nothing is written over that its writer had not read; sent twice is written once; nothing typed out of reach is lost; what you typed over is gone |
 | `Phone.tla` | the phone sends a note whole over a line that loses things: nothing typed or written at the desk is lost; what was cut stays cut; a recording is kept until it is in the note, and is there once; both come to read the same |
 | `Follow.tla` | two computers, one folder: nothing typed is lost; what was cut stays cut; a note taken away stays away; the two come to read the same |
 | `Whose.tla` | whose words they are, on two computers: what one of them knows is not forgotten, and both count the same |
 | `Suggest.tla` | what is suggested while you write: nothing is sent with no model chosen; what was turned down is not offered again; what is shown changes only when you do something, or are answered |
-| `Held.tla` | what is said while nothing can hear it: it is in the document once, in the order it was said, where it was said |
+| `Held.tla` | what is said while nothing can hear it: it is in the document once, in the order it was said, where it was said, also when the service is stopped meanwhile; the recording is on the disk until then and no longer |
 | `People.tla` | several people on one server: what each writes is in their own folder; only the owner reaches the owner's computer; a key taken back opens nothing |
 
 Two are not written yet. `Route.tla`: every utterance has exactly one route, and a sentence for a

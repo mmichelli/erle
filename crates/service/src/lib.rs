@@ -25,11 +25,12 @@ use erle_core::{answer, check, editor, words};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Whatever the phone sent, into a 16 kHz mono WAV. The file is gone when the value is dropped,
-/// however the request ends, so no path through the code can leave a voice on the disk.
+/// however the request ends, so no path through the code can leave it on the disk. What nothing could hear yet is kept
+/// apart from this, and on purpose: `hearing.rs`.
 pub trait Decoder: Send + Sync {
     fn decode(&self, raw: &[u8]) -> Result<tempfile::NamedTempFile, String>;
 }
@@ -48,6 +49,7 @@ pub trait Editor: Send + Sync {
 }
 
 pub use erle_vault as vault;
+pub use hearing::go_on;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
@@ -72,6 +74,9 @@ pub struct App {
     pub house: PathBuf,
     /// The folder the documents are notes in. None until one is chosen.
     pub folder: Option<PathBuf>,
+    /// Where a recording that nothing can hear yet waits, on the disk and away from the notes.
+    /// None if none may.
+    pub held: Option<PathBuf>,
     /// Finds documents by what they are about. None without a folder.
     pub near: Option<Arc<near::Near>>,
     /// What time it is, as the journal writes it. Handed in, so that a test can say.
@@ -187,24 +192,44 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
     tokio::task::spawn_blocking(move || {
         // A phone that was out of reach sends later what it kept, and may send it twice: it
         // never learns whether the first time arrived. With `once=`, the second does nothing.
-        let once = asked(&query, "once").filter(|id| (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-        let done = app.folder.as_ref().map(|root| root.join(".erle").join("once.txt"));
+        let once = sent_as(&query);
         let _turn = once.as_deref().map(Turn::wait);
-        if let (Some(id), Some(done)) = (&once, &done) {
-            if std::fs::read_to_string(done).is_ok_and(|ids| ids.lines().any(|line| line == id)) {
+        if let (Some(id), Some(root)) = (&once, &app.folder) {
+            if is_done(root, id) {
                 return json(StatusCode::OK, serde_json::json!({"already": true}));
             }
         }
         let answer = if path == "/doc/say" { hearing::say(&app, &query, raw) } else { act(&app, &path, raw) };
-        if let (Some(id), Some(done), true) = (&once, &done, answer.status() == StatusCode::OK) {
-            use std::io::Write;
-            let _ = std::fs::create_dir_all(done.parent().expect("it is in a folder"));
-            let _ = std::fs::OpenOptions::new().create(true).append(true).open(done).and_then(|mut f| writeln!(f, "{id}"));
+        if let (Some(id), Some(root), true) = (&once, &app.folder, answer.status() == StatusCode::OK) {
+            let _ = note_done(root, id);
         }
         answer
     })
         .await
         .unwrap_or_else(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "failed"))
+}
+
+/// The name the app gave to what it sent, if it is one.
+fn sent_as(query: &str) -> Option<String> {
+    asked(query, "once").filter(|id| (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+}
+
+/// What was done in this folder, a line for each, so that it is not done twice.
+fn once(root: &Path) -> PathBuf {
+    root.join(".erle").join("once.txt")
+}
+
+fn is_done(root: &Path, id: &str) -> bool {
+    std::fs::read_to_string(once(root)).is_ok_and(|ids| ids.lines().any(|line| line == id))
+}
+
+fn note_done(root: &Path, id: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if is_done(root, id) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(root.join(".erle"))?;
+    std::fs::OpenOptions::new().create(true).append(true).open(once(root))?.write_all(format!("{id}\n").as_bytes())
 }
 
 /// "3 words", and the words themselves only when logging them was turned on.
@@ -379,8 +404,8 @@ fn hears(app: &App, raw: &[u8]) -> Result<String, Response> {
 
 /// A recording, said into a document: heard, tidied if every word of the tidying was said, and
 /// added as a block after `after`, or first. Nothing is typed. The document as it is now, or the
-/// answer that says why nothing was added.
-fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
+/// answer that says why nothing was added. `held` is where it waited, if it did.
+fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: Option<&Path>) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
     use erle_core::spine::{Kind, Op};
     let (Some(root), Some(name)) = (&app.folder, asked(query, "name")) else {
         return Err(refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" }));
@@ -397,17 +422,21 @@ fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) 
     let folder = vault::Vault { root: root.clone() };
     // After the part it was said after, or if that is gone, at the end. A document that cannot be
     // read is told of by the change below.
-    let doc = folder.open(&name).unwrap_or_default();
-    let stands = |id: u32| doc.blocks().iter().any(|b| b.id == id);
-    let after = hearing::past(root, &name, after, stands).filter(|id| stands(*id)).or_else(|| after.and(doc.blocks().last().map(|b| b.id)));
+    let doc = folder.open(&name);
+    let after = hearing::stand(root, &name, after, doc.as_ref().unwrap_or(&Default::default()), None);
+    if let (Some(file), Ok(doc)) = (held, &doc) {
+        if let Err(why) = hearing::about_to(file, &written, doc) {
+            return Ok(Err(vault::Trouble::Folder(why.to_string())));
+        }
+    }
     if let Err(vault::Trouble::Folder(why)) = folder.heard(&(app.now)(), &heard) {
         (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
     }
     (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
     let done = folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)());
-    if let (true, Ok(now)) = (held, &done) {
+    if let (Some(file), Ok(now)) = (held, &done) {
         if let Some(new) = now.blocks().iter().map(|b| b.id).max() {
-            hearing::landed(root, &name, after, new);
+            hearing::written(root, &name, file, after, new);
         }
     }
     Ok(done)

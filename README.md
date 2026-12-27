@@ -3,7 +3,7 @@
 Talk into your phone, and the words are typed on your laptop, into whatever window has focus.
 
 Everything runs on your own machines. The audio goes from the phone, or from a computer that follows
-the laptop, to the laptop over your own network and no further, and is not kept at either end.
+the laptop, to the laptop over your own network and no further, and is deleted once it is text.
 
 Erle is the rewrite, in Rust, of two projects that had become one: saydesk (dictation from the
 phone to the laptop) and Cairn (working on one Markdown article by voice, while walking). Erle is
@@ -85,7 +85,9 @@ to the model the owner chose.
 3. **One place.** Words go where the request said: typed here, back to the phone, or to the assistant.
 4. **Said is not lost.** What the recogniser heard lands, whether or not the cleaner answers.
 5. **Clipboard last.** Used only when no keyboard works.
-6. **Nothing kept.** No recording is on disk once a request is over, however it ended.
+6. **Nothing kept.** No recording is on disk once a request is over, however it ended. There is one
+   exception: what you say into a document while nothing can hear it waits in
+   `~/.local/share/erle/held` until it is text, and is then deleted (`spec/Held.tla`).
 7. **Nothing written down.** The log counts words. It holds them only with `ERLE_LOG_TEXT=1`.
 8. **Names your way.** `heard = spelling` lines in `~/.config/erle/names.txt` are put back before
    and after cleaning. The file is read each time, so a new name works at once.
@@ -98,8 +100,8 @@ to the model the owner chose.
 
 What it does not promise: anything once somebody else has the key, a screen that locks while a
 sentence is being typed, and a recording on disk when the service is killed in the middle of one.
-Run from `packaging/linux/erle.service`, that last one is covered too: recordings are held in a
-folder in memory, which systemd empties whenever the service stops.
+Run from `packaging/linux/erle.service`, that last one is covered too: while they are
+heard, recordings are in a folder in memory, which systemd empties whenever the service stops.
 
 ## Settings
 
