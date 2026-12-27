@@ -59,7 +59,8 @@
   --edge: #858D9B;    /* the edge of a field, a sign that is not pressed now */
   --line: #DCE1E6;    /* a hairline, where the eye must follow a row across */
   --fill: #18233A; --on-fill: #FFFFFF;   /* the one likely button: ink, because colour is spoken for */
-  --live: #2F63B0; --on-live: #FFFFFF; --live-wash: #E2EBF8;   /* the microphone is open. Nothing else is this colour. Elg's tick. */
+  --live: #2F63B0; --on-live: #FFFFFF; --live-wash: #E2EBF8;   /* the microphone is open, or words are on offer; never both at once. Elg's tick. */
+  --tint: #D5E0F0;    /* under words that are on offer, and under what could stand there */
   --good: #1E7A4C;    /* nothing found, or a check that passed. A tick is never this colour's only sign. */
   --mark: #EEDDC0;    /* what changed just now. Elg's antler. */
 }
@@ -69,7 +70,7 @@
     --lift: 0 6px 24px rgb(0 0 0 / .5), 0 0 0 1px rgb(238 241 246 / .14);
     --ink: #EEF1F6; --soft: #A3ADBE; --edge: #6B7382; --line: #2B3446;
     --fill: #EEF1F6; --on-fill: #12161E;
-    --live: #8FB1EA; --on-live: #12161E; --live-wash: #22314D;
+    --live: #8FB1EA; --on-live: #12161E; --live-wash: #22314D; --tint: #2C405F;
     --good: #6FD0A0;
     --mark: #4A3A22;
   }

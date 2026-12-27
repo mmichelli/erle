@@ -1,0 +1,5 @@
+<resources>
+    <item name="move_up" type="id"/>
+    <item name="move_down" type="id"/>
+    <item type="id" name="suggest" />
+</resources>

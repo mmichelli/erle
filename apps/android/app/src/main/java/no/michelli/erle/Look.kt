@@ -3,7 +3,10 @@ package no.michelli.erle
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -19,8 +22,9 @@ import androidx.core.view.WindowInsetsCompat.Type
 /**
  * What the app is made of.
  *
- * Near monochrome, and one hue. The hue appears in exactly one circumstance:
- * the microphone is open. Nothing else is tinted, so the one thing worth
+ * Near monochrome, and one hue. The hue says one of two things, never both at
+ * once: the microphone is open, or these words are on offer for those. What is
+ * offered is put away while the microphone is open. Nothing else is tinted, so the one thing worth
  * knowing at arm's length in daylight is the one thing that is not grey. An
  * interface where four things are coloured is an interface where colour means
  * nothing.
@@ -39,6 +43,9 @@ object Look {
     fun faint(c: Context) = ContextCompat.getColor(c, R.color.faint)
     fun rule(c: Context) = ContextCompat.getColor(c, R.color.rule)
     fun live(c: Context) = ContextCompat.getColor(c, R.color.live)
+
+    /** Under words that are on offer, and under what could stand there. */
+    fun tint(c: Context) = ContextCompat.getColor(c, R.color.tint)
 
     /** Working and not recording. The other hue, and the only other one. */
     fun calm(c: Context) = ContextCompat.getColor(c, R.color.calm)
@@ -61,12 +68,16 @@ object Look {
         WindowInsetsCompat.CONSUMED
     }
 
+    private fun themed(c: Context, what: Int) = TypedValue().also { c.theme.resolveAttribute(what, it, true) }.resourceId
+
+    /** What a row looks like under the finger. */
+    fun pressed(c: Context) = themed(c, android.R.attr.selectableItemBackground)
+
     /** A sign to press, as big as a thumb. */
     fun sign(c: Context, picture: Int, says: String, pressed: () -> Unit) = ImageButton(c).apply {
         setImageResource(picture)
         imageTintList = ColorStateList.valueOf(ink(c))
-        val round = TypedValue().also { c.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
-        setBackgroundResource(round.resourceId)
+        setBackgroundResource(themed(c, android.R.attr.selectableItemBackgroundBorderless))
         contentDescription = says
         setOnClickListener { pressed() }
     }
@@ -78,6 +89,20 @@ object Look {
         minHeight = dp(context, 48f)
         minWidth = dp(context, 48f)
         setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
+        setOnClickListener { pressed() }
+    }
+
+    /** What could stand in the text, looking as the words it is offered for do. Solid under the finger. */
+    fun stand(c: Context, words: String, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
+        fun ground(fill: Int) = LayerDrawable(arrayOf(ColorDrawable(live(c)), ColorDrawable(fill))).apply { setLayerInset(1, 0, 0, 0, dp(c, 2f)) }
+        val down = intArrayOf(android.R.attr.state_pressed)
+        text = words
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(c, 48f)
+        minWidth = dp(c, 64f)
+        setPadding(dp(c, 12f), dp(c, 8f), dp(c, 12f), dp(c, 10f))
+        background = StateListDrawable().apply { addState(down, ground(live(c))); addState(intArrayOf(), ground(tint(c))) }
+        setTextColor(ColorStateList(arrayOf(down, intArrayOf()), intArrayOf(onInk(c), ink(c))))
         setOnClickListener { pressed() }
     }
 

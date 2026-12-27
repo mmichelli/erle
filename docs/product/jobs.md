@@ -51,5 +51,9 @@ So there are two kinds of help, and they are held to different rules.
 
 ## What Erle is not for
 
-Writing for you. Summaries. Rephrasing. A better sentence than yours. A copy editor's marks are
-none of these.
+Writing for you. Summaries. A better sentence than yours, unasked. A copy editor's marks are none
+of these.
+
+**Rephrasing is for when you work together.** Mark some words and ask for them shorter, plainer or
+another way, and the editor offers that. It is still an offer, the words are recorded as the
+editor's when you accept them, and what comes by itself never rephrases.

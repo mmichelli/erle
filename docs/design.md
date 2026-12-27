@@ -198,10 +198,17 @@ Not there: finding in several documents and changing them all, and replacing.
 - **The field finds the way Files does.** Names come from the phone itself, what is inside from the
   laptop. With the laptop out of reach it looks in the words the phone has. What was found opens at
   the place, marked until you type.
-- **Suggest reads the page.** The pen beside the ring sends it to the laptop's editor, and it can be
-  written on meanwhile. The suggestions are answered one at a time where a slip is, with the
-  editor's reason above. An accepted one is sent by itself, so that it is marked `edited` and what
-  you type is not.
+- **Suggest is in the menu over selected words**, with Cut and Copy. The page goes to the laptop's
+  editor and what it says about those words is offered. The page can be written on meanwhile. An
+  accepted suggestion is sent by itself, so that it is marked `edited` and what you type is not.
+- **One row at the bottom**: the ring at the right, and beside it what is offered. First the reason,
+  then answers that look like the words they would replace. The cross keeps your words. It is put
+  away while the microphone is open, so that blue says one thing at a time.
+- **The page as its headings**: the sign at the top, or two fingers drawn together. A heading is
+  pressed to go there, or held and dragged to move its section with all that is in it. It is one
+  step for Undo. The numbers are how many paragraphs stand there.
+- **A document deleted or renamed on the laptop** closes to the list, unless something written or
+  said here is still to be sent. Then it stays, and is made again with the words in it.
 - **A document opened for the first time is asked for when it is tapped**, not when its page is up.
 
 ## The editor, as built

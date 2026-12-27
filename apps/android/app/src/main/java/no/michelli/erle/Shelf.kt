@@ -207,8 +207,11 @@ object Shelf {
         c.getSharedPreferences("kept", Context.MODE_PRIVATE).edit().putStringSet(name, kept(c, name) + word).apply()
 
     fun last(c: Context): String? = c.getSharedPreferences("erle", Context.MODE_PRIVATE).getString("last", null)
-    fun opened(c: Context, name: String?) =
+    fun opened(c: Context, name: String?) {
+        missing = null
+        gone = null
         c.getSharedPreferences("erle", Context.MODE_PRIVATE).edit().putString("last", name).apply()
+    }
 
     // ── to the laptop and back ──────────────────────────────────────────────
 
@@ -337,12 +340,21 @@ object Shelf {
 
     private val first = Executors.newSingleThreadExecutor()
 
+    /**
+     * The open document, when it was deleted or renamed on the laptop. It has to be [missing] twice:
+     * some editors take a file away for a moment to save it.
+     */
+    @Volatile var gone: String? = null
+        private set
+    @Volatile private var missing: String? = null
+
     /** What there is, and the open document again if it has changed. */
     private fun look(c: Context, open: String?): String? {
         val reply = ask(c, "/docs", JSONObject().put("state", state))
         if (reply is Laptop.Reply.Failed) { bare = reply.error == "no folder"; return if (bare) null else reply.why }
         bare = false
         val told = JSONObject((reply as Laptop.Reply.Body).text)
+        val had = open != null && onLaptop(c).any { it.name == open }
         if (!told.optBoolean("same")) {
             val changed = told.optJSONObject("changed") ?: JSONObject()
             val now = if (told.has("documents")) HashMap() else HashMap(stamps)
@@ -353,6 +365,11 @@ object Shelf {
             val all = JSONArray(stamps.map { (name, at) -> JSONObject().put("name", name).put("changed", at) })
             put(File(c.filesDir, "docs.json"), JSONObject().put("all", all).toString().toByteArray())
             state = told.optString("state")
+        }
+        when {
+            open == null || open in stamps -> { missing = null; gone = null }
+            missing == open -> gone = open
+            had -> missing = open
         }
         val stamp = stamps[open]
         if (open != null && stamp != null && stamp != seen[open]) {

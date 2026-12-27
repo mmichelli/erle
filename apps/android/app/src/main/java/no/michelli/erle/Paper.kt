@@ -11,6 +11,9 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.*
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import androidx.appcompat.widget.AppCompatEditText
 
 /**
@@ -48,6 +51,9 @@ class Paper(c: Context) : AppCompatEditText(c) {
     private var rows: List<Marks.Row> = emptyList()
     private var lit = -1
 
+    /** Asked for suggestions about the words that are selected. */
+    var asked: (IntRange) -> Unit = {}
+
     /** Told when the cursor has moved. */
     var moved: () -> Unit = {}
 
@@ -60,6 +66,17 @@ class Paper(c: Context) : AppCompatEditText(c) {
         setTextColor(Look.ink(c))
         setLineSpacing(0f, 1.3f)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        customSelectionActionModeCallback = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean { menu.add(Menu.NONE, R.id.suggest, 0, "Suggest"); return true }
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+            override fun onDestroyActionMode(mode: ActionMode) {}
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (item.itemId != R.id.suggest) return false
+                asked(selectionStart until selectionEnd)
+                mode.finish()
+                return true
+            }
+        }
         addTextChangedListener(object : TextWatcher {
             private var start = 0
             private var gone = ""
@@ -132,7 +149,6 @@ class Paper(c: Context) : AppCompatEditText(c) {
         val whole = minOf(row.end + 1, s.length)
         for (span in s.getSpans(row.start, whole, Ours::class.java)) if (s.getSpanStart(span) >= row.start && s.getSpanEnd(span) <= whole) s.removeSpan(span)
         fun put(span: Any, from: Int, to: Int) { if (from < to) s.setSpan(span, from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-        fun dp(n: Float) = Look.dp(context, n)
         when (row.line) {
             Marks.Line.HEADING -> {
                 put(Big(sp(floatArrayOf(28f, 21f, 17f)[row.level - 1])), row.start, row.end)
@@ -174,7 +190,7 @@ class Paper(c: Context) : AppCompatEditText(c) {
 
     private var finds: List<Find> = emptyList()
     private var offered: Find? = null
-    private val wave = Wave(c)
+    private val pen = Paint()
     private val seen = Rect()
 
     /** Words that may be wrong, and the one that is on offer. */
@@ -201,23 +217,32 @@ class Paper(c: Context) : AppCompatEditText(c) {
         else drawn.set(0, 0, width, minOf(height, resources.displayMetrics.heightPixels))
         canvas.save()
         canvas.clipRect(drawn)
+        // The words on offer have their ground under them, and every find its line.
+        offered?.let { ground(canvas, it) }
         super.onDraw(canvas)
-        waves(canvas)
+        pen.color = Look.live(context)
+        for (find in finds) each(find) { from, to, _, base -> canvas.drawRect(from, base + dp(4f), to, base + dp(6f), pen) }
         canvas.restore()
     }
 
-    private fun waves(canvas: Canvas) {
+    private fun dp(n: Float) = Look.dp(context, n)
+
+    private fun ground(canvas: Canvas, find: Find) {
+        pen.color = Look.tint(context)
+        each(find) { from, to, top, base -> canvas.drawRect(from, top, to, base + dp(4f), pen) }
+    }
+
+    /** Where the words of a find are drawn: from, to, their top and the line they stand on. A find over two lines has two. */
+    private fun each(find: Find, draw: (Float, Float, Float, Float) -> Unit) {
         val lines = layout ?: return
-        val top = lines.getLineStart(lines.getLineForVertical(drawn.top - totalPaddingTop))
-        val foot = lines.getLineEnd(lines.getLineForVertical(drawn.bottom - totalPaddingTop))
-        for (find in finds) {
-            if (find.end > lines.text.length || find.end < top || find.start > foot) continue
-            // A word broken over two lines has its mark on both.
-            for (line in lines.getLineForOffset(find.start)..lines.getLineForOffset(find.end)) {
-                val from = if (find.start > lines.getLineStart(line)) lines.getPrimaryHorizontal(find.start) else lines.getLineLeft(line)
-                val to = if (find.end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(find.end) else lines.getLineRight(line)
-                wave.draw(canvas, totalPaddingLeft + from, totalPaddingLeft + to, totalPaddingTop + lines.getLineBaseline(line) + Look.dp(context, 5f).toFloat(), find == offered)
-            }
+        if (find.end > lines.text.length) return
+        val near = lines.getLineForVertical(drawn.top - totalPaddingTop)..lines.getLineForVertical(drawn.bottom - totalPaddingTop)
+        for (line in lines.getLineForOffset(find.start)..lines.getLineForOffset(find.end)) {
+            if (line !in near) continue
+            val from = if (find.start > lines.getLineStart(line)) lines.getPrimaryHorizontal(find.start) else lines.getLineLeft(line)
+            val to = if (find.end < lines.getLineEnd(line)) lines.getPrimaryHorizontal(find.end) else lines.getLineRight(line)
+            val base = (totalPaddingTop + lines.getLineBaseline(line)).toFloat()
+            if (to > from) draw(totalPaddingLeft + from, totalPaddingLeft + to, base + paint.fontMetrics.ascent, base)
         }
     }
 
