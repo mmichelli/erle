@@ -77,9 +77,6 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 .device .top > .icon:last-child svg { visibility: hidden; }
 
 /* Whose words: a measure. */
-.counts { margin-top: var(--part); display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--group); }
-.counts b { display: block; font: var(--heads) 2.5rem/1 var(--display); letter-spacing: var(--tight); }
-.counts span { font: var(--meta); color: var(--soft); display: block; margin-top: var(--close); }
 .lead { color: var(--soft); max-width: 40rem; margin: 0 0 var(--part); }
 
 .pairshots { display: grid; grid-template-columns: 1fr 1fr; gap: var(--part); margin: var(--section) 0 var(--section); }
@@ -94,7 +91,7 @@ footer a { margin-right: var(--apart); }
   .hero, .step, .step.flip, .rule .wrap { grid-template-columns: minmax(0, 1fr); gap: var(--part); }
   .step.flip .shot { order: 2; }
   .pair { width: 100%; height: auto; display: flex; justify-content: center; } .pair .window { display: none; } .pair .device { position: relative; zoom: .78; }
-  .three, .pairshots { grid-template-columns: 1fr; } .counts { grid-template-columns: 1fr 1fr; }
+  .three, .pairshots { grid-template-columns: 1fr; }
   .bar nav a:not(:last-child) { display: none; }
   section.part { padding: 4rem 0; }
 }
