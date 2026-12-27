@@ -1,7 +1,7 @@
 # Updates
 
 Erle keeps itself up to date. Nobody is asked, nothing is announced, and nobody is stopped in the
-middle of a sentence. This is the design. None of it is built yet.
+middle of a sentence. This is the design. The Linux package is built, and the rest is not yet.
 
 ## What the writer sees
 
@@ -56,7 +56,7 @@ in the settings file stops it, for those who look after their computers themselv
 |---|---|---|
 | **Android** | The app hands the file to Android as an update of itself, and says no question is needed. A receiver puts the floating button back afterwards if it was there. | Once, to allow it. On Android 10 and 11, every time. |
 | **Windows** | The service runs `Erle-setup.exe /S` when the window is closed. It is under the person's own programs, so no administrator is needed. | Never. |
-| **Linux, from the package** | An apt source of ours, signed, that the package adds. Erle comes with the system's updates. Erle does not replace files that belong to apt. | As the system does. |
+| **Linux, from the package** | An apt source, signed with a key of our own, that the package adds: `packaging/linux/apt.sh` makes it, and it is in the release itself. Erle comes with the system's updates, by itself where the system does that. The service notices, answers what it is being asked, and goes on as the new one: `crates/service/src/renewed.rs`. | As the system does. |
 | **Linux, in `~/.local/bin`** | The service unpacks the new programs beside the old, changes them with a rename and starts again. | Never. |
 | **Mac** | The new `Erle.app` is unpacked beside the old, checked, and changed with a rename when the app closes. | See below. |
 

@@ -15,7 +15,11 @@ install -Dm644 packaging/icon/erle.svg "$OUT/usr/share/icons/hicolor/scalable/ap
 install -Dm644 packaging/fonts/*.ttf -t "$OUT/usr/share/fonts/truetype/erle"
 install -Dm644 LICENSE "$OUT/usr/share/doc/erle/copyright"
 install -Dm644 packaging/fonts/OFL.txt crates/tidy/NOTICE.md -t "$OUT/usr/share/doc/erle"
+# A new Erle comes with the system's own updates, from the releases, and only if our key signed it.
+install -Dm644 packaging/linux/erle.sources -t "$OUT/etc/apt/sources.list.d"
+install -Dm644 packaging/linux/52erle -t "$OUT/etc/apt/apt.conf.d"
 mkdir -p "$OUT/DEBIAN"
+printf '/etc/apt/%s\n' sources.list.d/erle.sources apt.conf.d/52erle > "$OUT/DEBIAN/conffiles"
 cat > "$OUT/DEBIAN/control" <<CONTROL
 Package: erle
 Version: $VERSION

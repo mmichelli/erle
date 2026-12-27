@@ -3,10 +3,12 @@
 
 use erle_service::editors::{Chat, SignedIn};
 use erle_service::people::{self, key, Finds, People};
-use erle_service::{near, real, tidier, App, Editor, Log};
+use erle_service::{near, real, renewed, tidier, App, Editor, Log};
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// What it leaves with when it is not set up (no key, no sign-in for the editor): the code for a
 /// configuration error, so that whatever started it knows that starting it again will not help.
@@ -170,6 +172,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");
         std::process::exit(NOT_SET_UP);
     };
+    // The app starts its own service, and a new one with the new app.
+    let started = renewed::Started::now().filter(|_| !on("ATTENDED")).map(Arc::new);
     // Started by the laptop app, which holds the other end: it ends when the app does.
     if on("ATTENDED") {
         std::thread::spawn(|| {
@@ -284,7 +288,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Not before it listens: one that cannot start leaves them to the one that is there.
     erle_service::go_on(app.clone());
-    axum::serve(listener, erle_service::router(app)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+    // What is being asked is answered before it ends.
+    let is_new = Arc::new(AtomicBool::new(false));
+    let (new, tell) = (started.clone(), is_new.clone());
+    let ends = async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            () = renewed::replaced(new) => tell.store(true, Ordering::SeqCst),
+        }
+    };
+    // A phone that went out of reach in the middle does not hold a new version back: what it was
+    // saying is kept there, and sent again.
+    let held_up = async {
+        while !is_new.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    };
+    tokio::select! {
+        served = async { axum::serve(listener, erle_service::router(app)).with_graceful_shutdown(ends).await } => served?,
+        () = held_up => {}
+    }
+    if let Some(started) = started.filter(|_| is_new.load(Ordering::SeqCst)) {
+        println!("a new version is here, and takes over");
+        return Err(format!("it could not be started: {}", started.take_over()).into());
+    }
     println!("\nstopped");
     Ok(())
 }

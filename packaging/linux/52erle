@@ -1,0 +1,2 @@
+// Where the system installs updates by itself, it does so with Erle too.
+Unattended-Upgrade::Allowed-Origins { "Erle:stable"; };

@@ -1,0 +1,15 @@
+# Where new versions of Erle come from. "Enabled: no" stops them.
+Types: deb
+URIs: https://github.com/mmichelli/erle/releases/latest/download/
+Suites: /
+Architectures: amd64
+Signed-By:
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+ .
+ mDMEazGDRRYJKwYBBAHaRw8BAQdA3iv9rH7bP6nkZUgqrOlPBjMtaFOWiF5LIVz8
+ I5cIhYe0DUVybGUgcmVsZWFzZXOIkAQTFgoAOBYhBF/WpMXFlLSNaCPMOovqG0ca
+ fJtxBQJrMYNFAhsDBQsJCAcCBhUKCQgLAgQWAgMBAh4BAheAAAoJEIvqG0cafJtx
+ aNMBAIirNhn1QpygHJxqSyWcwfnlqjvcBZ+TO2pLpFYmDSHgAQDU8mqIm8IusEXs
+ WdbZGEu7Syj9cFcEusvGvIpGUGU9DA==
+ =MHh+
+ -----END PGP PUBLIC KEY BLOCK-----
