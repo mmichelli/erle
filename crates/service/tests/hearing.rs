@@ -181,3 +181,39 @@ async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
 fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(dir).unwrap().flatten().flat_map(|f| if f.path().is_dir() { files(&f.path()) } else { vec![f.path()] }).collect()
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_in_which_nothing_changed_is_not_told_of_again_and_every_change_is() {
+    let _one = ONE.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let at = serve(router(computer(&home.path().join("server"), "nobody"))).await;
+    let here = home.path().join("here");
+    tokio::task::spawn_blocking(move || {
+        let there = home.path().join("server");
+        let server = follow::Http::new(&at, "right");
+        let mut following = follow::Follow::new(here.clone());
+        let read = |name: &str| std::fs::read_to_string(here.join(name)).unwrap_or_default();
+        for (name, text) in [("Plan.md", "First.\n"), ("Yard.md", "Dig.\n"), ("Plan.md", "First, and more.\n")] {
+            std::fs::write(there.join(name), text).unwrap();
+            for _ in 0..3 {
+                following.round(&server).unwrap();
+            }
+            assert_eq!(read(name), text);
+        }
+        std::fs::remove_file(there.join("Yard.md")).unwrap();
+        following.round(&server).unwrap();
+        assert!(!here.join("Yard.md").exists());
+        // The same question as the program asks it.
+        let ask = |state: Value| -> Value {
+            let asked = ureq::post(format!("http://{at}/follow/list")).header("X-Erle-Key", "right").send(json!({"state": state}).to_string());
+            serde_json::from_str(&asked.unwrap().body_mut().read_to_string().unwrap()).unwrap()
+        };
+        let all = ask(Value::Null);
+        assert!(all["notes"]["Plan"].is_u64() && all["folder"].is_string());
+        assert_eq!(ask(all["state"].clone()), json!({"state": all["state"], "same": true}));
+        std::fs::write(there.join("New.md"), "New.\n").unwrap();
+        assert!(ask(all["state"].clone())["notes"]["New"].is_u64());
+    })
+    .await
+    .unwrap();
+}

@@ -125,7 +125,7 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow` | `{}` | `{"server", "state", "say"}`: `in step`, or `waiting: <why>`, and `say` is the sentence to show for it |
 | `/follow/ask` | `{"server", "key"}` | `{"here": <notes>, "there": <notes>}`, to ask before loads of notes become one folder. 502 with `out of reach` or `the key is not the server's` |
 | `/follow/set` | `{"server", "key"}`, or `{}` for none | `{"server"}` |
-| `/follow/list` | `{}` | `{"folder": <a name of its own>, "notes": {"<name>": <milliseconds since 1970>}}`: every note, the ones that are not documents too |
+| `/follow/list` | `{}`, or `{"state": <as last told>}` | `{"folder": <a name of its own>, "notes": {"<name>": <milliseconds since 1970>}, "state"}`: every note, the ones that are not documents too. `{"state", "same": true}` if it is all as it was in that `state` |
 | `/follow/text` | `{"name"}` | `{"text", "marks"}`: the note letter for letter, and whose its parts are, or null. 404 `not there` |
 | `/follow/write` | `{"name", "was", "now", "marks"}` | written if the note still reads `was` (`""` for none); if not, `{"changed": <what stands>}` and nothing is written |
 | `/follow/away` | `{"name", "was"}` | moved to `.trash` if the note still reads `was`; if not, `{"changed": <what stands>}` and nothing is moved |

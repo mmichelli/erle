@@ -24,7 +24,7 @@ pub enum Wrote {
 }
 
 /// What is in the server's folder.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Listing {
     /// Which folder it is. An older Erle does not say.
     pub folder: Option<String>,
@@ -357,6 +357,8 @@ pub struct Http {
     pub address: String,
     pub key: String,
     agent: ureq::Agent,
+    /// What was listed last, and what the server called that.
+    listed: Mutex<Option<(String, Listing)>>,
 }
 
 impl Http {
@@ -364,7 +366,7 @@ impl Http {
         let address = address.trim().trim_end_matches('/');
         let address = whole(address);
         let agent = crate::real::reaching(QUICK).http_status_as_error(false).build().into();
-        Self { address, key: key.to_string(), agent }
+        Self { address, key: key.to_string(), agent, listed: Mutex::new(None) }
     }
 
     fn ask(&self, path: &str, body: serde_json::Value) -> Result<(u16, serde_json::Value), String> {
@@ -395,18 +397,25 @@ impl Http {
 
 impl Server for Http {
     fn docs(&self) -> Result<Listing, String> {
-        let (code, said) = self.ask("/follow/list", serde_json::json!({}))?;
+        let mut listed = self.listed.lock().unwrap_or_else(|e| e.into_inner());
+        let (code, said) = self.ask("/follow/list", serde_json::json!({"state": listed.as_ref().map(|(state, _)| state)}))?;
         match code {
             200 => {}
             401 | 403 => return Err("the key is not the server's".into()),
             404 => return Err("the server is an older Erle".into()),
             _ => return Err(format!("something went wrong on the server ({code})")),
         }
+        if let (Some(true), Some((_, last))) = (said.get("same").and_then(|s| s.as_bool()), &*listed) {
+            return Ok(last.clone());
+        }
         let changed = said.get("notes").and_then(|c| c.as_object()).ok_or("the server is an older Erle")?;
-        Ok(Listing {
+        let now = Listing {
             folder: said.get("folder").and_then(|f| f.as_str()).map(String::from),
             notes: changed.iter().filter_map(|(name, at)| Some((name.clone(), at.as_u64()?))).collect(),
-        })
+        };
+        // An older Erle has no name for it, and tells all of it each time.
+        *listed = said.get("state").and_then(|s| s.as_str()).map(|state| (state.to_string(), now.clone()));
+        Ok(now)
     }
 
     fn text(&self, name: &str) -> Result<Option<Note>, String> {
@@ -524,7 +533,13 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
         // letter, and to put one here if it still reads as that computer last saw it.
         "/follow/list" => {
             let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-            crate::json(StatusCode::OK, serde_json::json!({"folder": name_of(root), "notes": Vault { root: root.clone() }.every()}))
+            let mut all = serde_json::json!({"folder": name_of(root), "notes": Vault { root: root.clone() }.every()});
+            let state = crate::short(&all.to_string());
+            if named("state") == Some(state.as_str()) {
+                return crate::json(StatusCode::OK, serde_json::json!({"state": state, "same": true}));
+            }
+            all["state"] = state.into();
+            crate::json(StatusCode::OK, all)
         }
         "/follow/text" => {
             let Some(name) = named("name") else { return crate::refuse(StatusCode::BAD_REQUEST, "name") };
