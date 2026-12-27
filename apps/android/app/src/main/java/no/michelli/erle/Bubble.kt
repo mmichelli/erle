@@ -28,7 +28,8 @@ import kotlin.math.abs
  * The control that floats by the field you type in, in any app.
  *
  * Press it and speak: the words go into the field. A number on it is how many words may be
- * wrong; press that and they are offered one at a time on a strip on the keyboard. Hold it and
+ * wrong. Press that, and every one that is sure is put right at once, and the field is read in the
+ * keyboard's place. A word the cursor is put in is offered on a strip on the keyboard. Hold it and
  * the laptop's editor reads the field, which is the one thing here that sends it anywhere.
  *
  * Without the accessibility service it cannot see a field. Then it is always there, and what is
@@ -169,10 +170,13 @@ class Bubble : Service() {
             finds = Finds.still(was.text, now.text, finds)
             edits = Finds.still(was.text, now.text, edits)
             // Typing on closes the strip. A fix of ours does not.
-            if (now.text != mine) { fixing = false; undo = null; typing = true }
+            if (now.text != mine) { fixing = false; undo = null; done = null; typing = true }
             ui.removeCallbacks(check)
             ui.removeCallbacks(settled)
             if (now.text == mine) check.run() else { ui.postDelayed(check, SOON); ui.postDelayed(settled, SETTLED) }
+        } else if (was.at != now.at && !typing && done == null) {
+            pointed = shown().firstOrNull { now.at in it.start..it.end }
+            fixing = pointed != null
         }
         draw()
     }
@@ -182,7 +186,9 @@ class Bubble : Service() {
         edits = emptyList()
         checked = null
         fixing = false
+        pointed = null
         undo = null
+        done = null
         mine = null
         ui.removeCallbacks(check)
         ui.removeCallbacks(settled)
@@ -222,6 +228,7 @@ class Bubble : Service() {
     private lateinit var number: TextView
     private lateinit var control: Control
     private lateinit var strip: Strip
+    private lateinit var review: Review
     private lateinit var waves: Waves
     private lateinit var zone: TextView
 
@@ -246,6 +253,7 @@ class Bubble : Service() {
             elevation = dp(6f).toFloat()
         }
         strip = Strip(this, ::take, ::keep)
+        review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)
         waves = Waves(this)
         zone = Look.label(TextView(this), 17f, Look.ink(this)).apply { text = getString(R.string.hide); gravity = Gravity.CENTER }
         touch()
@@ -316,17 +324,20 @@ class Bubble : Service() {
         number.visibility = if (found.isEmpty() || state == Halo.Mood.LISTENING) View.GONE else View.VISIBLE
         if (!dragging) stand(now)
 
-        val next = found.firstOrNull()
+        val all = done
+        val open = if (all == null) found else found.filterNot { find -> all.words.any { find.start < it.end && it.start < find.end } }
+        val next = pointed?.takeIf { it in open } ?: open.firstOrNull()
         if (next == null) fixing = false
         val back = undo
+        if (now != null && all != null) { review.show(now.text, all.words, open, next); cover(now) } else drop(review)
         when {
-            now == null -> drop(strip)
+            now == null || all != null -> drop(strip)
             fixing -> { strip.offer(next!!); lay(now) }
             back != null -> { strip.say("Undo") { undone(now, back) }; lay(now) }
             word != null -> { strip.say(word!!); lay(now) }
             else -> drop(strip)
         }
-        underline(now, found, next.takeIf { fixing })
+        underline(now, open, next.takeIf { fixing || all != null })
     }
 
     /** Where it stands: where it was dragged to in this app, or by the field. */
@@ -357,6 +368,12 @@ class Bubble : Service() {
         val high = dp(Strip.HIGH)
         val y = now.keys?.top ?: if (now.box.bottom + high < screen.bottom) now.box.bottom else now.box.top - high
         put(strip, 0, y, screen.right, WRAP_CONTENT)
+    }
+
+    /** In the keyboard's place, or as high as one where there is none. */
+    private fun cover(now: Field) {
+        val top = now.keys?.top ?: (screen.bottom - dp(272f))
+        put(review, 0, top, screen.right, (now.keys?.bottom ?: screen.bottom) - top)
     }
 
     private fun underline(now: Field?, found: List<Find>, offered: Find?) {
@@ -407,7 +424,7 @@ class Bubble : Service() {
             }
         }
         on(control, ::toggle, ::edit)
-        on(number, { fixing = !fixing; undo = null; draw() }, ::edit)
+        on(number, ::number, ::edit)
     }
 
     private val low get() = screen.bottom + dp(24f) - dp(96f)
@@ -437,6 +454,59 @@ class Bubble : Service() {
     private var mine: String? = null
     private var undo: String? = null
 
+    /** The word the cursor was put in, and it is offered before the first. */
+    private var pointed: Find? = null
+
+    /** The field while it is put right, in the keyboard's place. */
+    private var done: Fixed? = null
+
+    /** The number was pressed: all that is sure, at once. What is left is asked about. */
+    private fun number() {
+        val now = field ?: return
+        undo = null
+        pointed = null
+        fixing = false
+        if (done != null) read() else put(Finds.fixed(now.text, shown()))
+    }
+
+    /** One of them, back to how it was written, or right again. */
+    private fun turn(word: Put) {
+        val app = field?.app ?: return
+        val all = done ?: return
+        kept.getOrPut(app) { HashSet() }.run { if (word.back) remove(word.mine) else add(word.mine) }
+        put(all.turned(word))
+    }
+
+    /** Done with reading it. For a moment it can still be taken back. */
+    private fun read() {
+        val all = done ?: return
+        done = null
+        pointed = null
+        if (all.text != all.before) { undo = all.before; briefly() }
+        draw()
+    }
+
+    /** As it was before the number was pressed, and all of it found again. */
+    private fun undoAll() {
+        val now = field ?: return
+        val all = done ?: return
+        kept[now.app]?.removeAll(all.words.filter { it.back }.map { it.mine }.toSet())
+        undone(now, all.before)
+    }
+
+    private fun put(all: Fixed) {
+        val now = field ?: return
+        done = all
+        if (all.text == now.text) return draw()
+        mine = all.text
+        Inserter.back(now.text, all.text) { text ->
+            ui.post {
+                if (text == null) { copy(all.text); done = null; mine = null; word = "Copied"; briefly() }
+                draw()
+            }
+        }
+    }
+
     /** Something to say on the strip for a moment. */
     private var word: String? = null
 
@@ -445,7 +515,9 @@ class Bubble : Service() {
 
     private fun take(find: Find, offer: String) {
         val now = field ?: return
+        done?.let { pointed = null; return put(it.with(find, offer)) }
         mine = now.text.replaceRange(find.start, find.end, offer)
+        if (pointed != null) { pointed = null; fixing = false }
         Inserter.fix(now.text, find, offer) { text ->
             ui.post {
                 if (text == null) {
@@ -462,11 +534,13 @@ class Bubble : Service() {
     private fun keep(find: Find) {
         val app = field?.app ?: return
         kept.getOrPut(app) { HashSet() } += find.was
+        if (pointed != null) { pointed = null; fixing = false }
         draw()
     }
 
     private fun undone(now: Field, was: String) {
         undo = null
+        done = null
         mine = was
         Inserter.back(now.text, was) { ui.post { draw() } }
     }
@@ -480,7 +554,7 @@ class Bubble : Service() {
             val read = Desk.suggests(this, now.text)
             ui.post {
                 val same = field?.id == now.id
-                if (same && read.finds != null) { edits = Finds.still(now.text, field!!.text, read.finds); fixing = edits.isNotEmpty() }
+                if (same && read.finds != null) { edits = Finds.still(now.text, field!!.text, read.finds); if (edits.isNotEmpty()) done = Fixed(field!!.text) }
                 word = read.why
                 if (word != null) briefly()
                 paint(if (read.reached) Halo.Mood.WAITING else Halo.Mood.GONE)

@@ -280,13 +280,16 @@ changed cannot be seen; a flattened voice; and failing silently when an app refu
 So, in Erle:
 
 - **Three things, kept apart.** Speaking, small fixes, the editor.
-- **Small fixes sit on a strip on top of the keyboard**, not over the text. One at a time, fix or
-  leave, and it moves on by itself. "Fix all" means spelling, marks and the style sheet only.
+- **One tap puts everything right that is sure**: spelling, the wrong one of two words that sound
+  alike, apostrophes and the style sheet. Never a better word, only the one that was meant. It is for
+  somebody who finds spelling hard and wants to sound like themselves, so what was changed is read
+  in the whole message, in the keyboard's place, and any word can be their own again.
+- **One word is offered on a strip on top of the keyboard**, not over the text, when the cursor is in it.
 - **The editor is a mode.** The keyboard gives way to a dock, the text stays in view with the
   place marked, and there is one card at a time: a correction, a query, another word, another
   order. None of the products found reviews an editor's suggestions one at a time in another
   app; they replace the text and offer undo.
-- **"Keep mine" is remembered**, so a word you kept is not raised again in that text.
+- **What is swept aside is remembered**, so a word you kept is not raised again in that text.
 - **Leaving says what happened**: how many accepted, how many kept, and one press to undo all.
 - **A refusal is said in words**, with the fixed text offered to paste.
 
@@ -668,7 +671,7 @@ style sheet, and setup of the service itself.
 | new document, from a template | yes | yes | yes |
 | change the order, headings | yes | yes | yes |
 | write and correct by hand | a little | yes | yes: the document is one page to write on |
-| spelling and grammar | yes | yes | yes, one finding at a time, with Keep mine |
+| spelling and grammar | yes | yes | yes, all that is sure at once, or one at a time; on the phone itself |
 | the editor, one suggestion at a time | yes | yes | yes, tried against a stand-in service |
 | undo | yes | yes | yes |
 | templates, style sheet, editor's brief | no | yes | yes: written as plain text, kept when you leave it, put back if wanted |

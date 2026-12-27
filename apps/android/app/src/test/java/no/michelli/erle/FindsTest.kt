@@ -59,4 +59,23 @@ class FindsTest {
         val all = Regex("big").findAll(text).map { Find(it.range.first, it.range.last + 1, "big", listOf("wide")) }.toList()
         assertEquals(listOf("A big river.", "- a big list"), Finds.prose(text, all).map { f -> Marks.rows(text).first { f.start in it.start..it.end }.text })
     }
+
+    @Test fun `all that is sure is put right at once, and any one of them can be the writer's again`() {
+        fun find(text: String, was: String, to: String, sure: Boolean = true) = text.indexOf(was).let { Find(it, it + was.length, was, listOf(to), sure = sure) }
+        val text = "I dont no wich won"
+        val finds = listOf(find(text, "wich", "which"), find(text, "dont", "don't"), find(text, "no", "know"), find(text, "won", "one", sure = false))
+        val all = Finds.fixed(text, finds)
+        fun reads(all: Fixed) = all.words.map { all.text.substring(it.start, it.end) }
+        assertEquals("I don't know which won", all.text)
+        assertEquals(listOf("don't", "know", "which"), reads(all))
+        val one = all.turned(all.words[1])
+        assertEquals("I don't no which won", one.text)
+        assertEquals(listOf("don't", "no", "which"), reads(one))
+        assertEquals(all, one.turned(one.words[1]))
+        // And one that was asked about.
+        val more = one.with(find(one.text, "won", "one"), "one")
+        assertEquals("I don't no which one", more.text)
+        assertEquals(listOf("don't", "no", "which", "one"), reads(more))
+        assertEquals(text, Finds.fixed(text, finds.filterNot { it.sure }).text)
+    }
 }

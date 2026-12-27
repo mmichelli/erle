@@ -13,4 +13,7 @@
     <color name="calm">#5A6577</color>
     <!-- Whether the clock and the icons around the page are dark ones. -->
     <bool name="day">true</bool>
+    <color name="spelling">#A8201A</color>
+    <color name="grammar">#BC7C00</color>
+    <color name="marks">#6B4BB8</color>
 </resources>

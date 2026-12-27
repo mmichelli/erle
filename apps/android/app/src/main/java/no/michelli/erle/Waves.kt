@@ -5,15 +5,17 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import androidx.core.graphics.ColorUtils
 
-/** The one mark for a word that was found: a thin wave under it. Darker under the word that is offered. */
+/** The mark for a word that was found: a thin wave in the colour of the slip. Thicker under the word that is offered. */
 class Wave(private val c: Context) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val ground = Paint()
     private val path = Path()
 
-    fun draw(canvas: Canvas, from: Float, to: Float, y: Float, offered: Boolean) {
-        pen.color = if (offered) Look.ink(c) else Look.faint(c)
-        pen.strokeWidth = c.resources.displayMetrics.density * if (offered) 1.25f else 1f
+    fun draw(canvas: Canvas, from: Float, to: Float, y: Float, slip: Slip, offered: Boolean) {
+        pen.color = if (offered && slip == Slip.NONE) Look.ink(c) else Look.slip(c, slip)
+        pen.strokeWidth = c.resources.displayMetrics.density * if (offered) 2f else 1f
         val half = Look.dp(c, 3f).toFloat()
         path.reset()
         path.moveTo(from, y)
@@ -24,6 +26,19 @@ class Wave(private val c: Context) {
         canvas.clipRect(from, y - half, to, y + half)
         canvas.drawPath(path, pen)
         canvas.restore()
+    }
+
+    /** Behind the word that is offered, as behind what could stand there. It lies over the word, so it is thin. */
+    fun ground(canvas: Canvas, from: Float, top: Float, to: Float, foot: Float, slip: Slip) {
+        ground.color = ColorUtils.setAlphaComponent(if (slip == Slip.NONE) Look.live(c) else Look.slip(c, slip), 36)
+        canvas.drawRect(from, top, to, foot, ground)
+    }
+
+    /** Under a word that is the writer's own again: a straight line, as quiet as a rule. */
+    fun straight(canvas: Canvas, from: Float, to: Float, y: Float) {
+        pen.color = Look.faint(c)
+        pen.strokeWidth = c.resources.displayMetrics.density
+        canvas.drawLine(from, y, to, y, pen)
     }
 }
 
@@ -43,7 +58,12 @@ class Waves(c: Context) : View(c) {
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(at)
-        for ((find, box) in words)
-            wave.draw(canvas, (box.left - at[0]).toFloat(), (box.right - at[0]).toFloat(), (box.bottom - at[1]).toFloat(), find == offered)
+        for ((find, box) in words) {
+            val from = (box.left - at[0]).toFloat()
+            val to = (box.right - at[0]).toFloat()
+            val y = (box.bottom - at[1]).toFloat()
+            if (find == offered) wave.ground(canvas, from, (box.top - at[1]).toFloat(), to, y, find.slip)
+            wave.draw(canvas, from, to, y, find.slip, find == offered)
+        }
     }
 }

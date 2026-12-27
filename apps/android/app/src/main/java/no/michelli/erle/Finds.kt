@@ -6,9 +6,35 @@ import org.json.JSONObject
  * A word that may be wrong, as a place in a text, and what could stand there instead. An editor
  * says [why]. One with a [to] is a paragraph that would go to stand before the letter there.
  */
-data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "", val to: Int? = null) {
+data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "", val to: Int? = null,
+                val slip: Slip = Slip.NONE, val sure: Boolean = false) {
     /** There is one answer to it, so it can be taken without choosing. */
     val plain get() = to != null || offers.size == 1
+}
+
+/** What kind of slip it is. An editor's suggestion is none. */
+enum class Slip { NONE, SPELLING, GRAMMAR, MARKS }
+
+/** A word that was put right, where it stands now: as it was written, or [right], unless it is [back]. */
+data class Put(val start: Int, val mine: String, val right: String, val back: Boolean = false) {
+    val now get() = if (back) mine else right
+    val end get() = start + now.length
+}
+
+/** A text while it is put right: how it was [before], how it reads now, and the words that were changed. */
+data class Fixed(val before: String, val text: String = before, val words: List<Put> = emptyList()) {
+    /** With [offer] where [find] stands in the text as it reads now. */
+    fun with(find: Find, offer: String) = Fixed(
+        before, text.replaceRange(find.start, find.end, offer),
+        (moved(find.end, offer.length - (find.end - find.start)) + Put(find.start, find.was, offer)).sortedBy { it.start })
+
+    /** With one word the writer's own again, or right again. */
+    fun turned(word: Put): Fixed {
+        val now = word.copy(back = !word.back)
+        return Fixed(before, text.replaceRange(word.start, word.end, now.now), moved(word.end, now.end - word.end).map { if (it == word) now else it })
+    }
+
+    private fun moved(from: Int, by: Int) = words.map { if (it.start >= from) it.copy(start = it.start + by) else it }
 }
 
 /** What the laptop finds in the words of a page. It is asked about each line once. */
@@ -34,9 +60,24 @@ object Finds {
             val line = starts.indexOfLast { it <= start }
             if (end > starts[line] + lines[line].length) continue
             val offers = one.getJSONArray("offers").let { all -> (0 until all.length()).map { all.getString(it) } }.distinct()
-            out.getValue(lines[line]) += Find(start - starts[line], end - starts[line], whole.substring(start, end), offers)
+            out.getValue(lines[line]) += Find(start - starts[line], end - starts[line], whole.substring(start, end), offers,
+                one.optString("why"), slip = slip(one.optString("kind")), sure = one.optBoolean("sure"))
         }
         return out
+    }
+
+    private fun slip(kind: String) = when (kind) {
+        "spelling", "yours" -> Slip.SPELLING
+        "grammar" -> Slip.GRAMMAR
+        "marks" -> Slip.MARKS
+        else -> Slip.NONE
+    }
+
+    /** [text] with all of [finds] that can be taken unseen. From the last, so that no place moves. */
+    fun fixed(text: String, finds: List<Find>): Fixed {
+        var from = text.length + 1
+        return finds.filter { it.sure && it.to == null && it.offers.isNotEmpty() }.sortedByDescending { it.start }
+            .fold(Fixed(text)) { all, find -> if (find.end > from) all else { from = find.start; all.with(find, find.offers[0]) } }
     }
 
     /**

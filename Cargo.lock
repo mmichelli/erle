@@ -2243,6 +2243,7 @@ name = "erle-phone"
 version = "0.1.0"
 dependencies = [
  "erle-core",
+ "erle-tidy",
  "serde_json",
 ]
 

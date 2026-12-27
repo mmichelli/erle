@@ -62,8 +62,23 @@ impl Pieces {
 
     /// The pieces of one word. No space is put in front of it: the model was taught without.
     pub fn of(&self, word: &str) -> Vec<u32> {
+        self.join(runs(word).into_iter().map(str::to_string))
+    }
+
+    /// The pieces of a word as it stands in a text: with the space before it, if there is one.
+    pub fn after(&self, word: &str, space: bool) -> Vec<u32> {
+        if !space {
+            return self.of(word);
+        }
+        let kind = |c: char| (c.is_alphabetic(), c.is_numeric());
+        let first = word.chars().next().map(kind);
+        let (head, tail) = word.split_at(word.find(|c| Some(kind(c)) != first).unwrap_or(word.len()));
+        self.join(std::iter::once(format!(" {head}")).chain(runs(tail).into_iter().map(str::to_string)))
+    }
+
+    fn join(&self, runs: impl Iterator<Item = String>) -> Vec<u32> {
         let mut out = Vec::new();
-        for run in runs(word) {
+        for run in runs {
             let mut parts: Vec<String> = run.bytes().map(|b| self.letters[usize::from(b)].to_string()).collect();
             while let Some((_, at)) = (1..parts.len())
                 .filter_map(|i| self.joins.get(&(parts[i - 1].clone(), parts[i].clone())).map(|rank| (*rank, i)))

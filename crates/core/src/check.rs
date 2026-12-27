@@ -34,12 +34,14 @@ pub struct Found {
     pub kind: Kind,
     pub why: String,
     pub offers: Vec<String>,
+    /// Whether the first offer can be taken unseen, with all the others in a text.
+    pub sure: bool,
 }
 
 /// What was found, as it is told to a phone.
 pub fn told(found: &[Found]) -> serde_json::Value {
     found.iter().map(|f| serde_json::json!({
-        "start": f.start, "end": f.end, "why": f.why, "offers": f.offers,
+        "start": f.start, "end": f.end, "why": f.why, "offers": f.offers, "sure": f.sure,
         "kind": match f.kind { Kind::Spelling => "spelling", Kind::Grammar => "grammar", Kind::Marks => "marks", Kind::Yours => "yours" },
     })).collect()
 }
@@ -117,6 +119,42 @@ impl Checker {
         found
     }
 
+    /// `found` with what a model says about the typing, which is surer than a dictionary about
+    /// which word was meant. What is not English, a name, or on the style sheet stays as it is.
+    pub fn with_typing(&self, text: &str, found: Vec<Found>, typed: Vec<Found>, names: &Table) -> Vec<Found> {
+        let chars: Vec<char> = text.chars().collect();
+        // A sentence can be so misspelt that it reads as no language, so it is judged as it was meant.
+        let (mut meant, mut places) = (Vec::new(), Vec::new());
+        let mut at = 0;
+        for one in &typed {
+            meant.extend(&chars[at..one.start]);
+            places.push(meant.len());
+            meant.extend(one.offers[0].chars());
+            at = one.end;
+        }
+        meant.extend(&chars[at..]);
+        let others = crate::tongue::others(&meant, |word| self.dict.contains_word(word));
+        let mut out: Vec<Found> = typed
+            .into_iter()
+            .zip(places)
+            .filter(|(one, place)| {
+                let word: String = chars[one.start..one.end].iter().collect();
+                let yours = found.iter().any(|f| f.kind == Kind::Yours && f.start < one.end && one.start < f.end);
+                let name = one.kind == Kind::Spelling && a_name(&chars, one.start, one.end, &one.offers, |word| self.dict.contains_exact_word(word));
+                !(yours || name || names.spells(&word) || others.iter().any(|(from, to)| (*from..*to).contains(place)))
+            })
+            .map(|(one, _)| one)
+            .collect();
+        for one in found {
+            // One answer, where the model has one. A list of words that look alike is no help.
+            if !out.iter().any(|t| t.start < one.end && one.start < t.end) {
+                out.push(one);
+            }
+        }
+        out.sort_by_key(|f| f.start);
+        out
+    }
+
     /// Keep nothing of what was read. The rules stay loaded.
     pub fn forget(&mut self) {
         self.seen.clear();
@@ -150,7 +188,7 @@ impl Checker {
             if kind == Kind::Spelling && a_name(&chars, lint.span.start, lint.span.end, &offers, |word| self.dict.contains_exact_word(word)) {
                 return None;
             }
-            readable(&chars, Found { start: lint.span.start, end: lint.span.end, kind, why: lint.message, offers })
+            readable(&chars, Found { start: lint.span.start, end: lint.span.end, kind, why: lint.message, offers, sure: false })
         };
         let all: Vec<(Found, bool)> = slips(&chars).into_iter().map(|one| (one, false)).chain(self.rules.lint(&doc).into_iter().filter_map(found)).collect();
         // A sign waits for the word beside it to be put right.
@@ -175,7 +213,7 @@ fn slips(text: &[char]) -> Vec<Found> {
         }
         at += run.len() + 1;
     }
-    let found = |start, end, why: &str, offer: String| Found { start, end, kind: Kind::Grammar, why: why.to_string(), offers: vec![offer] };
+    let found = |start, end, why: &str, offer: String| Found { start, end, kind: Kind::Grammar, why: why.to_string(), offers: vec![offer], sure: false };
     let mut out = Vec::new();
     for (i, (start, end, word)) in words.iter().enumerate() {
         let said = |back: usize| i.checked_sub(back).map_or("", |i| words[i].2.as_str());
@@ -385,7 +423,7 @@ mod tests {
     fn a_word_that_goes_takes_a_space_along() {
         let goes = |text: &str, word: &str| {
             let start = text.find(word).unwrap();
-            let found = Found { start, end: start + word.len(), kind: Kind::Grammar, why: String::new(), offers: vec![String::new()] };
+            let found = Found { start, end: start + word.len(), kind: Kind::Grammar, why: String::new(), offers: vec![String::new()], sure: false };
             accept(text, &readable(&text.chars().collect::<Vec<_>>(), found).unwrap().0, 0)
         };
         assert_eq!(goes("We really went.", "really"), "We went.");
@@ -431,5 +469,23 @@ mod tests {
                 assert_eq!(one.check(text, names), check(text, names), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn a_model_is_believed_about_typing_and_not_about_names_or_norwegian() {
+        let mut checker = Checker::default();
+        let names = Table::parse("ingred = Ingrid");
+        let mut said = |text: &str, was: &str, to: &str| {
+            let start = text[..text.find(was).unwrap()].chars().count();
+            let typed = vec![Found { start, end: start + was.chars().count(), kind: Kind::Spelling, why: String::new(), offers: vec![to.into()], sure: true }];
+            let found = checker.check(text, &names);
+            checker.with_typing(text, found, typed, &names).into_iter().filter(|f| f.sure).map(|f| f.offers[0].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(said("We went to teh river.", "teh", "the"), ["the"]);
+        assert_eq!(said("I asked Siobhan about it.", "Siobhan", "slogan"), [""; 0]);
+        assert_eq!(said("I met ingred there.", "ingred", "ingrained"), ["Ingrid"]);
+        assert_eq!(said("Vi møtes på torsdag snd fredag.", "snd", "and"), [""; 0]);
+        // Hardly a word of it is known until it is put right.
+        assert_eq!(said("wen dus hte kar cumm", "hte", "the"), ["the"]);
     }
 }

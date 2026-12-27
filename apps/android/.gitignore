@@ -5,3 +5,4 @@ build/
 *.keystore
 app/src/main/jniLibs/
 .kotlin/
+app/src/main/assets/typing/
