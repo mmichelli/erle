@@ -1,0 +1,147 @@
+//! Any model can read as the editor, and it is set up in one place: the server. Tried over a
+//! real port, with a model that answers as the servers of models do. A program of its own,
+//! because which server a computer follows is one thing for the whole program.
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::Router;
+use erle_service::editors::Chat;
+use erle_service::{follow, real, router, App, Editor};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+const TEXT: &str = "The river is wide. We walk on thursday.";
+type Asked = Arc<Mutex<Vec<Value>>>;
+
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    at
+}
+
+/// What the model answers is in its name, as this only tries how it is asked.
+async fn model(State(asked): State<Asked>, headers: HeaderMap, body: String) -> (StatusCode, String) {
+    let ask: Value = serde_json::from_str(&body).unwrap();
+    asked.lock().unwrap().push(ask.clone());
+    let refuse = |code| (code, json!({"error": {"message": "no"}}).to_string());
+    let told = json!({"suggestions": [
+        {"sort": "query", "was": "thursday", "offers": ["Friday"], "why": "Which day?"},
+        {"sort": "order", "was": "The river is wide.", "offers": ["The river is very wide."], "why": "clearer"},
+    ]}).to_string();
+    let (said, ended) = match ask["model"].as_str().unwrap() {
+        _ if headers.get("authorization").is_none_or(|k| k != "Bearer sesame") => return refuse(StatusCode::UNAUTHORIZED),
+        "gone" => return refuse(StatusCode::NOT_FOUND),
+        "elsewhere" => return refuse(StatusCode::TEMPORARY_REDIRECT),
+        "old" if ask.get("response_format").is_some() => return refuse(StatusCode::BAD_REQUEST),
+        "chatty" => ("What a lovely river!".to_string(), "stop"),
+        "long" => (told, "length"),
+        _ => (told, "stop"),
+    };
+    (StatusCode::OK, json!({"choices": [{"message": {"role": "assistant", "content": said}, "finish_reason": ended}]}).to_string())
+}
+
+async fn a_model() -> (String, Asked) {
+    let asked = Asked::default();
+    (serve(Router::new().route("/v1/chat/completions", post(model)).with_state(asked.clone())).await, asked)
+}
+
+fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
+    std::fs::create_dir_all(folder.join("Erle")).unwrap();
+    let nowhere = || "http://127.0.0.1:1/".to_string();
+    let log: erle_service::Log = Arc::new(|_| {});
+    Arc::new(App {
+        key: "right".into(),
+        max_upload: 10_000,
+        log_text: false,
+        names: folder.join("Style sheet.md"),
+        apk: folder.join("none.apk"),
+        here: "127.0.0.1".into(),
+        decoder: Arc::new(real::Ffmpeg),
+        ears: Arc::new(real::HttpEars { url: nowhere(), log: log.clone() }),
+        cleaner: Arc::new(real::Ollama { url: nowhere(), model: String::new(), style: String::new(), log: log.clone() }),
+        keys: Arc::new(real::ProcessKeys { typers: Vec::new(), log: log.clone() }),
+        assistant: None,
+        editor: editor.map(|e| Arc::new(e) as Arc<dyn Editor>),
+        house: folder.join("Erle/Editor.md"),
+        folder: Some(folder.to_path_buf()),
+        near: None,
+        now: Arc::new(|| "2026-12-27 10:00".to_string()),
+        log,
+    })
+}
+
+async fn ask(at: &str, path: &str, body: String) -> (u16, Value) {
+    let url = format!("http://{at}{path}");
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let mut answer = agent.post(url).header("X-Erle-Key", "right").send(body).unwrap();
+        (answer.status().as_u16(), answer.body_mut().read_json().unwrap())
+    }).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn any_model_reads_and_why_it_could_not_is_said() {
+    let (at, asked) = a_model().await;
+    let read = |model: &'static str, key: &'static str| {
+        let at = at.clone();
+        tokio::task::spawn_blocking(move || Chat::new(&at, model, Some(key)).unwrap().read("BRIEF", TEXT).map(|said| said.len()))
+    };
+    assert_eq!(read("good", "sesame").await.unwrap(), Ok(2));
+    let first = asked.lock().unwrap()[0].clone();
+    assert!(first["messages"][0]["content"].as_str().unwrap().starts_with("BRIEF"));
+    assert!(first["messages"][1]["content"].as_str().unwrap().contains(TEXT));
+    // One that cannot be held to a shape is asked again without it.
+    assert_eq!(read("old", "sesame").await.unwrap(), Ok(2));
+    for (model, key, why) in [
+        ("good", "wrong", "the key was refused"),
+        ("gone", "sesame", "gone is not there"),
+        ("elsewhere", "sesame", "it answered 307"),
+        ("chatty", "sesame", "the model cannot answer as an editor"),
+        ("long", "sesame", "the editor's answer was cut off"),
+    ] {
+        assert_eq!(read(model, key).await.unwrap(), Err(why.to_string()));
+    }
+    let nobody = tokio::task::spawn_blocking(|| Chat::new("127.0.0.1:1", "m", None).unwrap().read("", TEXT).map(|_| ())).await.unwrap();
+    assert_eq!(nobody, Err("out of reach".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
+    let (at, asked) = a_model().await;
+    let disk = tempfile::tempdir().unwrap();
+    let chat = Chat::new(&at, "good", Some("sesame")).unwrap();
+    let server = app(&disk.path().join("server"), Some(chat));
+    std::fs::write(&server.house, "THE SERVER'S BRIEF").unwrap();
+    let bare = serve(router(app(&disk.path().join("bare"), None))).await;
+    let server = serve(router(server)).await;
+    let laptop = serve(router(app(&disk.path().join("laptop"), None))).await;
+
+    // On its own it has none, and says so.
+    assert_eq!(ask(&laptop, "/editor", "{}".into()).await, (200, json!({"editor": null})));
+    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (503, json!({"error": "no editor"})));
+    // One is tried before it is chosen.
+    let which = |key: &str| json!({"address": at, "model": "good", "key": key}).to_string();
+    assert_eq!(ask(&laptop, "/editor/ask", which("sesame")).await.0, 200);
+    assert_eq!(ask(&laptop, "/editor/ask", which("wrong")).await, (502, json!({"error": "the key was refused"})));
+
+    follow::set(Some((server.clone(), "right".into())));
+    let (_, about) = ask(&laptop, "/editor", "{}".into()).await;
+    assert_eq!(about, json!({"editor": {"model": "good", "at": server}}), "the server's own machine is not called this one");
+    assert!(!about.to_string().contains("sesame"));
+    asked.lock().unwrap().clear();
+    let (code, answer) = ask(&laptop, "/edit", TEXT.into()).await;
+    assert_eq!((code, answer["suggestions"].as_array().unwrap().len()), (200, 1), "only what is allowed: {answer}");
+    let brief = asked.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().to_string();
+    assert!(brief.contains("THE SERVER'S BRIEF"));
+
+    // One that has none has none for those that follow it, and following in a ring ends.
+    follow::set(Some((bare, "right".into())));
+    assert_eq!(ask(&laptop, "/editor", "{}".into()).await, (200, json!({"editor": null})));
+    follow::set(Some((laptop.clone(), "right".into())));
+    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await.0, 503);
+    follow::set(Some(("127.0.0.1:1".into(), "right".into())));
+    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (502, json!({"error": "out of reach"})));
+    follow::set(None);
+}

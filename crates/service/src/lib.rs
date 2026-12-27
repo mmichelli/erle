@@ -2,6 +2,7 @@
 //! here, hands them back, or passes them to the assistant. What it promises is in `spec/Erle.tla`,
 //! and `tests/promises.rs` tries each promise on this code.
 
+pub mod editors;
 pub mod follow;
 pub mod near;
 pub mod real;
@@ -36,6 +37,7 @@ pub trait Assistant: Send + Sync {
 /// `erle_core::editor::admit` lets through is ever sent on.
 pub trait Editor: Send + Sync {
     fn read(&self, brief: &str, text: &str) -> Result<Vec<editor::Raw>, String>;
+    fn about(&self) -> Result<editors::About, String>;
 }
 
 pub use erle_vault as vault;
@@ -102,7 +104,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/editor" | "/follow/read" | "/editor" | "/editor/ask") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -206,7 +208,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         // The documents in the folder, and one of them, and changes to it.
         "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
-        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" => follow::asked(app, path, &raw),
+        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/editor" | "/follow/read" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -216,21 +218,14 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         }
         // Words, for the editor to read. It suggests; nothing here is changed or typed.
         "/edit" => {
-            let Some(reader) = &app.editor else {
-                return refuse(StatusCode::SERVICE_UNAVAILABLE, "no editor");
-            };
             let words = String::from_utf8_lossy(&raw).to_string();
             if words.trim().is_empty() {
                 return json(StatusCode::OK, serde_json::json!({"suggestions": []}));
             }
-            let house = std::fs::read_to_string(&app.house).unwrap_or_default();
             let started = std::time::Instant::now();
-            let said = match reader.read(&editor::brief(&house), &words) {
+            let said = match reads(app, editor_for(app).as_deref(), &words) {
                 Ok(said) => said,
-                Err(why) => {
-                    (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
-                    return refuse(StatusCode::BAD_GATEWAY, "editor");
-                }
+                Err(refused) => return refused,
             };
             let shown = editor::admit(&words, &said);
             (app.log)(format!("  edited   {}, {} suggested, {} shown, in {:.1}s", told(app, &words), said.len(), shown.len(), started.elapsed().as_secs_f32()));
@@ -238,6 +233,23 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
                 "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers,
             })).collect();
             json(StatusCode::OK, serde_json::json!({"suggestions": shown}))
+        }
+        // Which editor reads: this computer's, or the one the server it follows has.
+        "/editor" => match editor_for(app).map_or(Err(editors::NONE.to_string()), |e| e.about()) {
+            Ok(about) => json(StatusCode::OK, serde_json::json!({"editor": about})),
+            Err(why) if why == editors::NONE => json(StatusCode::OK, serde_json::json!({"editor": null})),
+            Err(why) => refuse(StatusCode::BAD_GATEWAY, &why),
+        },
+        // Whether one would do, before it is written in the settings.
+        "/editor/ask" => {
+            let asked: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
+            let (Some(address), Some(model)) = (asked["address"].as_str(), asked["model"].as_str()) else {
+                return refuse(StatusCode::BAD_REQUEST, "address and model");
+            };
+            match editors::Chat::new(address, model, asked["key"].as_str()).and_then(|chat| chat.works()) {
+                Ok(()) => json(StatusCode::OK, serde_json::json!({})),
+                Err(why) => refuse(StatusCode::BAD_GATEWAY, &why),
+            }
         }
         // Words, already heard, to be typed here.
         "/type" => {
@@ -364,11 +376,27 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
     answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
 }
 
+/// The server's editor for a computer that follows one: it is set up there, once. Else its own.
+fn editor_for(app: &App) -> Option<Arc<dyn Editor>> {
+    follow::server().map(|server| Arc::new(editors::Theirs(server)) as Arc<dyn Editor>).or_else(|| app.editor.clone())
+}
+
+/// The editor reads this, with the writer's brief. What it said, not yet let through, or the
+/// answer that says there is none or that it could not.
+fn reads(app: &App, reader: Option<&dyn Editor>, text: &str) -> Result<Vec<editor::Raw>, Response> {
+    let house = std::fs::read_to_string(&app.house).unwrap_or_default();
+    let said = reader.map_or(Err(editors::NONE.to_string()), |reader| reader.read(&editor::brief(&house), text));
+    said.map_err(|why| {
+        if why == editors::NONE {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, editors::NONE);
+        }
+        (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
+        refuse(StatusCode::BAD_GATEWAY, &why)
+    })
+}
+
 /// The editor reads a whole document. Each suggestion it is allowed belongs to one block.
 fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
-    let Some(reader) = &app.editor else {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE, "no editor");
-    };
     let doc = match folder.open(name) {
         Ok(doc) => doc,
         Err(trouble) => return answer(app, "edit", name, Err(trouble)),
@@ -379,14 +407,10 @@ fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
     if blocks.is_empty() {
         return json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": []}));
     }
-    let house = std::fs::read_to_string(&app.house).unwrap_or_default();
     let started = std::time::Instant::now();
-    let said = match reader.read(&editor::brief(&house), &doc.markdown()) {
+    let said = match reads(app, editor_for(app).as_deref(), &doc.markdown()) {
         Ok(said) => said,
-        Err(why) => {
-            (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
-            return refuse(StatusCode::BAD_GATEWAY, "editor");
-        }
+        Err(refused) => return refused,
     };
     let shown = editor::admit_in(&blocks, &said);
     (app.log)(format!("  edited   a document, {} suggested, {} shown, in {:.1}s", said.len(), shown.len(), started.elapsed().as_secs_f32()));

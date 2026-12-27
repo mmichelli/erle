@@ -11,6 +11,7 @@ use erle_vault::Vault;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// What a write to the server came to.
 pub enum Wrote {
@@ -156,7 +157,7 @@ impl Follow {
 
 /// Whether the key and the notes may go to this address: over https, or on a private network,
 /// where the VPN or the house is the encryption. The phone has the same rule, in `Laptop.kt`.
-fn may_go_to(address: &str) -> bool {
+pub(crate) fn may_go_to(address: &str) -> bool {
     let Some(rest) = address.strip_prefix("http://") else { return address.starts_with("https://") };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit('@').next().unwrap_or("").to_lowercase();
@@ -171,6 +172,9 @@ fn may_go_to(address: &str) -> bool {
     !name.is_empty() && (!name.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".ts.net"].iter().any(|end| name.ends_with(end)))
 }
 
+/// How long the server has for anything but reading a text.
+const QUICK: Duration = Duration::from_secs(20);
+
 /// The server, asked over the network.
 pub struct Http {
     pub address: String,
@@ -182,15 +186,20 @@ impl Http {
     pub fn new(address: &str, key: &str) -> Self {
         let address = address.trim().trim_end_matches('/');
         let address = if address.contains("://") { address.to_string() } else { format!("http://{address}") };
-        let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).http_status_as_error(false).build().into();
+        let agent = crate::real::reaching(QUICK).http_status_as_error(false).build().into();
         Self { address, key: key.to_string(), agent }
     }
 
     fn ask(&self, path: &str, body: serde_json::Value) -> Result<(u16, serde_json::Value), String> {
+        self.ask_for(path, body, QUICK)
+    }
+
+    /// Ask, and wait this long for the answer.
+    pub(crate) fn ask_for(&self, path: &str, body: serde_json::Value, patience: Duration) -> Result<(u16, serde_json::Value), String> {
         if !may_go_to(&self.address) {
             return Err("the server's address needs https".into());
         }
-        let mut answer = self.agent.post(format!("{}{path}", self.address)).header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
+        let mut answer = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).build().header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
         let code = answer.status().as_u16();
         let said = answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default();
         Ok((code, said))
@@ -245,6 +254,11 @@ fn target() -> Option<(String, String)> {
     TARGET.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The server this computer follows, if any, to be asked.
+pub fn server() -> Option<Http> {
+    target().map(|(address, key)| Http::new(&address, &key))
+}
+
 /// Until the program ends: every few seconds bring this folder and the server's together, and
 /// wait quietly while there is no server or it is out of reach.
 pub fn run(root: PathBuf, log: crate::Log) {
@@ -270,7 +284,7 @@ pub fn run(root: PathBuf, log: crate::Log) {
                 *state = now;
             }
         }
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(3));
     }
 }
 
@@ -314,13 +328,28 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
                 Err(_) => crate::refuse(StatusCode::BAD_REQUEST, "name"),
             }
         }
+        // This computer's own editor, for one that follows it. Never one it would have to ask
+        // for: two computers that follow each other would ask for ever.
+        "/follow/editor" => match app.editor.as_ref().map(|e| e.about()) {
+            Some(Ok(about)) => crate::json(StatusCode::OK, serde_json::json!(about)),
+            _ => crate::refuse(StatusCode::SERVICE_UNAVAILABLE, crate::editors::NONE),
+        },
+        "/follow/read" => {
+            let Some(text) = asked.get("text").and_then(|t| t.as_str()) else {
+                return crate::refuse(StatusCode::BAD_REQUEST, "text");
+            };
+            match crate::reads(app, app.editor.as_deref(), text) {
+                Ok(said) => crate::json(StatusCode::OK, serde_json::json!(crate::editors::Reading::from(said))),
+                Err(refused) => refused,
+            }
+        }
         "/follow/set" => {
             set(named("server").zip(named("key")).map(|(s, k)| (s.to_string(), k.to_string())));
-            crate::json(StatusCode::OK, serde_json::json!({"server": target().map(|t| Http::new(&t.0, &t.1).address)}))
+            crate::json(StatusCode::OK, serde_json::json!({"server": server().map(|s| s.address)}))
         }
         _ => {
             let state = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            crate::json(StatusCode::OK, serde_json::json!({"server": target().map(|t| Http::new(&t.0, &t.1).address), "state": state}))
+            crate::json(StatusCode::OK, serde_json::json!({"server": server().map(|s| s.address), "state": state}))
         }
     }
 }

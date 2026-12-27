@@ -1,7 +1,8 @@
 //! `erle` starts the laptop end. `erle key` prints a key to give it.
 
 use base64::Engine;
-use erle_service::{near, real, App, Log};
+use erle_service::editors::{Chat, SignedIn};
+use erle_service::{near, real, App, Editor, Log};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,6 +23,26 @@ fn key() -> String {
     let mut bytes = [0u8; 24];
     getrandom::fill(&mut bytes).expect("the system has random numbers");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Whichever model was chosen to read as the editor. Off unless one was: it is sent the words.
+fn editor() -> Result<Option<Arc<dyn Editor>>, String> {
+    if setting("EDITOR").is_some() && !on("EDITOR") {
+        return Ok(None);
+    }
+    let model = setting("EDITOR_MODEL");
+    if let Some(address) = setting("EDITOR_URL") {
+        let model = model.ok_or("ERLE_EDITOR_URL is set, but not which model: ERLE_EDITOR_MODEL")?;
+        let chat = Chat::new(&address, &model, setting("EDITOR_KEY").as_deref()).map_err(|why| format!("ERLE_EDITOR_URL: {why}"))?;
+        return Ok(Some(Arc::new(chat)));
+    }
+    if !on("EDITOR") {
+        return Ok(None);
+    }
+    let client = anthropic::Client::from_env()
+        .map_err(|why| format!("ERLE_EDITOR is on, but which model it is was not said: ERLE_EDITOR_URL and ERLE_EDITOR_MODEL.\nNor is this machine signed in to the Claude API: {why}"))?;
+    let model = model.unwrap_or_else(|| "claude-sonnet-5-6".to_string());
+    Ok(Some(Arc::new(SignedIn { client, model, runtime: tokio::runtime::Handle::current() })))
 }
 
 #[tokio::main]
@@ -48,19 +69,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         near::start(near::Near::new(folder.into(), meaning, &find_model, &cache, log.clone()))
     });
     let assistant = setting("ASSISTANT");
-    // The editor sends the text it is given to Anthropic. It is off unless it is turned on.
-    let editor_model = setting("EDITOR_MODEL").unwrap_or_else(|| "claude-sonnet-5-6".to_string());
-    let editor = if on("EDITOR") {
-        match anthropic::Client::from_env() {
-            Ok(client) => Some(Arc::new(real::ClaudeEditor { client, model: editor_model.clone(), runtime: tokio::runtime::Handle::current() }) as Arc<dyn erle_service::Editor>),
-            Err(why) => {
-                eprintln!("ERLE_EDITOR is on, but there is no way to sign in to the Claude API: {why}\n  ant auth login   # or set ANTHROPIC_API_KEY");
-                std::process::exit(NOT_SET_UP);
-            }
-        }
-    } else {
-        None
-    };
+    let editor = editor().unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(NOT_SET_UP);
+    });
     let app = Arc::new(App {
         key: secret,
         max_upload: setting("MAX_UPLOAD").and_then(|n| n.parse().ok()).unwrap_or(8 * 1024 * 1024),
@@ -116,9 +128,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(server) = setting("SERVER") {
         println!("  follows  {server}");
     }
-    match &app.editor {
-        Some(_) => println!("  editor   {editor_model}. Text sent to /edit goes to Anthropic, and nothing else does."),
-        None => println!("  editor   off (ERLE_EDITOR=1 turns it on)"),
+    match app.editor.as_ref().and_then(|e| e.about().ok()) {
+        _ if setting("SERVER").is_some() => println!("  editor   the server's"),
+        Some(about) => println!("  editor   {}. What it is asked to read goes to {}", about.model, about.at),
+        None => println!("  editor   off (ERLE_EDITOR_URL and ERLE_EDITOR_MODEL say which)"),
     }
     println!("  keeping  nothing{}", if app.log_text { " EXCEPT a log of every word (ERLE_LOG_TEXT)" } else { "" });
     if bind == "0.0.0.0" || bind == "::" {

@@ -83,6 +83,9 @@ the door as `X-Erle-Key` does.
 | `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | the cleaner |
 | `ERLE_CLEAN_MODEL` | `hf.co/superwhisper/s1-mini-GGUF:latest` | |
 | `ERLE_FIND_MODEL` | `bge-m3` | the ollama model that finds documents by what they are about |
+| `ERLE_EDITOR_URL` | *none* | the model that reads and suggests: any server with the OpenAI `/v1/chat/completions` shape, such as ollama (`127.0.0.1:11434`), LM Studio, `api.openai.com`, `api.mistral.ai` or `https://openrouter.ai/api/v1`. It is sent the text it reads |
+| `ERLE_EDITOR_MODEL` | *none* | which model there |
+| `ERLE_EDITOR_KEY` | *none* | its key, if it wants one |
 | `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
 | `ERLE_TYPERS` | `wtype,xdotool` | tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |

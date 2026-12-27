@@ -103,7 +103,7 @@ fn face(t: &Type) -> String {
 /// put in here.
 pub fn css(dark: bool) -> String {
     let Colours { ground, sheet, ink, soft, line, good, live } = colours(dark);
-    let (aside, press, text, title) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&TITLE));
+    let (aside, press, text, title, second, third) = (face(&ASIDE), face(&PRESS), face(&TEXT), face(&TITLE), face(&SECOND), face(&THIRD));
     // A row or a button is as tall as the grid says: its line, and the same above as below.
     let pad = |tall: i32, t: &Type| (tall - t.line) / 2;
     let (row, button) = (pad(ROW, &PRESS), pad(BUTTON, &PRESS));
@@ -127,6 +127,17 @@ row:selected .small {{ color: inherit; }}
 .page {{ padding: {PART}px {edge}px {SIDE}px {edge}px; }}
 .title {{ {title} margin-bottom: {GROUP}px; }}
 .meta {{ {aside} color: {soft}; }}
+.part {{ {second} margin: {PART}px 0 {CLOSE}px 0; }}
+.title + .part {{ margin-top: 0; }}
+.third {{ {third} }}
+.group {{ background: {sheet}; border: 1px solid {line}; border-radius: {ROUND}px; }}
+.group > box {{ padding: {INSIDE}px {APART}px; }}
+.group > box + box {{ border-top: 1px solid {line}; }}
+.group > box.form {{ padding: {APART}px; }}
+.choice {{ background: {line}; border-radius: {ROUND}px; padding: {JOINED}px; margin-bottom: {INSIDE}px; }}
+.choice button {{ {press} min-height: {BUTTON}px; padding: 0 {APART}px; border-radius: {JOINED}px; background: none; box-shadow: none; }}
+.choice button:checked {{ background: {ink}; color: {sheet}; }}
+.form entry {{ {text} min-height: {ROW}px; }}
 .good {{ color: {good}; }}
 .foot {{ min-height: {BUTTON}px; }}
 .floatbar {{ background: {sheet}; border-radius: {PILL}px; padding: {JOINED}px; box-shadow: 0 6px 24px rgba(0,0,0,0.16), 0 0 0 1px {line}; }}
@@ -156,6 +167,8 @@ headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .files row:selected {{ background: {ink}; color: {sheet}; }}
 .seek {{ padding: {JOINED}px {APART}px; }}
 .seek entry {{ {aside} min-height: {BUTTON}px; background: none; outline: none; }}
+dialog button {{ {press} }}
+dialog button.suggested-action {{ background: {ink}; color: {sheet}; }}
 .keys {{ {aside} font-family: monospace; opacity: 0.7; }}
 .fill {{ {press} background: {ink}; color: {sheet}; min-height: {line20}px; padding: {row}px {GROUP}px; border-radius: {ROUND}px; }}
 "#,
@@ -205,11 +218,33 @@ mod tests {
         const { assert!(WIDE >= LIST + COLUMN + 2 * (SIDE + MARGIN)) };
     }
 
+    /// GTK says nothing about a style that is not there: the words are drawn in the size and the
+    /// space of whatever is around them.
+    #[test]
+    fn every_style_the_window_asks_for_is_in_the_design() {
+        let css = css(false);
+        let theirs = ["flat", "suggested-action", "circular", "dim-label"]; // libadwaita's own
+        let sources = [include_str!("main.rs"), include_str!("files.rs"), include_str!("setup.rs"), include_str!("page.rs"), include_str!("seek.rs"), include_str!("tree.rs"), include_str!("writing.rs")];
+        let (mut asked, mut missing) = (0, Vec::new());
+        for line in sources.iter().flat_map(|s| s.lines()) {
+            let named = line.split("add_css_class(\"").skip(1).filter_map(|rest| rest.split('"').next());
+            let labels = line.split("label(").skip(1).filter_map(|rest| rest.split_once(", \"")).filter_map(|(_, class)| class.split_once("\")")).map(|(class, _)| class);
+            for class in named.chain(labels).filter(|c| !c.contains(['"', ' ', '(']) && !theirs.contains(c)) {
+                asked += 1;
+                if ![" ", ",", ".", ":"].iter().any(|end| css.contains(&format!(".{class}{end}"))) {
+                    missing.push(format!(".{class} in {}", line.trim()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "not in the design:\n{}", missing.join("\n"));
+        assert!(asked > 30, "{asked}");
+    }
+
     #[test]
     fn both_looks_set_every_style_the_window_uses_and_nothing_off_the_scale() {
         for dark in [false, true] {
             let css = css(dark);
-            for class in ["title", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "heading", "bar", "footband", "palette", "actions", "files", "seek", "small", "keys"] {
+            for class in ["title", "part", "third", "group", "choice", "form", "meta", "foot", "welcome", "fill", "sidebar", "page", "offer", "good", "live", "heading", "bar", "footband", "palette", "actions", "files", "seek", "small", "keys"] {
                 assert!(css.contains(&format!(".{class}")), "{class}");
             }
             let sizes: Vec<&str> = css.split("font-size: ").skip(1).map(|rest| rest.split("px").next().unwrap()).collect();

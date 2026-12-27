@@ -10,6 +10,7 @@ mod keys;
 mod marks;
 mod page;
 mod seek;
+mod setup;
 mod system;
 mod tree;
 mod view;
@@ -104,6 +105,8 @@ struct Ui {
     shown_keys: Vec<(gtk::Label, Act)>,
     /// The running service still has settings from before a change: a restart did not work.
     stale: Cell<bool>,
+    /// The server this computer followed until just now, and its key.
+    followed: RefCell<Option<(String, String)>>,
     notes: RefCell<Vec<String>>,
     order: gtk::Button,
     editor: gtk::Button,
@@ -174,7 +177,14 @@ impl Ui {
         self.toasts.add_toast(adw::Toast::new(text));
     }
 
+    /// What has the focus is about to go. Left alone the focus lands on a row in the list, which
+    /// opens that document.
+    fn let_go(&self) {
+        gtk::prelude::GtkWindowExt::set_focus(&self.window, gtk::Widget::NONE);
+    }
+
     fn clear(&self) {
+        self.let_go();
         while let Some(child) = self.page.first_child() {
             self.page.remove(&child);
         }
@@ -337,160 +347,6 @@ impl Ui {
         vault.adjust_by(note, text, &erle_vault::clock(), "by hand").map_err(why)
     }
 
-    /// Setup: where the notes are, whether the service is running, and the editor, which is
-    /// off unless the writer turns it on.
-    fn setup(self: &Rc<Self>) {
-        self.setup_asking(1);
-    }
-
-    /// Setup, asking the service up to `times`, a second apart: after a restart it needs a moment.
-    fn setup_asking(self: &Rc<Self>, times: u32) {
-        // Nothing on this page is for copying, and a selectable heading takes the focus.
-        let label = |text: &str, class: &str| {
-            let label = label(text, class);
-            label.set_selectable(false);
-            label
-        };
-        if !self.leave() {
-            return;
-        }
-        self.stack.set_visible_child_name("page");
-        self.clear();
-        self.empty();
-        self.page.append(&label("Setup", "title"));
-        let part = |name: &str| {
-            let heading = label(name, "h3");
-            self.page.append(&heading);
-        };
-        let env_file = config().join("erle").join("env");
-        let env = std::fs::read_to_string(&env_file).ok();
-
-        part("Your notes");
-        let root = self.vault.borrow().as_ref().map(|v| v.root.clone());
-        self.page.append(&label(&root.as_ref().map_or("Not chosen".to_string(), |r| r.display().to_string()), "text"));
-        let theirs = env.as_deref().and_then(|e| client::setting(e, "ERLE_FOLDER"));
-        if let (Some(root), Some(_)) = (&root, &env) {
-            if theirs.as_deref() != Some(&root.display().to_string()) {
-                let tell = gtk::Button::builder().label("Use it for what I say on the phone").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
-                tell.add_css_class("offer");
-                let (on, file, root) = (self.clone(), env_file.clone(), root.display().to_string());
-                tell.connect_clicked(move |_| {
-                    // The file as it is now, not as it was when the page was drawn: the editor may have been switched since.
-                    let Ok(env) = std::fs::read_to_string(&file) else { return on.say("The service's settings could not be read") };
-                    match std::fs::write(&file, client::set(&env, "ERLE_FOLDER", Some(&root))) {
-                        Ok(()) => on.restart(),
-                        Err(_) => on.say("The service's settings could not be written"),
-                    }
-                });
-                self.page.append(&tell);
-            }
-        }
-        let change = gtk::Button::builder().label("Choose another folder").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
-        change.add_css_class("offer");
-        let on = self.clone();
-        change.connect_clicked(move |_| on.choose());
-        self.page.append(&change);
-
-        part("The service");
-        let state = label(if env.is_some() { "Asking" } else { "Not set up on this laptop" }, "text");
-        self.page.append(&state);
-        if env.is_none() && client::have("erle") {
-            // No key to copy, nothing to type: make the settings and start it.
-            let begin = gtk::Button::builder().label("Set it up").halign(gtk::Align::Start).margin_top(system::CLOSE).build();
-            begin.add_css_class("fill");
-            let (on, file) = (self.clone(), env_file.clone());
-            let root = root.as_ref().map(|r| r.display().to_string());
-            begin.connect_clicked(move |_| match first_settings(&file, root.as_deref()) {
-                Ok(()) => {
-                    let started = std::process::Command::new("systemctl").args(["--user", "enable", "--now", "erle"]).status().is_ok_and(|s| s.success());
-                    on.stale.set(false);
-                    if !started {
-                        on.say("The service could not be started from here");
-                    }
-                    on.setup_asking(10);
-                }
-                Err(why) => on.say(&why),
-            });
-            self.page.append(&begin);
-        }
-        if self.stale.get() {
-            self.page.append(&label("Still running with the old settings", "meta"));
-        }
-        if let Some(service) = service() {
-            let state = state.clone();
-            glib::spawn_future_local(async move {
-                for attempt in 0..times {
-                    if attempt > 0 {
-                        glib::timeout_future_seconds(1).await;
-                    }
-                    let service = service.clone();
-                    let answer = gtk::gio::spawn_blocking(move || service.ask("/docs", &serde_json::json!({}))).await;
-                    let (running, say) = match answer {
-                        Ok(Ok(_)) => (true, "Running".to_string()),
-                        Ok(Err(why)) if why == "Erle's service is not running" => (false, if attempt + 1 < times { "Starting".to_string() } else { "Not running".to_string() }),
-                        Ok(Err(why)) => (true, format!("Running. {why}")),
-                        Err(_) => (false, "Not running".to_string()),
-                    };
-                    state.set_label(&say);
-                    if running {
-                        break;
-                    }
-                }
-            });
-        }
-        let restart = gtk::Button::builder().label("Restart the service").halign(gtk::Align::Start).build();
-        restart.add_css_class("offer");
-        let on = self.clone();
-        restart.connect_clicked(move |_| on.restart());
-
-        if let Some(env) = env {
-            part("The editor");
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, system::INSIDE);
-            let switch = gtk::Switch::builder().active(client::setting(&env, "ERLE_EDITOR").as_deref() == Some("1")).valign(gtk::Align::Center).build();
-            row.append(&switch);
-            let what = label("Sends the document to Anthropic when you press Suggest", "text");
-            what.set_hexpand(true);
-            row.append(&what);
-            self.page.append(&row);
-            let on = self.clone();
-            let back = Rc::new(Cell::new(false));
-            switch.connect_state_set(move |switch, wanted| {
-                if back.replace(false) {
-                    return glib::Propagation::Proceed;
-                }
-                let written = std::fs::read_to_string(&env_file).and_then(|now| std::fs::write(&env_file, client::set(&now, "ERLE_EDITOR", wanted.then_some("1"))));
-                if written.is_err() {
-                    on.say("The service's settings could not be written");
-                    // Put the switch back where the file still is.
-                    back.set(true);
-                    let switch = switch.clone();
-                    glib::idle_add_local_once(move || switch.set_active(!wanted));
-                    return glib::Propagation::Stop;
-                }
-                // It takes effect when the service starts again, so start it again.
-                let on = on.clone();
-                glib::idle_add_local_once(move || on.restart());
-                glib::Propagation::Proceed
-            });
-        }
-        if config().join("erle").join("env").exists() {
-            restart.set_margin_top(system::GROUP);
-            self.page.append(&restart);
-        }
-    }
-
-    /// Start the service again and show Setup while it comes up.
-    fn restart(self: &Rc<Self>) {
-        let done = std::process::Command::new("systemctl").args(["--user", "restart", "erle"]).status().is_ok_and(|s| s.success());
-        self.stale.set(!done);
-        if done {
-            self.setup_asking(10);
-        } else {
-            self.say("The service could not be restarted from here");
-            self.setup();
-        }
-    }
-
     /// The name was typed: make what it is for, and open it.
     fn named(self: &Rc<Self>, name: &str, naming: &Naming) {
         let when = erle_vault::clock();
@@ -554,7 +410,6 @@ impl Ui {
                 let lines = !self.order.has_css_class("on");
                 if lines { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
                 self.sheet.view.set_wrap_mode(if lines { gtk::WrapMode::None } else { gtk::WrapMode::WordChar });
-                if lines { self.sheet.view.add_css_class("lines") } else { self.sheet.view.remove_css_class("lines") }
                 self.sheet.view.grab_focus();
             }
             Act::Next | Act::Previous => {
@@ -818,7 +673,7 @@ fn build(app: &adw::Application) {
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();

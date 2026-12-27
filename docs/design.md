@@ -206,9 +206,14 @@ Not there: finding in several documents and changing them all, and replacing.
 the text to the model and passes on only what the rules allow. `POST /check` is the spelling and
 grammar check, and sends nothing anywhere.
 
-- **Off unless turned on.** `ERLE_EDITOR=1`. It is the one thing in Erle that sends words off the
-  machine, and the service says so when it starts. It signs in as the Claude API does
-  (`ant auth login`, or `ANTHROPIC_API_KEY`). `ERLE_EDITOR_MODEL` names the model.
+- **Any model, set up on the server.** `ERLE_EDITOR_URL` and `ERLE_EDITOR_MODEL`, and
+  `ERLE_EDITOR_KEY` if it wants one: whatever speaks the `/v1/chat/completions` that ollama, LM
+  Studio, OpenAI, Mistral, OpenRouter and the rest share. A computer that follows a server uses the
+  server's, with the server's brief, and has nothing to set up. `ERLE_EDITOR=1` alone still signs
+  in as the Claude API does (`ant auth login`, or `ANTHROPIC_API_KEY`).
+- **Off unless one is chosen.** A model that is not on this machine is the one thing in Erle that
+  sends words off it. The service says at the start where they go, Setup says it too, and they go
+  in the clear only on a private network.
 - **Four sorts, and nothing else is shown:** correction, query, word, order.
 - **The model is not trusted.** A suggestion is dropped when its words are not in the text or are
   there more than once, when "another order" brings a word or loses one, when "another word" is

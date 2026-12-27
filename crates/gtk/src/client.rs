@@ -67,17 +67,21 @@ pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
 /// What went wrong, in words for the writer.
 fn trouble(status: u16, body: &Value) -> String {
     match (status, body["error"].as_str().unwrap_or("")) {
-        (503, "no editor") => "The editor is off. It sends your words to Anthropic, so it is you who turns it on.".into(),
+        (503, "no editor") => "Suggestions are off. Turn them on in Setup".into(),
         (503, "no folder") => "The service has not been told where your notes are".into(),
-        (502, _) => "The editor did not answer".into(),
+        (502, "" | "editor") => "The editor did not answer".into(),
+        (502, why) => crate::setup::capital(why),
         (403, _) => "The service did not take the key".into(),
         (503, "not heard") => "Speech could not be read".into(),
         (400, "nothing said") => "Nothing was heard".into(),
-        (409, why) if !why.is_empty() => why[..1].to_uppercase() + &why[1..],
+        (409, why) if !why.is_empty() => crate::setup::capital(why),
         (404, _) => "It is not there any more".into(),
         _ => format!("The service answered {status}"),
     }
 }
+
+/// A little longer than the service waits for a model that reads.
+const PATIENCE: u64 = 260;
 
 impl Service {
     fn send(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<Value, String> {
@@ -133,7 +137,18 @@ impl Service {
 
     /// Ask with a JSON body. The editor can take a while.
     pub fn ask(&self, path: &str, body: &Value) -> Result<Value, String> {
-        self.send(path, "application/json", body.to_string().as_bytes(), 120)
+        self.send(path, "application/json", body.to_string().as_bytes(), PATIENCE)
+    }
+
+    /// Ask something that it asks another machine: the server, or a model. That may take a
+    /// while, and why there was no answer is said in the service's words.
+    pub fn follow(&self, path: &str, body: &Value) -> Result<Value, String> {
+        match self.answer(path, "application/json", body.to_string().as_bytes(), PATIENCE) {
+            Ok((200, body)) => Ok(body),
+            Ok((502, body)) => Err(body["error"].as_str().map_or("That computer did not answer".into(), crate::setup::capital)),
+            Ok((status, body)) => Err(trouble(status, &body)),
+            Err(_) => Err("Erle's service is not running".into()),
+        }
     }
 
     /// Whether anything is listening where the service should be. Quick: it is asked before
@@ -312,7 +327,7 @@ mod tests {
     #[test]
     fn what_goes_wrong_is_said_in_words() {
         for (status, body, says) in [
-            (503, r#"{"error":"no editor"}"#, "The editor is off. It sends your words to Anthropic, so it is you who turns it on."),
+            (503, r#"{"error":"no editor"}"#, "Suggestions are off. Turn them on in Setup"),
             (409, r#"{"error":"you changed that by hand"}"#, "You changed that by hand"),
             (403, "{}", "The service did not take the key"),
             (400, r#"{"error":"nothing said"}"#, "Nothing was heard"),

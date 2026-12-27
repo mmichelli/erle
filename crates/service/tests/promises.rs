@@ -463,6 +463,9 @@ async fn the_app_is_handed_out_without_the_key_under_a_name_of_its_own() {
 const ROUGH: &str = "happy birtday ingred, the list goes out thursday and its a big list";
 
 impl erle_service::Editor for Around {
+    fn about(&self) -> Result<erle_service::editors::About, String> {
+        Ok(erle_service::editors::About { model: "a-model".into(), at: "127.0.0.1:11434".into() })
+    }
     fn read(&self, brief: &str, text: &str) -> Result<Vec<erle_core::editor::Raw>, String> {
         self.seen.log.lock().unwrap().push(format!("BRIEF {} TEXT {}", brief.len(), text.len()));
         if text.contains("fails") {

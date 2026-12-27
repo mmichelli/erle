@@ -90,7 +90,7 @@ pub fn rows(documents: &[String], changed: &BTreeMap<String, u64>, shown: &Shown
 }
 
 /// A number as it is read: 14,212.
-fn number(n: usize) -> String {
+pub fn number(n: usize) -> String {
     let all = n.to_string();
     let first = all.len() % 3;
     all.char_indices().fold(String::new(), |out, (at, c)| if at > 0 && at % 3 == first { out + "," + &c.to_string() } else { out + &c.to_string() })

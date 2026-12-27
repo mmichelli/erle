@@ -74,13 +74,16 @@ nothing of Erle's to take back", "there is nothing to put there".
 | `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
 | `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
+| `/editor` | `{}` | `{"editor": {"model", "at"}}`: which model reads, and the machine it is on. `null` for none |
+| `/editor/ask` | `{"address", "model", "key"}` | `{}` if that model answers as an editor. It is not kept: that is the settings' work. 502 with why not, such as `the key was refused` |
 | `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |
 
 `start` and `end` count characters, inside the text or inside the block. `sort` is `correction`,
 `query`, `word` or `order`. A query's `offers` are possible answers and may be none.
 
-The editor is off unless `ERLE_EDITOR=1`: 503 `no editor`. It is the one request that sends
-words off the laptop. `/doc/accept` is refused with 409 if the words at that place are no longer
+The editor is off unless a model is chosen (`ERLE_EDITOR_URL`, `ERLE_EDITOR_MODEL`): 503 `no
+editor`. If it did not answer: 502 with why. On a computer that follows a server it is the server's.
+It is the one request that can send words off the laptop. `/doc/accept` is refused with 409 if the words at that place are no longer
 `was`, so a suggestion made about an older text cannot land on a newer one.
 
 ## Two computers, one folder
@@ -97,8 +100,10 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow/list` | `{}` | `{"notes": {"<name>": <milliseconds since 1970>}}`: every note, the ones that are not documents too |
 | `/follow/text` | `{"name"}` | `{"text"}`: the note letter for letter. 404 `not there` |
 | `/follow/write` | `{"name", "was", "now"}` | written if the note still reads `was` (`""` for none); if not, `{"changed": <what stands>}` and nothing is written |
+| `/follow/editor` | `{}` | `{"model", "at"}`: this computer's own editor. 503 `no editor` |
+| `/follow/read` | `{"text"}` | `{"suggestions": [{"sort", "was", "offers", "why"}]}`: what it said, for the following computer to let through or not |
 
-The last three are what the following computer asks of the server.
+The last five are what the following computer asks of the server.
 
 Every few seconds each note that changed on either side is brought together with the other:
 what each changed since they last agreed is kept, and where both changed the same words both
