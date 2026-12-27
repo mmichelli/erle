@@ -52,9 +52,12 @@ impl Home {
         std::fs::create_dir_all(home.at("notes")).unwrap();
         std::fs::create_dir_all(home.at("tmp")).unwrap();
         std::fs::write(home.at("notes/Plan.md"), "First.\n\nLast.\n").unwrap();
-        // A cleaner that is there and does not work, so that none is fetched.
-        std::fs::create_dir_all(home.at("cache/erle/cleaner-1")).unwrap();
-        erle_tidy::FILES.iter().for_each(|f| std::fs::write(home.at("cache/erle/cleaner-1").join(f), "").unwrap());
+        // Models that are there and do not work, so that none is fetched.
+        for (name, files) in [("cleaner-1", &erle_tidy::FILES[..]), ("typing-1", &erle_tidy::typing::FILES[..])] {
+            let model = home.at("cache/erle").join(name);
+            std::fs::create_dir_all(&model).unwrap();
+            files.iter().for_each(|f| std::fs::write(model.join(f), "").unwrap());
+        }
         home
     }
 

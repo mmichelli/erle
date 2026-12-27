@@ -10,6 +10,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.ScrollView
+import android.widget.TextView
 import no.michelli.erle.Marked.Dot
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -19,7 +20,7 @@ import kotlin.math.hypot
  * A stylus always draws, and what it only touches or holds is the page's own business.
  */
 @SuppressLint("ViewConstructor")
-class Ink(c: Context, private val paper: Paper, private val scroll: ScrollView) : View(c) {
+class Ink(c: Context, private val paper: TextView, private val scroll: ScrollView) : View(c) {
     private enum class Mode { DRAW, WAIT, PAGE, SCROLL, NONE }
 
     /** The pencil is on. What was drawn is pale without it. */
@@ -81,7 +82,7 @@ class Ink(c: Context, private val paper: Paper, private val scroll: ScrollView) 
     /** A line under these words, as if it was drawn. */
     fun under(from: Int, to: Int) {
         val lines = ArrayList<Stroke>()
-        paper.lines(from, to) { left, right, _, base ->
+        (paper as? Paper)?.lines(from, to) { left, right, _, base ->
             val at = paper.layout.getLineStart(paper.layout.getLineForVertical(base.toInt() - paper.totalPaddingTop))
             lines += Stroke(at, (0..8).map { Dot((left + (right - left) * it / 8) / dp, (base + 5 * dp - top(at)) / dp) })
         }
@@ -207,4 +208,21 @@ class Ink(c: Context, private val paper: Paper, private val scroll: ScrollView) 
         speed?.recycle()
         speed = null
     }
+}
+
+/** The words with their places on the page, in dp, from the line at [top] to the paragraph after [bottom]. */
+fun TextView.words(text: String, top: Float, bottom: Float): List<Marked.Word> {
+    val lines = layout ?: return emptyList()
+    val dp = resources.displayMetrics.density
+    val from = lines.getLineStart(maxOf(0, lines.getLineForVertical(top.toInt() - totalPaddingTop) - 2))
+    val last = lines.getLineEnd(minOf(lines.lineCount - 1, lines.getLineForVertical(bottom.toInt() - totalPaddingTop) + 1))
+    val next = text.indexOf("\n\n", last).let { if (it < 0) text.length else it + 2 }
+    val end = text.indexOf('\n', next).let { if (it < 0) text.length else it }
+    return Regex("\\S+").findAll(text.substring(from, end)).map { word ->
+        val (start, over) = from + word.range.first to from + word.range.last + 1
+        val line = lines.getLineForOffset(start)
+        val base = totalPaddingTop + lines.getLineBaseline(line)
+        val right = if (over < lines.getLineEnd(line)) lines.getPrimaryHorizontal(over) else lines.getLineRight(line)
+        Marked.Word(start, over, (totalPaddingLeft + lines.getPrimaryHorizontal(start)) / dp, (base + lines.getLineAscent(line)) / dp, (totalPaddingLeft + right) / dp, (base + paint.fontMetrics.descent) / dp)
+    }.toList()
 }

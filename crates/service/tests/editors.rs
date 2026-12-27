@@ -68,7 +68,7 @@ fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
         here: "127.0.0.1".into(),
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: nowhere(), log: log.clone() }),
-        cleaner: Arc::new(AsHeard),
+        cleaner: Arc::new(AsHeard), typist: None,
         keys: Arc::new(real::ProcessKeys { typers: Vec::new(), log: log.clone() }),
         assistant: None,
         editor: editor.map(|e| Arc::new(e) as Arc<dyn Editor>),

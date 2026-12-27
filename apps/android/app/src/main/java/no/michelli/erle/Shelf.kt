@@ -354,11 +354,15 @@ object Shelf {
         val near = Regex("^(#{1,6} +|)").replace(about.optString("near"), "")
         val after = (0 until blocks.length()).map { blocks.getJSONObject(it) }.lastOrNull { near.isNotEmpty() && near in it.getString("text") }?.getInt("id")
         val into = "/doc/say?name=${URLEncoder.encode(name, "UTF-8")}&once=${about.getString("once")}" + (after?.let { "&after=$it" } ?: "")
-        val reply = ask(c, into, voice.readBytes(), "application/octet-stream")
+        // If the answer is lost, only this tells later which part it became.
+        if (!about.has("were")) put(beside(voice), about.put("were", blocks).toString().toByteArray())
+        var reply = ask(c, into, voice.readBytes(), "application/octet-stream")
+        val already = reply is Laptop.Reply.Body && JSONObject(reply.text).optBoolean("already")
+        if (already) reply = ask(c, "/doc", JSONObject().put("name", name))
         val nothing = reply is Laptop.Reply.Failed && reply.error == "nothing said"
         if (reply is Laptop.Reply.Body) {
             read(c, name, reply.text)
-            follow(c, voice, about, blocks, JSONObject(reply.text).getJSONArray("blocks"))
+            follow(c, voice, about, if (already) about.getJSONArray("were") else blocks, JSONObject(reply.text).getJSONArray("blocks"))
         }
         if (reply is Laptop.Reply.Body || nothing) { voice.delete(); beside(voice).delete() }
         if (reply is Laptop.Reply.Failed && reply.reached && !nothing) { rest = SystemClock.elapsedRealtime() + REST; unread = reply.why }

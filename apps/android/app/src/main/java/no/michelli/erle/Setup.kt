@@ -97,15 +97,16 @@ class Setup : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         asking = true
         AlertDialog.Builder(this)
-            .setTitle(notSent())
-            .setNegativeButton(R.string.cancel) { _, _ -> shown(); attempt() }
-            .setOnCancelListener { shown(); attempt() }
+            .setTitle("Some notes haven’t been sent to ${Laptop.where(Config.host(this))} yet")
+            .setNegativeButton(R.string.cancel) { _, _ -> stay() }
+            .setOnCancelListener { stay() }
             .setOnDismissListener { asking = false }
             .setPositiveButton("Send to ${Laptop.where(address)}") { _, _ -> Config.save(this, address, secret); shown(); attempt() }
             .show()
     }
 
-    private fun notSent() = "Some notes haven’t been sent to ${Laptop.where(Config.host(this))} yet"
+    /** It goes on with the laptop it had. */
+    private fun stay() { came = false; shown(); attempt() }
 
     private fun shown() { host.setText(Config.host(this)); key.setText(Config.key(this)) }
 
@@ -122,7 +123,7 @@ class Setup : AppCompatActivity() {
             .setOnCancelListener { attempt() }
             .setPositiveButton("Connect") { _, _ ->
                 came = true
-                move(address, secret) { came = false; verdict.text = notSent() }
+                move(address, secret) { along(address, secret) }
             }
             .show()
     }

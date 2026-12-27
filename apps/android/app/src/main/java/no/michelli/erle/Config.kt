@@ -17,6 +17,7 @@ object Config {
     fun save(c: Context, host: String, key: String) {
         prefs(c).edit().apply {
             if (key.trim() != key(c)) remove("guest")
+            if (key.trim() != key(c) || Laptop.address(host) != host(c)) remove("editor")
             putString("host", Laptop.address(host))
             putString("key", key.trim())
             remove("near")
@@ -26,6 +27,10 @@ object Config {
     /** Whether the laptop is somebody else's: it hears and keeps notes, and nothing is typed on it. */
     fun guest(c: Context) = prefs(c).getBoolean("guest", false)
     fun saveGuest(c: Context, on: Boolean) = prefs(c).edit().putBoolean("guest", on).apply()
+
+    /** Whether the laptop has an AI editor, as it said last. */
+    fun editor(c: Context) = prefs(c).getBoolean("editor", false)
+    fun saveEditor(c: Context, on: Boolean) = prefs(c).edit().putBoolean("editor", on).apply()
 
     fun ready(c: Context) = host(c).isNotEmpty() && key(c).isNotEmpty()
 

@@ -1,5 +1,6 @@
 //! The laptop app speaking to Erle's service on the same machine, for the two things that need
 //! it: the editor, and turning a recording into words. Everything else the app does itself.
+use erle_core::check::{self, Found};
 use erle_core::words;
 use serde_json::Value;
 use std::path::Path;
@@ -140,6 +141,13 @@ impl Service {
         answer["found"].as_array().into_iter().flatten().filter_map(|f| Some((text(f, "name")?, text(f, "line")?))).collect()
     }
 
+    /// What it finds wrong in these words, with the model that knows which word was meant. Nothing
+    /// if it is not there, or has no such model yet.
+    pub fn check(&self, words: &str) -> Option<Vec<Found>> {
+        let Ok((200, answer)) = self.answer("/check", "text/plain", words.as_bytes(), 10) else { return None };
+        answer["typed"].as_bool()?.then(|| check::heard(&answer["found"]))
+    }
+
     /// Ask with a JSON body. The editor, or another computer, can take a while.
     pub fn ask(&self, path: &str, body: &Value) -> Result<Value, String> {
         self.send(path, "application/json", body.to_string().as_bytes(), PATIENCE)
@@ -168,11 +176,46 @@ impl Service {
         self.send("/transcribe", "audio/wav", &bytes, 120).map(|said| said["text"].as_str().unwrap_or_default().to_string())
     }
 
-    /// Send a recording to be added to a document, after a block or at the end.
-    pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
-        let bytes = std::fs::read(recording).map_err(|_| "That didn't record. Try again".to_string())?;
-        let after = after.map_or(String::new(), |id| format!("&after={id}"));
-        self.send(&format!("/doc/say?name={}{after}&later=1", percent(name)), "audio/wav", &bytes, 120)
+    /// Send a recording to be added to a document, after a block or at the end. Nothing if no
+    /// answer came: then it may be sent again.
+    pub fn say(&self, said: &Said) -> Option<Result<Value, String>> {
+        let after = said.after.map_or(String::new(), |id| format!("&after={id}"));
+        let path = format!("/doc/say?name={}{after}&later=1&once={}", percent(&said.name), said.once);
+        match self.answer(&path, "audio/wav", &said.wav, 120) {
+            Ok((200, body)) => Some(Ok(body)),
+            Ok((status, body)) => Some(Err(trouble(status, &body))),
+            Err(_) => None,
+        }
+    }
+}
+
+/// What was said into a document, until the service has answered for it. It is held in memory: the
+/// file it was recorded in is gone by then.
+#[derive(Clone)]
+pub struct Said {
+    pub name: String,
+    after: Option<u32>,
+    /// Made up once, so that one that is sent again is written once.
+    once: String,
+    wav: std::sync::Arc<Vec<u8>>,
+}
+
+impl Said {
+    pub fn new(name: &str, after: Option<u32>, recording: &Path) -> Result<Said, String> {
+        let wav = std::fs::read(recording).map_err(|_| "That didn't record. Try again".to_string())?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        Ok(Said { name: name.into(), after, once: format!("said-{:x}", now.as_nanos()), wav: wav.into() })
+    }
+}
+
+/// The oldest is answered for. What was said after it, at the same place, goes after its words.
+pub fn answered(waiting: &mut Vec<Said>, answer: &Result<Value, String>) {
+    let done = waiting.remove(0);
+    let blocks = answer.as_ref().ok().and_then(|doc| doc["blocks"].as_array());
+    // The newest has the highest number.
+    let new = blocks.into_iter().flatten().filter_map(|b| u32::try_from(b["id"].as_u64()?).ok()).max();
+    for next in waiting.iter_mut().filter(|w| new.is_some() && w.name == done.name && w.after == done.after) {
+        next.after = new;
     }
 }
 
@@ -237,12 +280,12 @@ pub fn have(program: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::io::{Read, Write};
 
     /// A service that answers once with `status` and `body`, and hands back what it was asked.
-    fn fake(status: u16, body: &'static str) -> (Service, std::thread::JoinHandle<String>) {
+    pub fn fake(status: u16, body: &'static str) -> (Service, std::thread::JoinHandle<String>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = std::thread::spawn(move || {
@@ -335,11 +378,43 @@ mod tests {
         let wav = disk.path().join("said.wav");
         std::fs::write(&wav, b"RIFF-some-sound").unwrap();
         let (service, seen) = fake(200, r#"{"name":"Board paper","blocks":[]}"#);
-        assert!(service.say("Board paper & more", Some(4), &wav).is_ok());
+        let said = Said::new("Board paper & more", Some(4), &wav).unwrap();
+        assert!(service.say(&said).unwrap().is_ok());
         let asked = seen.join().unwrap();
-        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4&later=1 HTTP/1.1"), "{asked}");
+        assert!(asked.starts_with(&format!("POST /doc/say?name=Board%20paper%20%26%20more&after=4&later=1&once={} HTTP/1.1", said.once)), "{asked}");
         assert!(asked.ends_with("RIFF-some-sound"));
-        assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("That didn't record. Try again".into()));
+        assert_eq!(Said::new("x", None, &disk.path().join("none.wav")).err(), Some("That didn't record. Try again".into()));
+    }
+
+    #[test]
+    fn a_recording_nobody_answered_for_can_be_sent_again_and_a_refused_one_not() {
+        let disk = tempfile::tempdir().unwrap();
+        let wav = disk.path().join("said.wav");
+        std::fs::write(&wav, b"RIFF-some-sound").unwrap();
+        let said = Said::new("Walk", None, &wav).unwrap();
+        std::fs::remove_file(&wav).unwrap();
+        // As the service takes it: 8 to 64 letters, digits or dashes.
+        assert!((8..=64).contains(&said.once.len()) && said.once.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "{}", said.once);
+        let nobody = Service { host: "127.0.0.1".into(), port: 1, key: "k".into() };
+        assert_eq!(nobody.say(&said), None);
+        let (service, seen) = fake(200, r#"{"later":true}"#);
+        assert!(service.say(&said).unwrap().is_ok());
+        assert!(seen.join().unwrap().ends_with("RIFF-some-sound"), "it is still whole");
+        let (service, seen) = fake(404, r#"{"error":"not there"}"#);
+        assert_eq!(service.say(&said), Some(Err("It's no longer there".into())));
+        seen.join().unwrap();
+    }
+
+    #[test]
+    fn what_was_said_in_one_place_while_the_service_was_away_stands_in_the_order_it_was_said() {
+        let one = |name: &str, after| Said { name: name.into(), after, once: String::new(), wav: Vec::new().into() };
+        let mut waiting = vec![one("A", Some(1)), one("A", Some(1)), one("A", Some(2)), one("B", Some(1))];
+        answered(&mut waiting, &Ok(serde_json::json!({"blocks": [{"id": 1}, {"id": 7}, {"id": 2}]})));
+        assert_eq!(waiting.iter().map(|w| w.after).collect::<Vec<_>>(), [Some(7), Some(2), Some(1)]);
+        // Held by the service, which keeps the order itself, or refused.
+        answered(&mut waiting, &Ok(serde_json::json!({"later": true})));
+        answered(&mut waiting, &Err("no".into()));
+        assert_eq!(waiting.iter().map(|w| w.after).collect::<Vec<_>>(), [Some(1)]);
     }
 
     #[test]

@@ -197,7 +197,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     // The ums are taken out here. A computer that follows a server cleans there, and needs its own
     // only if that is out of reach.
-    let cleaner = tidier::Tidier::new(&near::cache().unwrap_or_else(std::env::temp_dir), log.clone());
+    let cache = near::cache().unwrap_or_else(std::env::temp_dir);
+    let cleaner = tidier::Tidier::new(&cache, log.clone());
+    // What is typed on this computer is checked on it, also when it follows another.
+    let typist = tidier::Model::typing(&cache, log.clone());
+    typist.begin();
     if setting("SERVER").is_none() {
         cleaner.begin();
     }
@@ -215,6 +219,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: asr.clone(), log: log.clone() }),
         cleaner: Arc::new(cleaner),
+        typist: Some(Arc::new(typist)),
         #[cfg(any(windows, target_os = "macos"))]
         keys: Arc::new(erle_service::native::NativeKeys { log: log.clone() }),
         #[cfg(not(any(windows, target_os = "macos")))]

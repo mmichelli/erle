@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
@@ -18,6 +19,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager.LayoutParams.*
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -29,7 +31,8 @@ import kotlin.math.abs
  * Press it and speak: the words go into the field. A number on it is how many words may be
  * wrong. Press that, and every one that is sure is put right at once, and the field is read in the
  * keyboard's place. A word the cursor is put in is offered on a strip on the keyboard. Hold it and
- * the laptop's editor reads the field, which is the one thing here that sends it anywhere.
+ * the laptop's editor reads the field. With no mistakes a pencil stands there instead of the number,
+ * to draw on the field and talk about it. Nothing else here sends it anywhere.
  *
  * Without the accessibility service it cannot see a field. Then it is always there, and what is
  * said goes to the clipboard.
@@ -51,6 +54,9 @@ class Bubble : Service() {
         private const val SOON = 120L
         private const val SETTLED = 600L
         private const val UNDO = 4000L
+
+        /** A keyboard that is away no longer than this has not been put away. */
+        private const val BLINK = 400L
         private const val AGAIN = 3000L
 
         /** More than this is not checked while it is typed. */
@@ -62,13 +68,13 @@ class Bubble : Service() {
         private const val ABOVE = 3f
         private const val NUMBER = 32f
 
-        /** Whether it belongs on screen. A recording is never taken away because focus moved. */
-        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false, hidden: Boolean = false): Boolean = when {
+        /** Whether it belongs on screen: with the keyboard. A recording is never taken away because focus moved. */
+        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false, hidden: Boolean = false, keys: Boolean = true): Boolean = when {
             mood == Halo.Mood.LISTENING || mood == Halo.Mood.WORKING -> true
             // Erle's own pages have a ring of their own.
             here || hidden -> false
             !watching -> true
-            else -> focused
+            else -> focused && keys
         }
 
         private var live: Bubble? = null
@@ -136,6 +142,7 @@ class Bubble : Service() {
         ui.removeCallbacksAndMessages(null)
         mic?.stop()
         spoken.shelve()
+        sheet.close()
         takeDown()
         super.onDestroy()
     }
@@ -155,8 +162,15 @@ class Bubble : Service() {
     /** Words the writer has kept, by app. In memory only: they are out of somebody's messages. */
     private val kept = HashMap<String, MutableSet<String>>()
 
-    private fun told(now: Field?) {
+    /** The keyboard, until it has been away for a moment. */
+    private var keys: Box? = null
+    private val keysGone = Runnable { keys = null; field = field?.copy(keys = null); sheet.close(); draw() }
+
+    private fun told(seen: Field?) {
         val was = field
+        if (seen?.keys != null) { ui.removeCallbacks(keysGone); keys = seen.keys }
+        else if (keys != null && !ui.hasCallbacks(keysGone)) ui.postDelayed(keysGone, BLINK)
+        val now = seen?.copy(keys = keys)
         field = now
         if (now == null) {
             if (was != null) { forget(); leftAt = SystemClock.elapsedRealtime() }
@@ -164,12 +178,14 @@ class Bubble : Service() {
             return
         }
         left = now.app
+        Editor.look(this) { ui.post { draw() } }
         if (was?.id != now.id) {
             forget()
             settle()
         } else if (was.text != now.text) {
             finds = Finds.still(was.text, now.text, finds)
-            edits = Finds.still(was.text, now.text, edits)
+            edits = asks?.takeIf { it.first == now.text }?.second ?: Finds.still(was.text, now.text, edits)
+            asks = null
             // Typing on closes the strip. A fix of ours does not.
             if (now.text != mine) { fixing = false; undo = null; done = null; typing = true }
             ui.removeCallbacks(check)
@@ -186,6 +202,8 @@ class Bubble : Service() {
         finds = emptyList()
         edits = emptyList()
         checked = null
+        asks = null
+        sheet.close()
         fixing = false
         pointed = null
         undo = null
@@ -227,9 +245,11 @@ class Bubble : Service() {
 
     private lateinit var pill: LinearLayout
     private lateinit var number: TextView
+    private lateinit var pencil: ImageView
     private lateinit var control: Control
     private lateinit var strip: Strip
     private lateinit var review: Review
+    private lateinit var sheet: Pencil
     private lateinit var waves: Waves
     private lateinit var zone: TextView
 
@@ -241,11 +261,18 @@ class Bubble : Service() {
             gravity = Gravity.CENTER
             fontFeatureSettings = "tnum"
         }
+        pencil = ImageView(this).apply {
+            setImageResource(R.drawable.ic_pencil)
+            imageTintList = ColorStateList.valueOf(Look.ink(context))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(0, dp(8f), 0, dp(4f))
+            contentDescription = "Pencil"
+        }
         control = Control(this)
         pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply { cornerRadius = dp(ACROSS / 2).toFloat(); setColor(Look.float(this@Bubble)) }
-            addView(number, LinearLayout.LayoutParams(dp(ACROSS), dp(NUMBER)))
+            for (above in listOf(number, pencil)) addView(above, LinearLayout.LayoutParams(dp(ACROSS), dp(NUMBER)))
             // The voice swells past the circle, so the circle's view is larger than the circle.
             addView(control, LinearLayout.LayoutParams(dp(ACROSS + 2 * AROUND), dp(ACROSS + 2 * AROUND)).apply {
                 val out = -dp(AROUND); setMargins(out, out, out, out)
@@ -255,6 +282,8 @@ class Bubble : Service() {
         }
         strip = Strip(this, ::take, ::keep)
         review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)
+        if (::sheet.isInitialized) sheet.close()
+        sheet = Pencil(this, ::answered)
         waves = Waves(this)
         zone = Look.label(TextView(this), 17f, Look.ink(this)).apply { text = getString(R.string.hide); gravity = Gravity.CENTER }
         touch()
@@ -314,7 +343,13 @@ class Bubble : Service() {
             frame.addView(pill)
         }
         val now = field
-        if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app))) { takeDown(); return }
+        if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app), now?.keys != null)) { takeDown(); return }
+        if (now != null && sheet.open) {
+            listOf(frame, strip, review, waves).forEach(::drop)
+            sheet.show(now.text)
+            return cover(sheet, now)
+        }
+        drop(sheet)
 
         val found = shown()
         control.mood = state
@@ -322,7 +357,9 @@ class Bubble : Service() {
         control.contentDescription = getString(if (state == Halo.Mood.LISTENING) R.string.stop else R.string.tap)
         number.text = found.size.toString()
         number.contentDescription = resources.getQuantityString(R.plurals.found, found.size, found.size)
-        number.visibility = if (found.isEmpty() || state == Halo.Mood.LISTENING) View.GONE else View.VISIBLE
+        val above = Asking.above(now?.text, found.size, state, Config.editor(this))
+        number.visibility = if (above == Asking.Above.NUMBER) View.VISIBLE else View.GONE
+        pencil.visibility = if (above == Asking.Above.PENCIL) View.VISIBLE else View.GONE
         if (!dragging) stand(now)
 
         val all = done
@@ -330,7 +367,7 @@ class Bubble : Service() {
         val next = pointed?.takeIf { it in open } ?: open.firstOrNull()
         if (next == null) fixing = false
         val back = undo
-        if (now != null && all != null) { review.show(now.text, all.words, open, next); cover(now) } else drop(review)
+        if (now != null && all != null) { review.show(now.text, all.words, open, next); cover(review, now) } else drop(review)
         when {
             now == null || all != null -> drop(strip)
             fixing -> { strip.offer(next!!); lay(now) }
@@ -354,10 +391,10 @@ class Bubble : Service() {
         place(x, y)
     }
 
-    /** Put the circle at [x], [y]. The number goes on top of it, and the circle stays. */
+    /** Put the circle at [x], [y]. The number or the pencil goes on top of it, and the circle stays. */
     private fun place(x: Int, y: Int) {
         val size = dp(ACROSS)
-        val more = if (number.visibility == View.VISIBLE) dp(NUMBER) else 0
+        val more = if (number.visibility == View.VISIBLE || pencil.visibility == View.VISIBLE) dp(NUMBER) else 0
         val around = dp(AROUND)
         // Before it, so that the control is dragged over it and not under.
         if (zone !in up) { zone.visibility = View.GONE; put(zone, 0, low, MATCH_PARENT, dp(96f), touchable = false) }
@@ -372,9 +409,9 @@ class Bubble : Service() {
     }
 
     /** In the keyboard's place, or as high as one where there is none. */
-    private fun cover(now: Field) {
+    private fun cover(view: View, now: Field) {
         val top = now.keys?.top ?: (screen.bottom - dp(272f))
-        put(review, 0, top, screen.right, (now.keys?.bottom ?: screen.bottom) - top)
+        put(view, 0, top, screen.right, (now.keys?.bottom ?: screen.bottom) - top)
     }
 
     private fun underline(now: Field?, found: List<Find>, offered: Find?) {
@@ -426,6 +463,7 @@ class Bubble : Service() {
         }
         on(control, ::toggle, ::edit)
         on(number, ::number, ::edit)
+        on(pencil, ::pencil, ::edit)
     }
 
     private val low get() = screen.bottom + dp(24f) - dp(96f)
@@ -470,10 +508,31 @@ class Bubble : Service() {
         if (done != null) read() else put(Finds.fixed(now.text, shown()))
     }
 
+    /** The pencil was pressed: draw on the field and talk about it, in the keyboard's place. */
+    private fun pencil() {
+        val now = field ?: return
+        undo = null
+        word = null
+        done = null
+        pointed = null
+        fixing = false
+        sheet.open(now.text)
+        draw()
+    }
+
+    /** What the editor asks about the field, once it reads as here. */
+    private var asks: Pair<String, List<Find>>? = null
+
+    private fun answered(all: Fixed, questions: List<Find>) {
+        if (all.text == field?.text) edits = questions else asks = all.text to questions
+        put(all)
+    }
+
     /** One of them, back to how it was written, or right again. */
     private fun turn(word: Put) {
         val app = field?.app ?: return
         val all = done ?: return
+        if (word.mine == word.right) return         // it was only moved
         kept.getOrPut(app) { HashSet() }.run { if (word.back) remove(word.mine) else add(word.mine) }
         put(all.turned(word))
     }
@@ -554,7 +613,7 @@ class Bubble : Service() {
         Thread {
             val read = Desk.suggests(this, now.text)
             ui.post {
-                val same = field?.id == now.id
+                val same = field?.id == now.id && !sheet.open
                 if (same && read.finds != null) { edits = Finds.still(now.text, field!!.text, read.finds); if (edits.isNotEmpty()) done = Fixed(field!!.text) }
                 word = read.why
                 if (word != null) briefly()

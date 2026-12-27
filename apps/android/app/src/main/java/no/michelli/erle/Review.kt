@@ -76,7 +76,13 @@ class Review(
         return true
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); translationY = 0f; scroll.scrollTo(0, 0) }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        translationY = 0f
+        scroll.scrollTo(0, 0)
+        // In a long text the first word that was put right may be further down.
+        scroll.post { said.first()?.let { if (it > scroll.height / 2) scroll.scrollTo(0, it - scroll.height / 3) } }
+    }
 
     /** The words themselves, large enough to read, with room between the lines to press one. */
     private inner class Said(c: Context) : TextView(c) {
@@ -98,6 +104,12 @@ class Review(
             this.open = open
             this.asked = asked
             invalidate()
+        }
+
+        /** The top of the line that the first word that was put right is on. */
+        fun first(): Int? {
+            val lines = layout ?: return null
+            return put.firstOrNull()?.let { totalPaddingTop + lines.getLineTop(lines.getLineForOffset(it.start.coerceAtMost(text.length))) }
         }
 
         /** Each line of the words from [start] to [end]: left, top, right and the foot of its letters. */

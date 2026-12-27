@@ -49,6 +49,35 @@ class FindsTest {
         assertEquals(finds, Finds.still("teh cat adn", "teh cat adn dog", finds.take(1)) + finds[1])
     }
 
+    @Test fun `a paragraph stays where it is when the place it would go to is gone`() {
+        val text = "One.\n\nTwo.\n\nThree."
+        val find = Find(0, 4, "One.", listOf(), "Why", 12)
+        fun after(now: String) = Finds.still(text, now, listOf(find)).map { Finds.taken(now, it, "", emptyList()).first }
+        // Written over, and grown together with what stood above it.
+        assertEquals(emptyList<String>(), after("One.\n\nTwo and more"))
+        assertEquals(emptyList<String>(), after("One.\n\nTwo.Three."))
+        // Written in at its beginning, before it and after it.
+        assertEquals(listOf("Two.\n\nOne.\n\nx Three."), after("One.\n\nTwo.\n\nx Three."))
+        assertEquals(listOf("Two.\n\nNew.\n\nOne.\n\nThree."), after("One.\n\nTwo.\n\nNew.\n\nThree."))
+        assertEquals(listOf("Two.\n\nOne.\n\nThree.\n\nx"), after("One.\n\nTwo.\n\nThree.\n\nx"))
+        // Now a part of a longer paragraph.
+        assertEquals(emptyList<Find>(), Finds.carried(text, "Three.\n\nx One. y\n\nTwo.", listOf(find)))
+    }
+
+    @Test fun `whatever a suggestion says, taking it loses nothing else and never fails`() {
+        val text = "One.\n\n- a b\n- c\n\n\nTwo.\n"
+        fun words(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.sorted()
+        for (start in -1..text.length + 1) for (end in start..text.length + 2) {
+            val was = text.substring(start.coerceIn(0, text.length), end.coerceIn(0, text.length))
+            for (to in -1..text.length + 2) {
+                val now = Finds.taken(text, Find(start, end, was, listOf(), "", to), "", emptyList()).first
+                assertEquals("$start $end $to \"$now\"", words(text), words(now))
+            }
+            for (find in listOf(Find(start, end, "$was?", listOf("x")), Find(text.length - 1, text.length + 3, was, listOf("x"))))
+                assertEquals(text, Finds.taken(text, find, "x", emptyList()).first)
+        }
+    }
+
     @Test fun `the editor counts characters, and gives a reason`() {
         val told = """{"suggestions": [{"sort": "query", "start": 2, "end": 5, "why": "Which?", "offers": []}]}"""
         assertEquals(listOf(Find(3, 6, "cat", emptyList(), "Which?")), Finds.edits("\uD83D\uDE00 cat", told))
