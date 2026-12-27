@@ -66,7 +66,7 @@ impl Table {
                 let whole = (at == 0 || !lower[at - 1].is_alphanumeric()) && (at + n == lower.len() || !lower[at + n].is_alphanumeric());
                 let same: String = chars[at..at + n].iter().collect();
                 if whole && lower[at..at + n] == heard[..] && same != *spelling && !found.iter().any(|f| at < f.end && f.start < at + n) {
-                    found.push(crate::check::Found { start: at, end: at + n, kind: crate::check::Kind::Yours, why: "As you write it".into(), offers: vec![spelling.clone()] });
+                    found.push(crate::check::Found { start: at, end: at + n, kind: crate::check::Kind::Yours, why: "As you write it".into(), offers: vec![spelling.clone()], sure: true });
                 }
             }
         }

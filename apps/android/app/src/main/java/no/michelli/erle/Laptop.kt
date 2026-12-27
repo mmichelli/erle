@@ -37,6 +37,18 @@ object Laptop {
         }
     }
 
+    /** An invitation, `erle://address/key`, as the two things in it. Null if it is none. */
+    fun invited(link: String): Pair<String, String>? {
+        val t = link.trim()
+        if (!t.startsWith(INVITATION)) return null
+        val parts = t.removePrefix(INVITATION).trimEnd('/').split('/')
+        // What stands before an @ would be shown as if it were the address.
+        if (parts.size != 2 || parts.any { it.isEmpty() } || t.any { it.isWhitespace() || it in "@?#\\" }) return null
+        return parts[0] to parts[1]
+    }
+
+    const val INVITATION = "erle://"
+
     /** The address without its scheme, for a message about it. */
     fun where(url: String): String = url.substringAfter("://", url).substringBefore("/")
 
@@ -81,7 +93,9 @@ object Laptop {
                 200 -> Reply.Body(conn.inputStream.bufferedReader().readText())
                 else -> {
                     val said = conn.errorStream?.use { it.bufferedReader().readText() } ?: ""
-                    Reply.Failed(why(code, where(base)), code = code, error = Json.field(said, "error") ?: "")
+                    val error = Json.field(said, "error") ?: ""
+                    val why = if (error == NOT_YOURS) "Only the owner can do that" else why(code, where(base))
+                    Reply.Failed(why, code = code, error = error)
                 }
             }
         } catch (e: MalformedURLException) {
@@ -100,6 +114,9 @@ object Laptop {
             conn?.disconnect()
         }
     }
+
+    /** The key is right, and this is done to the owner's computer. */
+    const val NOT_YOURS = "not yours"
 
     fun why(code: Int, host: String): String = when (code) {
         403 -> "Wrong key"

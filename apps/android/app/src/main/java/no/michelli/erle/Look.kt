@@ -15,6 +15,7 @@ import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type
@@ -47,6 +48,9 @@ object Look {
     /** Under words that are on offer, and under what could stand there. */
     fun tint(c: Context) = ContextCompat.getColor(c, R.color.tint)
 
+    /** The same for a slip: a little of its colour in what lies over the app. */
+    fun tint(c: Context, slip: Slip) = if (slip == Slip.NONE) tint(c) else ColorUtils.blendARGB(float(c), slip(c, slip), .14f)
+
     /** Working and not recording. The other hue, and the only other one. */
     fun calm(c: Context) = ContextCompat.getColor(c, R.color.calm)
     /** Nothing found. */
@@ -54,6 +58,14 @@ object Look {
     /** What lies over another app. */
     fun float(c: Context) = ContextCompat.getColor(c, R.color.lifted)
     fun onInk(c: Context) = ContextCompat.getColor(c, R.color.on_ink)
+
+    /** The wave under a slip, by its kind. */
+    fun slip(c: Context, slip: Slip) = when (slip) {
+        Slip.SPELLING -> ContextCompat.getColor(c, R.color.spelling)
+        Slip.GRAMMAR -> ContextCompat.getColor(c, R.color.grammar)
+        Slip.MARKS -> ContextCompat.getColor(c, R.color.marks)
+        Slip.NONE -> faint(c)
+    }
 
     // ── the voices ──────────────────────────────────────────────────────────
 
@@ -93,15 +105,16 @@ object Look {
     }
 
     /** What could stand in the text, looking as the words it is offered for do. Solid under the finger. */
-    fun stand(c: Context, words: String, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
-        fun ground(fill: Int) = LayerDrawable(arrayOf(ColorDrawable(live(c)), ColorDrawable(fill))).apply { setLayerInset(1, 0, 0, 0, dp(c, 2f)) }
+    fun stand(c: Context, words: String, slip: Slip = Slip.NONE, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
+        val line = if (slip == Slip.NONE) live(c) else slip(c, slip)
+        fun ground(fill: Int) = LayerDrawable(arrayOf(ColorDrawable(line), ColorDrawable(fill))).apply { setLayerInset(1, 0, 0, 0, dp(c, 2f)) }
         val down = intArrayOf(android.R.attr.state_pressed)
         text = words
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(c, 48f)
         minWidth = dp(c, 64f)
         setPadding(dp(c, 12f), dp(c, 8f), dp(c, 12f), dp(c, 10f))
-        background = StateListDrawable().apply { addState(down, ground(live(c))); addState(intArrayOf(), ground(tint(c))) }
+        background = StateListDrawable().apply { addState(down, ground(line)); addState(intArrayOf(), ground(tint(c, slip))) }
         setTextColor(ColorStateList(arrayOf(down, intArrayOf()), intArrayOf(onInk(c), ink(c))))
         setOnClickListener { pressed() }
     }

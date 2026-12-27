@@ -245,6 +245,46 @@ object Shelf {
         Asks.go(c) { over(!left(c)) }
     }
 
+    /**
+     * From here on another laptop, or the same one by another address. What the phone has are copies
+     * of somebody's notes, and none of them goes to somebody else: with another key they are taken
+     * away. [done] is told false, and nothing is changed, while something here is not sent yet.
+     */
+    fun move(c: Context, host: String, key: String, done: (Boolean) -> Unit) {
+        val app = c.applicationContext
+        // After what is being sent, and before anything else is.
+        line.execute {
+            val other = Config.ready(app) && Config.key(app) != key
+            val free = !other || !left(app)
+            if (free) {
+                if (other) { first.submit { }.get(); empty(app) }
+                Config.save(app, host, key)
+            }
+            ui.post { done(free) }
+            tell()
+        }
+    }
+
+    private fun empty(c: Context) {
+        settle(c)
+        synchronized(this) {
+            dir(c, "notes").listFiles()?.forEach { it.delete() }
+            File(c.filesDir, "docs.json").delete()
+            sheets.clear()
+            seen.clear()
+            names = null
+            there = null
+            listed = null
+            stamps = emptyMap()
+            state = ""
+            spell = 0L
+            bare = false
+            trouble = null
+        }
+        opened(c, null)
+        spelled(c, "")
+    }
+
     private fun left(c: Context) = waits(c).isNotEmpty() || voices(c).isNotEmpty() || Asks.waits(c)
 
     /** Everything that waits, oldest first. Why it stopped, or null if it did not. */

@@ -20,6 +20,14 @@ class LaptopTest {
         assertEquals("", Laptop.address("  "))
     }
 
+    @Test fun `an invitation is an address and a key`() {
+        assertEquals("100.64.0.12:8439" to "a-Key_1", Laptop.invited(" erle://100.64.0.12:8439/a-Key_1\n"))
+        assertEquals("[fd7a::1]:8439" to "k", Laptop.invited("erle://[fd7a::1]:8439/k/"))
+        for (not in listOf("100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k",
+                           "erle://a/b/c", "erle://100.64.0.12@there.example/k", "erle://a/k?x", "erle://a/k k"))
+            assertEquals(not, null, Laptop.invited(not))
+    }
+
     @Test fun `what is private`() {
         for (a in listOf("10.0.0.2", "192.168.1.4:80", "172.16.0.1", "172.31.9.9", "100.64.0.1", "100.127.0.1",
                          "127.0.0.1", "laptop", "laptop.local", "laptop.tail1.ts.net", "[fd7a::1]:8439", "[::1]"))

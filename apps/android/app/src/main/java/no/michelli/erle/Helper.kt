@@ -33,7 +33,21 @@ object Helper {
     private fun start(c: Context): Process {
         names = null
         val program = File(c.applicationInfo.nativeLibraryDir, "liberle-phone.so").path
-        return ProcessBuilder(program).redirectError(File("/dev/null")).start().also { process = it }
+        val helper = ProcessBuilder(program).redirectError(File("/dev/null")).start().also { process = it }
+        typing(c)?.let { ask(helper, JSONObject().put("typing", it.path)) }
+        return helper
+    }
+
+    /** The model for typing, unpacked from the app once for each build of it. Null if the app carries none. */
+    private fun typing(c: Context): File? {
+        val files = c.assets.list("typing").orEmpty().ifEmpty { return null }
+        val built = c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime
+        val to = File(c.noBackupFilesDir, "typing-$built")
+        if (to.isDirectory) return to
+        c.noBackupFilesDir.listFiles { old -> old.name.startsWith("typing-") }?.forEach { it.deleteRecursively() }
+        val half = File(c.noBackupFilesDir, "typing-half").apply { mkdirs() }
+        for (name in files) c.assets.open("typing/$name").use { from -> File(half, name).outputStream().use { from.copyTo(it) } }
+        return to.takeIf { half.renameTo(it) }
     }
 
     private fun ask(helper: Process, line: JSONObject): String {

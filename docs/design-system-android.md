@@ -8,8 +8,9 @@ The values are in `design/tokens.css`. 1rem there is 16 dp here; type is in sp. 
 - Structure and type carry it. No colour bars, dots, chips, badges, tinted cards or pager dots.
 - Behaviour over text. A label is a word or two. No hints, no explanations, no settings screen.
 - The page is the field: tap, type. Nothing to confirm.
-- One mark on a word: a straight blue line, 2 dp, 4 dp under the baseline. The one being offered has
-  `tint` under it, and so has what could stand there. Over other apps it is a thin wave in soft ink.
+- One mark on a word: on a page a straight blue line, 2 dp, 4 dp under the baseline; over other apps
+  a thin wave in the colour of the slip. The one being offered has a tint under it, and so has what
+  could stand there. A word that was put right lies on `tint`, with no line.
 - Blue means the microphone is open, or that these words are on offer for those. Never both at
   once: offers are put away while the microphone is open.
 - What is drawn is ink, 2.5 dp, and half as strong when the pencil is down.
@@ -76,6 +77,9 @@ on the list, where Settings is at the left, as on a page.
 | line | `#DCE1E6` | `#2B3446` | a hairline |
 | live | `#2F63B0` | `#8FB1EA` | the microphone is open |
 | tint | `#D5E0F0` | `#2C405F` | words on offer, and what could stand there |
+| spelling | `#A8201A` | `#F2705C` | the wave under a misspelt word |
+| grammar | `#BC7C00` | `#F0CB6A` | the wave under a word that is another one |
+| marks | `#6B4BB8` | `#B49AF5` | the wave under a comma, a capital, an apostrophe |
 | on live | `#FFFFFF` | `#12161E` | the stop square |
 | good | `#1E7A4C` | `#6FD0A0` | the ring, when the field is clean |
 
@@ -95,3 +99,9 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **A row in Order:** the time in `small` in the first column, the line in `text`.
 - **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
   answers, a cross), the note of a request, or why there was no answer and Again.
+- **The strip:** over other apps, 48 dp, on the keyboard's own suggestions, for the word the cursor is
+  in: the reason, the answers, a cross. Swept aside it is dismissed, and the word stays.
+- **The review:** over other apps, in the keyboard's place, when the number is pressed. All that is
+  sure is put right already. The field is read in 21 sp, lines 36 dp apart; a word that was put right
+  is pressed to be the writer's own again. What is not sure is asked about in a strip below. Undo at
+  the left takes everything back, Done is the filled one, and drawn down it goes.

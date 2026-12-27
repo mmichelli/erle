@@ -45,9 +45,18 @@
         <service android:name=".Later" android:exported="false"
                  android:permission="android.permission.BIND_JOB_SERVICE"/>
 
+        <!-- An invitation, erle://address/key, from the camera or a message. Any page can offer
+             one, so it is asked about before anything is kept or sent. -->
         <activity android:name=".Setup" android:exported="true"
                   android:windowSoftInputMode="adjustResize"
-                  android:parentActivityName=".Home"/>
+                  android:parentActivityName=".Home">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="erle"/>
+            </intent-filter>
+        </activity>
 
         <activity android:name=".Press" android:exported="false"
                   android:theme="@style/Unseen" android:taskAffinity=""

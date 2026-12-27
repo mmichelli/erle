@@ -12,4 +12,7 @@
     <color name="lifted">#232B3D</color>
     <color name="calm">#A3ADBE</color>
     <bool name="day">false</bool>
+    <color name="spelling">#F2705C</color>
+    <color name="grammar">#F0CB6A</color>
+    <color name="marks">#B49AF5</color>
 </resources>

@@ -13,6 +13,7 @@ mod marks;
 mod model;
 mod path;
 mod pieces;
+pub mod typing;
 
 use serde::Deserialize;
 use std::path::Path;

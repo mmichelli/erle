@@ -12,8 +12,10 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.widget.doOnTextChanged
 
 /** The laptop, and the floating button. Tried as it is filled in; when it answers, this is done. */
 class Setup : AppCompatActivity() {
@@ -33,6 +35,9 @@ class Setup : AppCompatActivity() {
     private var first = false
     private var connected = false
 
+    /** An invitation was taken. */
+    private var came = false
+
     /** The button is being turned on, which takes two of Android's screens. */
     private var turningOn = false
 
@@ -43,7 +48,9 @@ class Setup : AppCompatActivity() {
         super.onCreate(b)
         first = !Config.ready(this)
         setContentView(screen())
-        attempt()
+        val link = intent.data?.toString()
+        // Android opens it with the same link again when it comes back to this from the list of apps.
+        if (b == null && link != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) invited(link) else attempt()
     }
 
     override fun onResume() {
@@ -60,9 +67,34 @@ class Setup : AppCompatActivity() {
 
     // ── the laptop ──────────────────────────────────────────────────────────
 
-    private fun save() = Config.save(this,
-        Kept.of(host.text.toString(), Config.host(this)) ?: Config.host(this),
-        Kept.of(key.text.toString(), Config.key(this)) ?: Config.key(this))
+    private fun save() {
+        if (host.text.trim().startsWith(Laptop.INVITATION)) return      // it is asked about first
+        Config.save(this,
+            Kept.of(host.text.toString(), Config.host(this)) ?: Config.host(this),
+            Kept.of(key.text.toString(), Config.key(this)) ?: Config.key(this))
+    }
+
+    /** An invitation is asked about once, and only then kept, or anything sent to where it points. */
+    private fun invited(link: String) {
+        fun shown() { host.setText(Config.host(this)); key.setText(Config.key(this)) }
+        asked++
+        shown()
+        val (address, secret) = Laptop.invited(link) ?: run { verdict.text = "Not an invitation"; return }
+        val before = Laptop.where(Config.host(this))
+        AlertDialog.Builder(this)
+            .setTitle("Connect to $address?")
+            .apply { if (before.isNotEmpty() && before != address) setMessage("Instead of $before") }
+            .setNegativeButton(R.string.cancel) { _, _ -> attempt() }
+            .setOnCancelListener { attempt() }
+            .setPositiveButton("Connect") { _, _ ->
+                Shelf.move(this, address, secret) { moved ->
+                    shown()
+                    came = moved
+                    if (moved) attempt() else verdict.text = "Not everything here is sent to $before yet"
+                }
+            }
+            .show()
+    }
 
     /** Only when a field is left, never while typing: the key would go to half an address. */
     private fun attempt() {
@@ -81,7 +113,12 @@ class Setup : AppCompatActivity() {
         }.start()
     }
 
-    private fun settled() { if (first && connected) finish() }
+    private fun settled() {
+        if (!connected || !(first || came)) return
+        // The camera is behind this, and not Erle.
+        if (came) startActivity(Intent(this, Home::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
+    }
 
     private fun left() {
         val before = Config.host(this) to Config.key(this)
@@ -169,6 +206,11 @@ class Setup : AppCompatActivity() {
         }
 
         host = field("Laptop address", Config.host(this), "100.64.0.12:8439")
+        // Pasted, and not typed a letter at a time.
+        host.doOnTextChanged { text, _, before, count ->
+            val link = text.toString()
+            if (count > before + 1 && link.trim().startsWith(Laptop.INVITATION)) host.post { invited(link) }
+        }
         key = field("Key", Config.key(this), secret = true)
         verdict = Look.label(TextView(this), 14f, Look.faint(this)).apply {
             minHeight = dp(40f)
