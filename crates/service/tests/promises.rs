@@ -329,14 +329,20 @@ async fn words_on_the_clipboard_are_still_answered() {
 }
 
 #[tokio::test]
-async fn nothing_heard_types_nothing() {
+async fn a_recording_that_cannot_be_heard_is_not_answered_as_silence() {
     for setup in [Setup { hears: false, ..Setup::default() }, Setup { decodes: false, ..Setup::default() }] {
         let d = desk(setup);
-        let (code, body) = d.post("/say", Some("right"), clip()).await;
-        assert_eq!((code, body.as_str()), (StatusCode::OK, r#"{"text":""}"#));
+        for path in ["/say", "/transcribe"] {
+            let (code, body) = d.post(path, Some("right"), clip()).await;
+            assert_eq!((code, body.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"not heard"}"#), "{path}");
+        }
         assert!(d.typed().is_empty());
     }
-    // And a clip too short to be anything said is not even decoded.
+}
+
+#[tokio::test]
+async fn nothing_said_types_nothing() {
+    // A clip too short to be anything said is not even decoded.
     let d = desk(Setup::default());
     d.post("/say", Some("right"), vec![7; 1999]).await;
     assert_eq!(*d.seen.decoded.lock().unwrap(), 0);

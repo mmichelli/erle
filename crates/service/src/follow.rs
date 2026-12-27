@@ -13,7 +13,7 @@ use erle_vault::Vault;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What a write to the server came to.
 pub enum Wrote {
@@ -54,12 +54,26 @@ pub struct Round {
     pub down: usize,
     pub together: usize,
     pub away: usize,
+    /// The notes that could not be brought together, and why, for those that could the last time.
+    pub stuck: Vec<String>,
+    pub why: Vec<String>,
 }
+
+/// What a server that does not answer is called. Then there is no use in asking about more notes.
+const AWAY: &str = "out of reach";
+
+/// How long a note that was refused is left alone.
+const REST: Duration = Duration::from_secs(60);
+
+/// When a note last changed there and here, if it is there and here.
+type Stamps = (Option<u64>, Option<u64>);
 
 pub struct Follow {
     pub here: Vault,
     /// For each note, when it last changed on each side as of the last time they agreed.
-    settled: BTreeMap<String, (Option<u64>, Option<u64>)>,
+    settled: BTreeMap<String, Stamps>,
+    /// The notes that were refused, as they were and when.
+    refused: BTreeMap<String, (Stamps, Instant)>,
 }
 
 /// What two texts have in common, for when nobody remembers what they both were: bringing them
@@ -109,7 +123,7 @@ fn believed(side: &BTreeMap<String, u64>, other: &BTreeMap<String, u64>, known: 
 
 impl Follow {
     pub fn new(root: PathBuf) -> Self {
-        Self { here: Vault { root }, settled: BTreeMap::new() }
+        Self { here: Vault { root }, settled: BTreeMap::new(), refused: BTreeMap::new() }
     }
 
     fn base(&self, name: &str) -> PathBuf {
@@ -177,8 +191,7 @@ impl Follow {
         let Listing { folder, notes: theirs } = server.docs()?;
         let known = self.known(folder.as_deref())?;
         let ours = self.here.every();
-        let away_there = folder.is_some() && believed(&theirs, &ours, &known);
-        let away_here = folder.is_some() && believed(&ours, &theirs, &known);
+        let away = (folder.is_some() && believed(&theirs, &ours, &known), folder.is_some() && believed(&ours, &theirs, &known));
         let names: BTreeSet<&String> = theirs.keys().chain(ours.keys()).chain(&known).collect();
         let mut done = Round::default();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -187,91 +200,115 @@ impl Follow {
             if self.settled.get(name) == Some(&stamps) {
                 continue;
             }
-            let mine = if stamps.1.is_some() { self.here.whole(name).map_err(|_| format!("{name} could not be read"))? } else { None };
-            let other = if stamps.0.is_some() { server.text(name)? } else { None };
-            // It is in the folder and cannot be read: that is not a note that was taken away.
-            if mine.is_some() != stamps.1.is_some() || other.is_some() != stamps.0.is_some() {
+            // One that was refused is not asked about again at once, unless it has changed.
+            if self.refused.get(name).is_some_and(|(at, when)| *at == stamps && when.elapsed() < REST) {
+                done.stuck.push(name.clone());
                 continue;
             }
-            let (other, theirs) = other.map_or((None, None), |note| (Some(note.text), note.marks));
-            let theirs = theirs.as_ref();
-            if let (Some(sent), Some(other)) = (std::fs::read_to_string(self.sent(name)).ok(), other.as_deref()) {
-                if sent == other {
-                    self.agreed(name, &sent);
-                }
-            }
-            let base = std::fs::read_to_string(self.base(name)).ok();
-            let mut same = false;
-            match (mine.as_deref(), other.as_deref()) {
-                (None, None) => self.forget(name),
-                (Some(m), Some(o)) if m == o => {
-                    self.agreed(name, m);
-                    // Each tells the other what it knows more about whose the words are.
-                    if let (Some(ours), Some(theirs)) = (self.here.marks(name, m), theirs) {
-                        if theirs.adds_to(&ours) {
-                            self.take(name, Some(m), m, Some(theirs));
-                        }
-                        if ours.adds_to(theirs) {
-                            server.write(name, m, m, Some(&ours))?;
-                        }
+            let before = self.refused.remove(name);
+            match self.one(server, name, stamps, away, now, &mut done) {
+                Ok(()) => {}
+                Err(why) if why == AWAY => return Err(why),
+                // It is this note that will not go. The others do not wait for it.
+                Err(why) => {
+                    if before.is_none() {
+                        done.why.push(why);
                     }
-                    same = true;
+                    self.refused.insert(name.clone(), (stamps, Instant::now()));
+                    done.stuck.push(name.clone());
                 }
-                // Taken away there, and not written in here since: away here too.
-                (Some(m), None) if away_there && base.as_deref() == Some(m) => {
-                    let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Ok(None) = self.here.put_away(name, m) {
-                        self.forget(name);
-                        done.away += 1;
-                    }
-                }
-                // And the other way.
-                (None, Some(o)) if away_here && base.as_deref() == Some(o) => {
-                    if let Wrote::Down = server.put_away(name, o)? {
-                        self.forget(name);
-                        done.away += 1;
-                    }
-                }
-                // Only here: it goes up.
-                (Some(m), None) => done.up += usize::from(self.send(server, name, "", m)?),
-                // Only there: it comes down.
-                (None, Some(o)) => {
-                    if self.take(name, None, o, theirs) {
-                        self.agreed(name, o);
-                        done.down += 1;
-                    }
-                }
-                (Some(m), Some(o)) => {
-                    let was = base.unwrap_or_else(|| common(m, o));
-                    if m == was {
-                        if self.take(name, Some(m), o, theirs) {
-                            self.agreed(name, o);
-                            done.down += 1;
-                        }
-                    } else if o == was {
-                        done.up += usize::from(self.send(server, name, o, m)?);
-                    } else {
-                        // Both changed. Here first, and from then on the server's words are what
-                        // was agreed: if it changes again before this arrives, only that is new.
-                        let both = merge::merge(&was, m, o);
-                        if self.take(name, Some(m), &both, theirs) {
-                            self.agreed(name, o);
-                            done.together += 1;
-                            self.send(server, name, o, &both)?;
-                        }
-                    }
-                }
-            }
-            // Agreed only when both read the same, and have for a moment: a clock that counts
-            // in whole seconds cannot tell a note from the same note changed again at once.
-            let fresh = |at: Option<u64>| at.is_some_and(|at| at + 3_000 > now);
-            if same && !fresh(stamps.0) && !fresh(stamps.1) {
-                self.settled.insert(name.clone(), stamps);
-            } else {
-                self.settled.remove(name);
             }
         }
         Ok(done)
+    }
+
+    /// One note, brought together. `away` is whether to believe that notes were taken away there
+    /// and here.
+    fn one(&mut self, server: &dyn Server, name: &str, stamps: Stamps, away: (bool, bool), now: u64, done: &mut Round) -> Result<(), String> {
+        let mine = if stamps.1.is_some() { self.here.whole(name).map_err(|_| format!("{name} could not be read"))? } else { None };
+        let other = if stamps.0.is_some() { server.text(name)? } else { None };
+        // It is in the folder and cannot be read: that is not a note that was taken away.
+        if mine.is_some() != stamps.1.is_some() || other.is_some() != stamps.0.is_some() {
+            return Ok(());
+        }
+        let (other, theirs) = other.map_or((None, None), |note| (Some(note.text), note.marks));
+        let theirs = theirs.as_ref();
+        if let (Some(sent), Some(other)) = (std::fs::read_to_string(self.sent(name)).ok(), other.as_deref()) {
+            if sent == other {
+                self.agreed(name, &sent);
+            }
+        }
+        let base = std::fs::read_to_string(self.base(name)).ok();
+        let mut same = false;
+        match (mine.as_deref(), other.as_deref()) {
+            (None, None) => self.forget(name),
+            (Some(m), Some(o)) if m == o => {
+                self.agreed(name, m);
+                // Each tells the other what it knows more about whose the words are.
+                if let (Some(ours), Some(theirs)) = (self.here.marks(name, m), theirs) {
+                    if theirs.adds_to(&ours) {
+                        self.take(name, Some(m), m, Some(theirs));
+                    }
+                    if ours.adds_to(theirs) {
+                        server.write(name, m, m, Some(&ours))?;
+                    }
+                }
+                same = true;
+            }
+            // Taken away there, and not written in here since: away here too.
+            (Some(m), None) if away.0 && base.as_deref() == Some(m) => {
+                let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                if let Ok(None) = self.here.put_away(name, m) {
+                    self.forget(name);
+                    done.away += 1;
+                }
+            }
+            // And the other way.
+            (None, Some(o)) if away.1 && base.as_deref() == Some(o) => {
+                if let Wrote::Down = server.put_away(name, o)? {
+                    self.forget(name);
+                    done.away += 1;
+                }
+            }
+            // Only here: it goes up.
+            (Some(m), None) => done.up += usize::from(self.send(server, name, "", m)?),
+            // Only there: it comes down.
+            (None, Some(o)) => {
+                if self.take(name, None, o, theirs) {
+                    self.agreed(name, o);
+                    done.down += 1;
+                }
+            }
+            (Some(m), Some(o)) => {
+                let was = base.unwrap_or_else(|| common(m, o));
+                if m == was {
+                    if self.take(name, Some(m), o, theirs) {
+                        self.agreed(name, o);
+                        done.down += 1;
+                    }
+                } else if o == was {
+                    done.up += usize::from(self.send(server, name, o, m)?);
+                } else {
+                    // Both changed. Here first, and from then on the server's words are what
+                    // was agreed: if it changes again before this arrives, only that is new.
+                    let both = merge::merge(&was, m, o);
+                    if self.take(name, Some(m), &both, theirs) {
+                        self.agreed(name, o);
+                        done.together += 1;
+                        self.send(server, name, o, &both)?;
+                    }
+                }
+            }
+        }
+        // Agreed only when both read the same, and have for a moment: a clock that counts
+        // in whole seconds cannot tell a note from the same note changed again at once.
+        let fresh = |at: Option<u64>| at.is_some_and(|at| at + 3_000 > now);
+        if same && !fresh(stamps.0) && !fresh(stamps.1) {
+            self.settled.insert(name.to_string(), stamps);
+        } else {
+            self.settled.remove(name);
+        }
+        Ok(())
     }
 }
 
@@ -330,7 +367,7 @@ impl Http {
             return Err("the address has to start with https://".into());
         }
         let asked = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).timeout_connect(Some(Duration::from_secs(3))).build();
-        let mut answer = asked.header("X-Erle-Key", &self.key).send(body).map_err(|_| "out of reach".to_string())?;
+        let mut answer = asked.header("X-Erle-Key", &self.key).send(body).map_err(|_| AWAY.to_string())?;
         Ok((answer.status().as_u16(), answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default()))
     }
 
@@ -339,7 +376,7 @@ impl Http {
         if !may_go_to(&self.address) {
             return Err("the address has to start with https://".into());
         }
-        let mut answer = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).build().header("X-Erle-Key", &self.key).send_json(body).map_err(|_| "out of reach".to_string())?;
+        let mut answer = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).build().header("X-Erle-Key", &self.key).send_json(body).map_err(|_| AWAY.to_string())?;
         let code = answer.status().as_u16();
         let said = answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default();
         Ok((code, said))
@@ -412,6 +449,15 @@ pub fn server() -> Option<Http> {
     target().map(|(address, key)| Http::new(&address, &key))
 }
 
+/// How it stands after a round that these notes were left out of.
+fn standing(stuck: &[String]) -> String {
+    match stuck {
+        [] => "in step".into(),
+        [one] => format!("waiting: \"{one}\" can't be synced"),
+        [one, others @ ..] => format!("waiting: \"{one}\" and {} more can't be synced", others.len()),
+    }
+}
+
 /// Until the program ends: every few seconds bring this folder and the server's together, and
 /// wait quietly while there is no server or it is out of reach.
 pub fn run(root: PathBuf, log: crate::Log) {
@@ -423,10 +469,14 @@ pub fn run(root: PathBuf, log: crate::Log) {
         }
         if let Some((_, server, follow)) = &mut following {
             let now = match follow.round(server) {
-                Ok(round) if round == Round::default() => "in step".to_string(),
                 Ok(round) => {
-                    log(format!("  follows  {} up, {} down, {} brought together, {} taken away", round.up, round.down, round.together, round.away));
-                    "in step".to_string()
+                    if round.up + round.down + round.together + round.away > 0 {
+                        log(format!("  follows  {} up, {} down, {} brought together, {} taken away", round.up, round.down, round.together, round.away));
+                    }
+                    for why in &round.why {
+                        log(format!("  follows  {why}"));
+                    }
+                    standing(&round.stuck)
                 }
                 Err(why) => format!("waiting: {why}"),
             };
@@ -492,6 +542,7 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
             match done {
                 Ok(None) => crate::json(StatusCode::OK, serde_json::json!({"name": name})),
                 Ok(Some(stands)) => crate::json(StatusCode::OK, serde_json::json!({"name": name, "changed": stands})),
+                Err(erle_vault::Trouble::Folder(_)) => crate::refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder"),
                 Err(_) => crate::refuse(StatusCode::BAD_REQUEST, "name"),
             }
         }
@@ -875,6 +926,42 @@ mod tests {
         assert_eq!(whose(&server.0, "Plan")[1], ("said at the desk".into(), "said"));
         assert_eq!(whose(&server.0, "Plan"), whose(&follow.here, "Plan"));
         assert_eq!((note(&here, "Plan"), note(&there, "Plan")), (text.clone(), text));
+    }
+
+    #[test]
+    fn one_note_the_server_refuses_does_not_hold_up_the_others() {
+        /// A server on a computer that cannot have a question mark in a file's name.
+        struct Picky<'a>(&'a There);
+        impl Server for Picky<'_> {
+            fn docs(&self) -> Result<Listing, String> {
+                self.0.docs()
+            }
+            fn text(&self, name: &str) -> Result<Option<Note>, String> {
+                self.0.text(name)
+            }
+            fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
+                if name.contains('?') { Err(format!("{name}: the server answered 500")) } else { self.0.write(name, was, now, marks) }
+            }
+            fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
+                self.0.put_away(name, was)
+            }
+        }
+        let (here, there, mut follow, server) = pair();
+        for name in ["A plan", "What now?", "Yard"] {
+            set(&here, name, "One.\n");
+        }
+        let round = follow.round(&Picky(&server)).unwrap();
+        assert_eq!((round.up, round.stuck.clone(), round.why.len()), (2, vec!["What now?".to_string()], 1));
+        assert_eq!((note(&there, "A plan"), note(&there, "Yard")), ("One.\n".into(), "One.\n".into()));
+        assert_eq!(standing(&round.stuck), "waiting: \"What now?\" can't be synced");
+        // Said once, and still known to be missing.
+        let round = follow.round(&Picky(&server)).unwrap();
+        assert_eq!((round.up, round.stuck.len(), round.why.len()), (0, 1, 0));
+        // Written in, it is tried again, and the server takes it now.
+        std::thread::sleep(Duration::from_millis(20));
+        set(&here, "What now?", "One.\n\nTwo.\n");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&there, "What now?"), "One.\n\nTwo.\n");
     }
 
     #[test]

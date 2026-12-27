@@ -165,6 +165,8 @@ final class Desk: ObservableObject {
     @Published var fresh: Int?
     private var landing = false
     @Published var naming = ""
+    /// Counts up when the name of a new document is to be typed.
+    @Published var beginning = 0
     @Published var palette = false
     /// Asking which other computer to keep this folder the same as, and the one it is.
     @Published var pairing = false
@@ -557,7 +559,10 @@ final class Desk: ObservableObject {
             choosing = true
         case .next: await step(1)
         case .previous: await step(-1)
-        case .new: break
+        case .new:
+            // After the actions have gone away, or they keep the keyboard.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            beginning += 1
         case .folder: choose()
         case .follow:
             // After the actions have gone away: two sheets cannot stand at once.

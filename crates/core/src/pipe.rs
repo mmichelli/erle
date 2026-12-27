@@ -8,7 +8,7 @@ use crate::typing::Landed;
 use crate::yours;
 use std::path::Path;
 
-/// Audio in, words out, or nothing when it cannot be reached or heard nothing.
+/// Audio in, words out. Nothing when it could not be heard now; silence is no words.
 pub trait Recogniser: Send + Sync {
     fn hear(&self, wav: &Path) -> Option<String>;
 }
@@ -23,23 +23,13 @@ pub trait Keys: Send + Sync {
     fn put(&self, text: &str) -> Landed;
 }
 
-/// The words in a recording, and nothing done with them.
+/// What was heard, and what is to be written. They are the same when the cleaner did not
+/// answer, changed nothing, or was not listened to. Nothing, if there are no words.
 ///
 /// The names go right before the cleaner as well as after: it rewrites a name it does not know
 /// into one it does, and by then there is nothing left for the table to match. Cleaning is an
 /// improvement, not a gate: when the cleaner does not answer, what was heard is the answer. And
 /// the cleaner may take words out but not put words in: the words that land are the ones said.
-pub fn read(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &Path) -> Option<String> {
-    both(ears, cleaner, names, wav).map(|(_, written)| written)
-}
-
-/// What was heard, and what is to be written. They are the same when the cleaner did not
-/// answer, changed nothing, or was not listened to.
-pub fn both(ears: &dyn Recogniser, cleaner: &dyn Cleaner, names: &Table, wav: &Path) -> Option<(String, String)> {
-    tidy(&ears.hear(wav)?, cleaner, names)
-}
-
-/// The same, for words that were heard already. Nothing, if there are none.
 pub fn tidy(heard: &str, cleaner: &dyn Cleaner, names: &Table) -> Option<(String, String)> {
     let heard = names.fix(heard.trim());
     if heard.is_empty() {
@@ -84,8 +74,8 @@ fn pieces(heard: &str) -> Vec<String> {
 }
 
 /// One recording, into the focused window of this machine.
-pub fn say(ears: &dyn Recogniser, cleaner: &dyn Cleaner, keys: &dyn Keys, names: &Table, wav: &Path) -> Option<(String, Landed)> {
-    let written = casual(read(ears, cleaner, names, wav)?);
+pub fn say(heard: &str, cleaner: &dyn Cleaner, keys: &dyn Keys, names: &Table) -> Option<(String, Landed)> {
+    let written = casual(tidy(heard, cleaner, names)?.1);
     let landed = keys.put(&written);
     Some((written, landed))
 }
@@ -116,13 +106,6 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    struct Ears(Option<&'static str>);
-    impl Recogniser for Ears {
-        fn hear(&self, _: &Path) -> Option<String> {
-            self.0.map(String::from)
-        }
-    }
-
     /// Answers with what it was built with, and remembers what it was asked.
     struct Clean(Option<&'static str>, Mutex<Vec<String>>);
     impl Clean {
@@ -145,14 +128,10 @@ mod tests {
         }
     }
 
-    fn wav() -> &'static Path {
-        Path::new("clip.wav")
-    }
-
     #[test]
     fn heard_then_cleaned_then_typed() {
         let board = Board(Mutex::new(Vec::new()));
-        let (written, landed) = say(&Ears(Some("um hello there")), &Clean::new(Some("Hello there.")), &board, &Table::default(), wav()).unwrap();
+        let (written, landed) = say("um hello there", &Clean::new(Some("Hello there.")), &board, &Table::default()).unwrap();
         assert_eq!(written, "Hello there");
         assert_eq!(landed, Landed::Typed("wtype".into()));
         assert_eq!(*board.0.lock().unwrap(), ["Hello there"]);
@@ -170,7 +149,7 @@ mod tests {
     fn a_cleaner_that_does_not_answer_types_what_was_heard() {
         let board = Board(Mutex::new(Vec::new()));
         for silent in [None, Some(""), Some("  ")] {
-            let (written, _) = say(&Ears(Some("um hello there")), &Clean::new(silent), &board, &Table::default(), wav()).unwrap();
+            let (written, _) = say("um hello there", &Clean::new(silent), &board, &Table::default()).unwrap();
             assert_eq!(written, "um hello there");
         }
         assert_eq!(board.0.lock().unwrap().len(), 3);
@@ -214,40 +193,40 @@ mod tests {
     }
 
     #[test]
-    fn silence_and_a_dead_recogniser_type_nothing() {
+    fn silence_types_nothing() {
         let board = Board(Mutex::new(Vec::new()));
         let clean = Clean::new(Some("Invented."));
-        for nothing in [None, Some(""), Some("  \n")] {
-            assert_eq!(say(&Ears(nothing), &clean, &board, &Table::default(), wav()), None);
+        for nothing in ["", "  \n"] {
+            assert_eq!(say(nothing, &clean, &board, &Table::default()), None);
         }
         assert!(board.0.lock().unwrap().is_empty());
         assert!(clean.1.lock().unwrap().is_empty(), "the cleaner is not asked about nothing");
     }
 
     #[test]
-    fn reading_does_not_touch_the_keyboard() {
-        assert_eq!(read(&Ears(Some("hello")), &Clean::new(Some("Hello.")), &Table::default(), wav()).unwrap(), "Hello.");
+    fn a_tidied_sentence_keeps_its_full_stop() {
+        assert_eq!(tidy("hello", &Clean::new(Some("Hello.")), &Table::default()).unwrap().1, "Hello.");
     }
 
     #[test]
     fn the_cleaner_is_given_the_name_already_spelled() {
         let names = Table::parse("ingred = Ingrid");
         let clean = Clean::new(Some("I met Ingrid."));
-        read(&Ears(Some("i met ingred")), &clean, &names, wav());
+        tidy("i met ingred", &clean, &names);
         assert_eq!(*clean.1.lock().unwrap(), ["i met Ingrid"]);
     }
 
     #[test]
     fn a_name_the_cleaner_rewrote_is_put_back() {
         let names = Table::parse("ingred = Ingrid\ninga = Ingrid");
-        let written = read(&Ears(Some("i met ingred")), &Clean::new(Some("I met Inga.")), &names, wav()).unwrap();
+        let written = tidy("i met ingred", &Clean::new(Some("I met Inga.")), &names).unwrap().1;
         assert_eq!(written, "I met Ingrid.");
     }
 
     #[test]
     fn a_cleaner_that_writes_its_own_words_is_not_listened_to() {
         let board = Board(Mutex::new(Vec::new()));
-        let (written, _) = say(&Ears(Some("um the pricing bit is flabby")), &Clean::new(Some("The pricing section lacks rigour.")), &board, &Table::default(), wav()).unwrap();
+        let (written, _) = say("um the pricing bit is flabby", &Clean::new(Some("The pricing section lacks rigour.")), &board, &Table::default()).unwrap();
         assert_eq!(written, "um the pricing bit is flabby");
         assert_eq!(*board.0.lock().unwrap(), ["um the pricing bit is flabby"]);
     }

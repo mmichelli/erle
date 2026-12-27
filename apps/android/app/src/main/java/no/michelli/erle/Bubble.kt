@@ -21,7 +21,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import java.time.LocalDate
 import kotlin.math.abs
 
 /**
@@ -633,12 +632,13 @@ class Bubble : Service() {
             ui.post {
                 asking = false
                 // Shelved while it was asked about, and then it is written out there.
-                if (said.firstOrNull()?.first !== voice) return@post
+                if (said.firstOrNull()?.first !== voice) return@post ask()
                 val away = heard is Heard.Trouble && !heard.reached
                 if (away) {
                     if (field?.id != into) shelve() else ui.postDelayed(again, AGAIN)
                 } else {
                     said.removeFirst()
+                    if (heard is Heard.Trouble && heard.unheard) Shelf.today(this, voice)
                     land(heard, into)
                 }
                 if (state != Halo.Mood.LISTENING) paint(if (away) Halo.Mood.GONE else if (said.isEmpty()) Halo.Mood.WAITING else Halo.Mood.WORKING)
@@ -654,14 +654,13 @@ class Bubble : Service() {
 
     /** Nobody is waiting for the words in that field any more: into the day's document they go. */
     private fun shelve() {
-        val day = LocalDate.now().toString()
-        while (said.isNotEmpty()) Shelf.say(this, day, "", said.removeFirst().first)
+        while (said.isNotEmpty()) Shelf.today(this, said.removeFirst().first)
     }
 
     private fun land(heard: Heard, into: String?) {
         when (heard) {
             is Heard.Silence -> say(heard.why)
-            is Heard.Trouble -> say(heard.why)
+            is Heard.Trouble -> say(if (heard.unheard) "${heard.why}. It’s kept for today’s note" else heard.why)
             is Heard.Words -> if (field?.id != into || !Inserter.insert(heard.text)) { copy(heard.text); say("Copied") }
         }
     }

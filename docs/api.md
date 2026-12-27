@@ -21,7 +21,8 @@ sent yet it does not change over. Typed by hand it is the same, and there what w
 | `/type` | words | `{"text"}`: typed on the laptop as they are |
 | `/doc/say?name=…&after=…` | a recording | the document, with what was said added after block `after`, or at the end. 400 `nothing said` is silence; 503 `not heard` is a recording that could not be read now, to be kept and sent again |
 
-A recording is whatever the phone records (ffmpeg reads it). What was said is tidied only if
+A recording is whatever the phone records (ffmpeg reads it). One that could not be read now is
+503 `not heard`, to be kept and sent again; silence is a `text` with nothing in it. What was said is tidied only if
 every word of the tidying was said. Said into a document, it is also kept as it was heard in
 `Walks/` in the folder.
 

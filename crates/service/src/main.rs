@@ -251,11 +251,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(folder) => println!("  folder   {}", folder.display()),
         None => println!("  folder   none (ERLE_FOLDER is where your documents are notes)"),
     }
-    if let Some(server) = setting("SERVER") {
-        println!("  follows  {server}");
+    let follows = setting("SERVER").filter(|_| app.folder.is_some() && setting("SERVER_KEY").is_some());
+    match (&follows, setting("SERVER")) {
+        (Some(server), _) => println!("  follows  {server}"),
+        (None, Some(_)) => println!("  follows  nobody (ERLE_SERVER needs ERLE_SERVER_KEY and ERLE_FOLDER too)"),
+        (None, None) => {}
     }
     match app.editor.as_ref().and_then(|e| e.about().ok()) {
-        _ if setting("SERVER").is_some() => println!("  editor   the server's"),
+        _ if follows.is_some() => println!("  editor   the server's"),
         Some(about) => println!("  editor   {}. What it is asked to read goes to {}", about.model, about.at),
         None => println!("  editor   off (ERLE_EDITOR_URL and ERLE_EDITOR_MODEL say which)"),
     }
