@@ -98,6 +98,8 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
   it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
+- **Update Erle:** a row of 48 dp in `name`, over the bottom row at the left, only when an update needs
+  the writer: `docs/updates.md`.
 - **A row in Order:** the time in `small` in the first column, the line in `text`.
 - **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
   answers, a cross), the note of a request, or why there was no answer and Again.
