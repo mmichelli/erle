@@ -334,6 +334,33 @@ impl Vault {
         }
     }
 
+    /// Take a note away, if it still reads `was`; if not, what stands is given back. It is not
+    /// deleted but moved to `.trash`, where Obsidian moves what is thrown away in it.
+    pub fn put_away(&self, name: &str, was: &str) -> Result<Option<String>, Trouble> {
+        let path = self.anywhere(name)?;
+        match read(&self.root, &path) {
+            Some(stands) if stands != was => return Ok(Some(stands)),
+            None if path.symlink_metadata().is_ok() => return Err(Trouble::Folder("the note could not be read".into())),
+            None => return Ok(None),
+            Some(_) => {}
+        }
+        let trash = self.root.join(".trash");
+        let to = std::iter::once(format!("{name}.md")).chain((2..).map(|n| format!("{name} {n}.md"))).map(|n| trash.join(n)).find(|to| to.symlink_metadata().is_err()).ok_or(Trouble::Name)?;
+        if linked(&self.root, &to) {
+            return Err(Trouble::Name);
+        }
+        std::fs::create_dir_all(to.parent().unwrap_or(&trash)).map_err(folder)?;
+        std::fs::rename(&path, &to).map_err(folder)?;
+        // A folder that was renamed elsewhere does not stay behind empty. One that is not empty
+        // is not removed by this.
+        for dir in path.ancestors().skip(1).take_while(|dir| *dir != self.root) {
+            if std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+        }
+        Ok(None)
+    }
+
     /// One change to a document, written down if it was allowed.
     pub fn change(&self, name: &str, op: &Op, when: &str) -> Result<Spine, Trouble> {
         let name = placed(name)?;

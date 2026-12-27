@@ -8,21 +8,26 @@
    what the two last agreed on, kept on the follower's disk. Before they ever agreed there is
    none, and what the two have in common stands in for it.
 
-   Four promises:
+   Either side may also take the note away. No note is `Away`, which is not the same as a note
+   with nothing in it. What the follower takes away is moved, not deleted; here it is gone.
+
+   Five promises:
      OnlyTyped      nothing stands in the note that nobody typed
      NothingLost    what was typed and never cut stands on one side at least, always
      CutStaysCut    what was cut after the two agreed is not back when they agree again
+     TakenStays     a note taken away, that nobody wrote in, does not come back
      Settles        when the writing stops, the two come to read the same and stay so *)
 EXTENDS Naturals
 
 CONSTANTS MaxTyped,     \* the last number typed
-          MaxCuts, MaxStops
+          MaxCuts, MaxTaken, MaxStops
 
-VARIABLES here, there, base, pc, look, typed, gone, cut, fresh, cuts, stops
+VARIABLES here, there, base, pc, look, typed, gone, cut, fresh, cuts, taken, stays, stops
 
-vars == <<here, there, base, pc, look, typed, gone, cut, fresh, cuts, stops>>
+vars == <<here, there, base, pc, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 Start == {1, 2}
+Away == {0}
 None == [known |-> FALSE, text |-> {}]
 Agreed(text) == [known |-> TRUE, text |-> text]
 
@@ -33,63 +38,79 @@ Merge(was, mine, other) ==
 Was(mine, other) == IF base.known THEN base.text ELSE mine \cap other
 
 Init ==
-    /\ here \in SUBSET Start /\ there \in SUBSET Start
+    /\ here \in SUBSET Start \cup {Away} /\ there \in SUBSET Start \cup {Away}
     /\ base = None /\ pc = "idle" /\ look = [m |-> {}, o |-> {}, was |-> {}]
-    /\ typed = here \cup there /\ gone = {} /\ cut = {}
-    /\ fresh = 3 /\ cuts = 0 /\ stops = 0
+    /\ typed = (here \cup there) \ Away /\ gone = {} /\ cut = {}
+    /\ fresh = 3 /\ cuts = 0 /\ taken = 0 /\ stays = FALSE /\ stops = 0
 
 \* ---- the writers, on either side, whenever they like
 TypeHere ==
     /\ fresh <= MaxTyped
-    /\ here' = here \cup {fresh} /\ typed' = typed \cup {fresh} /\ fresh' = fresh + 1
-    /\ UNCHANGED <<there, base, pc, look, gone, cut, cuts, stops>>
+    /\ here' = (here \ Away) \cup {fresh} /\ typed' = typed \cup {fresh} /\ fresh' = fresh + 1 /\ stays' = FALSE
+    /\ UNCHANGED <<there, base, pc, look, gone, cut, cuts, taken, stops>>
 
 TypeThere ==
     /\ fresh <= MaxTyped
-    /\ there' = there \cup {fresh} /\ typed' = typed \cup {fresh} /\ fresh' = fresh + 1
-    /\ UNCHANGED <<here, base, pc, look, gone, cut, cuts, stops>>
+    /\ there' = (there \ Away) \cup {fresh} /\ typed' = typed \cup {fresh} /\ fresh' = fresh + 1 /\ stays' = FALSE
+    /\ UNCHANGED <<here, base, pc, look, gone, cut, cuts, taken, stops>>
 
 Cut(t) ==
-    /\ cuts < MaxCuts /\ cuts' = cuts + 1
+    /\ cuts < MaxCuts /\ cuts' = cuts + 1 /\ stays' = FALSE
     /\ gone' = gone \cup {t}
     /\ cut' = IF base.known THEN cut \cup {t} ELSE cut
     /\ \/ t \in here /\ here' = here \ {t} /\ there' = there
        \/ t \in there /\ there' = there \ {t} /\ here' = here
-    /\ UNCHANGED <<base, pc, look, typed, fresh, stops>>
+    /\ UNCHANGED <<base, pc, look, typed, fresh, taken, stops>>
+
+\* Take the note away. If it was written in on the other side it comes back as it stands there,
+\* with what was cut here before: words too many, not too few. It should stay away if the other side reads as was agreed, or is away.
+Stays(other) == IF other = Away THEN stays ELSE base.known /\ other = base.text
+
+TakeHere ==
+    /\ taken < MaxTaken /\ taken' = taken + 1
+    /\ here # Away /\ here' = Away /\ gone' = gone \cup here /\ cut' = {} /\ stays' = Stays(there)
+    /\ UNCHANGED <<there, base, pc, look, typed, fresh, cuts, stops>>
+
+TakeThere ==
+    /\ taken < MaxTaken /\ taken' = taken + 1
+    /\ there # Away /\ there' = Away /\ gone' = gone \cup there /\ cut' = {} /\ stays' = Stays(here)
+    /\ UNCHANGED <<here, base, pc, look, typed, fresh, cuts, stops>>
 
 \* ---- the follower
 Look ==
     /\ pc = "idle"
     /\ look' = [m |-> here, o |-> there, was |-> Was(here, there)] /\ pc' = "looked"
-    /\ UNCHANGED <<here, there, base, typed, gone, cut, fresh, cuts, stops>>
+    /\ UNCHANGED <<here, there, base, typed, gone, cut, fresh, cuts, taken, stays, stops>>
+
+Both == look.m # Away /\ look.o # Away
 
 \* The same on both sides: that is what they agree on.
 Same ==
     /\ pc = "looked" /\ look.m = look.o
-    /\ base' = Agreed(look.m) /\ pc' = "idle"
-    /\ UNCHANGED <<here, there, look, typed, gone, cut, fresh, cuts, stops>>
+    /\ base' = (IF look.m = Away THEN None ELSE Agreed(look.m)) /\ pc' = "idle"
+    /\ UNCHANGED <<here, there, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 \* Only the server changed: its words come here, unless this side was written in meanwhile.
 Down ==
-    /\ pc = "looked" /\ look.m # look.o /\ look.m = look.was
+    /\ pc = "looked" /\ Both /\ look.m # look.o /\ look.m = look.was
     /\ IF here = look.m THEN here' = look.o /\ base' = Agreed(look.o) ELSE UNCHANGED <<here, base>>
     /\ pc' = "idle"
-    /\ UNCHANGED <<there, look, typed, gone, cut, fresh, cuts, stops>>
+    /\ UNCHANGED <<there, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 \* Only this side changed: its words go up, unless the server's changed meanwhile.
 Up ==
-    /\ pc = "looked" /\ look.m # look.o /\ look.m # look.was /\ look.o = look.was
+    /\ pc = "looked" /\ Both /\ look.m # look.o /\ look.m # look.was /\ look.o = look.was
     /\ IF there = look.o THEN there' = look.m /\ base' = Agreed(look.m) ELSE UNCHANGED <<there, base>>
     /\ pc' = "idle"
-    /\ UNCHANGED <<here, look, typed, gone, cut, fresh, cuts, stops>>
+    /\ UNCHANGED <<here, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 \* Both changed. Here first; from then on the server's words are what was agreed.
 Together ==
-    /\ pc = "looked" /\ look.m # look.o /\ look.m # look.was /\ look.o # look.was
+    /\ pc = "looked" /\ Both /\ look.m # look.o /\ look.m # look.was /\ look.o # look.was
     /\ IF here = look.m
        THEN here' = Merge(look.was, look.m, look.o) /\ base' = Agreed(look.o) /\ pc' = "there"
        ELSE UNCHANGED <<here, base>> /\ pc' = "idle"
-    /\ UNCHANGED <<there, look, typed, gone, cut, fresh, cuts, stops>>
+    /\ UNCHANGED <<there, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 \* And then there, unless the server's changed meanwhile.
 TogetherThere ==
@@ -98,33 +119,58 @@ TogetherThere ==
        THEN there' = Merge(look.was, look.m, look.o) /\ base' = Agreed(Merge(look.was, look.m, look.o))
        ELSE UNCHANGED <<there, base>>
     /\ pc' = "idle"
-    /\ UNCHANGED <<here, look, typed, gone, cut, fresh, cuts, stops>>
+    /\ UNCHANGED <<here, look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
+
+\* Not on the server. If it reads here as was agreed, it was taken away there, and is here too;
+\* otherwise it is new, or was written in since, and goes up.
+OnlyHere ==
+    /\ pc = "looked" /\ look.o = Away /\ look.m # Away
+    /\ IF base.known /\ look.m = base.text
+       THEN /\ IF here = look.m THEN here' = Away /\ base' = None ELSE UNCHANGED <<here, base>>
+            /\ there' = there
+       ELSE /\ IF there = Away THEN there' = look.m /\ base' = Agreed(look.m) ELSE UNCHANGED <<there, base>>
+            /\ here' = here
+    /\ pc' = "idle"
+    /\ UNCHANGED <<look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
+
+\* Not here: the same, the other way.
+OnlyThere ==
+    /\ pc = "looked" /\ look.m = Away /\ look.o # Away
+    /\ IF base.known /\ look.o = base.text
+       THEN /\ IF there = look.o THEN there' = Away /\ base' = None ELSE UNCHANGED <<there, base>>
+            /\ here' = here
+       ELSE /\ IF here = Away THEN here' = look.o /\ base' = Agreed(look.o) ELSE UNCHANGED <<here, base>>
+            /\ there' = there
+    /\ pc' = "idle"
+    /\ UNCHANGED <<look, typed, gone, cut, fresh, cuts, taken, stays, stops>>
 
 \* The follower stops in the middle (the laptop sleeps, the program ends) and starts again.
 Stop ==
     /\ pc # "idle" /\ stops < MaxStops
     /\ pc' = "idle" /\ stops' = stops + 1
-    /\ UNCHANGED <<here, there, base, look, typed, gone, cut, fresh, cuts>>
+    /\ UNCHANGED <<here, there, base, look, typed, gone, cut, fresh, cuts, taken, stays>>
 
-Follows == Look \/ Same \/ Down \/ Up \/ Together \/ TogetherThere
+Follows == Look \/ Same \/ Down \/ Up \/ Together \/ TogetherThere \/ OnlyHere \/ OnlyThere
 
-Next == TypeHere \/ TypeThere \/ (\E t \in 1..MaxTyped : Cut(t)) \/ Follows \/ Stop
+Next == TypeHere \/ TypeThere \/ TakeHere \/ TakeThere \/ (\E t \in 1..MaxTyped : Cut(t)) \/ Follows \/ Stop
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Follows)
 
 -----------------------------------------------------------------------------
 TypeOK ==
-    /\ here \subseteq 1..MaxTyped /\ there \subseteq 1..MaxTyped
+    /\ here \in SUBSET (1..MaxTyped) \cup {Away} /\ there \in SUBSET (1..MaxTyped) \cup {Away}
     /\ pc \in {"idle", "looked", "there"}
 
 \* The follower goes on looking; what rests is the note.
-InStep == here = there /\ base = Agreed(here)
+InStep == here = there /\ base = (IF here = Away THEN None ELSE Agreed(here))
 
-OnlyTyped == here \cup there \subseteq typed
+OnlyTyped == (here \cup there) \ Away \subseteq typed
 
 NothingLost == typed \ gone \subseteq here \cup there
 
 CutStaysCut == InStep => here \cap cut = {}
+
+TakenStays == InStep /\ stays => here = Away
 
 Settles == <>[]InStep
 =============================================================================
