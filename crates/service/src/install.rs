@@ -163,6 +163,17 @@ struct Kept {
     tries: BTreeMap<String, u32>,
 }
 
+impl Kept {
+    fn count(&mut self, new: &New) {
+        *self.tries.entry(new.version.clone()).or_default() += 1;
+    }
+
+    fn take_back(&mut self, new: &New) {
+        let tries = self.tries.entry(new.version.clone()).or_default();
+        *tries = tries.saturating_sub(1);
+    }
+}
+
 fn remembered(kept: &Path) -> Kept {
     std::fs::read(kept.join("state.json")).ok().and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default()
 }
@@ -197,17 +208,17 @@ impl From<io::Error> for Not {
 }
 
 pub struct Updates {
-    pub way: Way,
-    pub from: String,
-    pub key: String,
+    way: Way,
+    from: String,
+    key: String,
     /// The version that runs.
-    pub here: String,
+    here: String,
     /// The folder everything about it is kept in.
-    pub kept: PathBuf,
-    pub now: Arc<dyn Fn() -> u64 + Send + Sync>,
-    pub quiet: fn() -> bool,
-    pub patience: Duration,
-    pub log: Log,
+    kept: PathBuf,
+    now: Arc<dyn Fn() -> u64 + Send + Sync>,
+    quiet: fn() -> bool,
+    patience: Duration,
+    log: Log,
     state: Mutex<Kept>,
     /// The one that is here, whole and checked.
     ready: Mutex<Option<New>>,
@@ -272,18 +283,16 @@ impl Updates {
             }
             self.keep(|kept| kept.look = now + if looked.is_ok() { DAY } else { HOUR });
         }
-        let Some(new) = self.known() else {
+        let known = self.known();
+        if known.is_none() {
             self.keep(|kept| *kept = Kept { look: kept.look, ..Kept::default() });
+        }
+        let Some(new) = known.filter(|new| self.tried(new) < TRIES) else {
             self.clear(None);
             *locked(&self.ready) = None;
             return false;
         };
         self.clear(Some(&new));
-        if self.tried(&new) >= TRIES {
-            self.clear(None);
-            *locked(&self.ready) = None;
-            return false;
-        }
         if waits(self.state().again, now) {
             return false;
         }
@@ -301,7 +310,7 @@ impl Updates {
                 Got::Wrong(why) => {
                     let _ = std::fs::remove_file(self.download(&new));
                     self.keep(|kept| {
-                        *kept.tries.entry(new.version.clone()).or_default() += 1;
+                        kept.count(&new);
                         kept.wrong = true;
                         // The release may have changed since the list was read.
                         kept.look = now + HOUR;
@@ -456,7 +465,7 @@ impl Updates {
     /// over: `renewed.rs`. Whether it was done.
     fn change(&self, bin: &Path, new: &New) -> bool {
         // Counted first, so that one that ends this program is counted too.
-        self.keep(|kept| *kept.tries.entry(new.version.clone()).or_default() += 1);
+        self.keep(|kept| kept.count(new));
         let beside = |name: &str| bin.join(format!(".{name}-new"));
         // An app that is only a link is looked after by whoever made the link.
         let names: Vec<&str> = ["erle-app", "erle"].into_iter().filter(|name| bin.join(name).symlink_metadata().is_ok_and(|f| f.is_file())).collect();
@@ -483,7 +492,7 @@ impl Updates {
                 return true;
             }
             // It was taken back, and that was no try.
-            Ok(false) => self.keep(|kept| *kept.tries.entry(new.version.clone()).or_insert(1) -= 1),
+            Ok(false) => self.keep(|kept| kept.take_back(new)),
             Err(Not::Broken(why)) => self.never(new, &why),
             Err(Not::Yet(why)) => self.failed(new, &why),
         }
@@ -504,7 +513,7 @@ impl Updates {
         }
         let now = (self.now)();
         self.keep(|kept| {
-            *kept.tries.entry(new.version.clone()).or_default() += 1;
+            kept.count(&new);
             kept.since.get_or_insert(now);
         });
         // It says how it went in a file beside it, for the next Erle to read.
@@ -523,10 +532,7 @@ impl Updates {
         };
         match std::fs::read_to_string(&said).unwrap_or_default().trim() {
             // The writer had opened Erle again, and that was no try.
-            "open" => self.keep(|kept| {
-                let tries = kept.tries.entry(new.version.clone()).or_default();
-                *tries = tries.saturating_sub(1);
-            }),
+            "open" => self.keep(|kept| kept.take_back(&new)),
             "broken" => self.never(&new, "it does not work here"),
             "failed" => self.failed(&new, "it could not be put in"),
             _ => {}
