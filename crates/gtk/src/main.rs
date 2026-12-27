@@ -10,6 +10,7 @@ mod engine;
 mod files;
 mod keys;
 mod marks;
+mod offering;
 mod page;
 mod recording;
 mod seek;
@@ -20,7 +21,7 @@ mod view;
 mod writing;
 
 use adw::prelude::*;
-use client::{Service, Suggestion};
+use client::Service;
 use erle_core::check::{self, Found};
 use erle_core::names::Table;
 use erle_core::spine::{Block, BlockId, Kind, Op, Spine};
@@ -34,7 +35,8 @@ use recording::Recording;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
-use writing::{From, Offer, Open};
+use offering::{From, Offer, Offering};
+use writing::Open;
 
 struct Ui {
     window: adw::ApplicationWindow,
@@ -63,8 +65,6 @@ struct Ui {
     leaving: RefCell<Option<Box<dyn Fn()>>>,
     /// The rules, loaded once: loading them for each part made every correction wait.
     checker: RefCell<check::Checker>,
-    /// Words the writer said to keep as they are, for as long as the window is open.
-    kept: RefCell<HashSet<String>>,
     /// What was found in each part, by how it reads, and the names it was checked against.
     checked: RefCell<HashMap<String, Vec<Found>>>,
     /// The parts not checked yet, in the order they are taken, and whether that is going on.
@@ -74,11 +74,16 @@ struct Ui {
     named_at: RefCell<Option<(PathBuf, Option<SystemTime>)>>,
     /// Everything found on the page, the one offered on now, and which one is next.
     findings: RefCell<Vec<Offer>>,
+    offering: RefCell<Offering>,
     offered: RefCell<Option<Offer>>,
     next: Cell<From>,
-    /// What the editor suggested and the writer has not yet answered, first one first, each
-    /// with the part it is about as that reads.
-    editing: RefCell<Vec<(String, Suggestion)>>,
+    /// Whether a model is chosen; whether it is reading, and was asked to; when it last began, and
+    /// the wait for a pause in the writing.
+    model: Cell<bool>,
+    reading: Cell<bool>,
+    asked: Cell<bool>,
+    read_at: Cell<Option<std::time::Instant>>,
+    pausing: Rc<Cell<Option<glib::SourceId>>>,
     /// The recorder, while the microphone is open, and the file it writes.
     recording: RefCell<Option<(Recording, tempfile::TempPath)>>,
     speak: gtk::Button,
@@ -198,7 +203,7 @@ impl Ui {
     fn empty(&self) {
         self.open.replace(None);
         self.note.replace(Open::default());
-        for timer in [&self.saving, &self.checking] {
+        for timer in [&self.saving, &self.checking, &self.pausing] {
             if let Some(timer) = timer.take() {
                 timer.remove();
             }
@@ -290,7 +295,7 @@ impl Ui {
         self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
-        self.editing.borrow_mut().clear();
+        self.offering.borrow_mut().open(&[]);
         let (name, about) = view::setting(note);
         self.page.append(&label(&name, "title"));
         let about = label(about, "meta");
@@ -402,7 +407,7 @@ impl Ui {
         match act {
             Act::Actions => self.actions(),
             Act::Speak => self.speak(),
-            Act::Editor => self.read(),
+            Act::Editor => self.read(true),
             Act::Order => {
                 // The same page, each line cut where the column ends. The caret stays where it
                 // was, and everything that can be typed or done on the page can be done here.
@@ -675,7 +680,7 @@ fn build(app: &adw::Application) {
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), kept: RefCell::new(HashSet::new()), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), editing: RefCell::new(Vec::new()), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -780,7 +785,16 @@ fn build(app: &adw::Application) {
         if window.is_active() {
             on.follow();
             on.list_again();
+            on.who_reads();
         }
+    });
+    let on = Rc::downgrade(&ui);
+    glib::timeout_add_seconds_local(30, move || match on.upgrade() {
+        Some(on) => {
+            on.who_reads();
+            glib::ControlFlow::Continue
+        }
+        None => glib::ControlFlow::Break,
     });
     let on = Rc::downgrade(&ui);
     glib::timeout_add_seconds_local(2, move || match on.upgrade() {

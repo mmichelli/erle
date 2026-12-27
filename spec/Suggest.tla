@@ -1,7 +1,8 @@
 ------------------------------ MODULE Suggest ------------------------------
 (* What is suggested while somebody writes, and what is sent to the model for it, where that
-   happens by itself: on the Mac, in `apps/mac/Sources/Erle/Offering.swift` and `Desk.swift`.
-   On the phone it is asked for each time.
+   happens by itself: on the Mac, in `apps/mac/Sources/Erle/Offering.swift` and `Desk.swift`, and
+   on Linux and Windows, in `crates/gtk/src/offering.rs` and `writing.rs`. There the checker's
+   offers may be about any part. On the phone it is asked for each time.
 
    A document is parts, and each text a number of its own, so that two parts read the same only
    if they are the same typing. There are two sorts of offer: what the checker found, which is
