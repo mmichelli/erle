@@ -1,7 +1,8 @@
 # Updates
 
 Erle keeps itself up to date. Nobody is asked, nothing is announced, and nobody is stopped in the
-middle of a sentence. This is the design. The Linux package is built, and the rest is not yet.
+middle of a sentence. This is the design. The Linux package, `~/.local/bin` and Windows are built, and the
+rest is not yet.
 
 ## What the writer sees
 
@@ -12,18 +13,22 @@ There are two exceptions:
 - **The first time on Android,** the phone has to allow Erle to install. Home has one row, "Update
   Erle", which opens Android's own switch. After that Android is not expected to ask again.
 - **When an update cannot be put in,** the same row, "Update Erle", opens the download. It is shown
-  only after three days of trying, so a bad network is not a message.
+  only after three days of trying, so a bad network is not a message. On a computer it is at the top
+  of the settings. It is not shown when the signature or the sum is wrong: nobody is sent to
+  fetch by hand what Erle itself would not take.
 
 There is no window with news, no badge, no "later" and no choice of channel.
 
 ## When
 
 Erle looks once a day, and when it opens if a day has passed. It downloads at once on a network that is
-not metered. It installs only when nothing would be lost:
+not metered. A computer does not ask what the network costs. It installs only when nothing would be lost:
 
 - nothing is being recorded, heard or typed;
 - everything typed is written down;
-- the app is closed, or has not been touched for ten minutes with its window out of sight.
+- the app is closed, or has not been touched for ten minutes with its window out of sight. In
+  `~/.local/bin` the app may be open: it goes on as the old one until it is closed. There the
+  service waits until nobody has written or said anything for a minute.
 
 What waits to be sent (recordings, words) is on disk before the old one stops, and the new one
 sends it. A new Erle reads everything the version before it left.
@@ -36,7 +41,8 @@ The public half is in the program.
 
 1. The signature is checked before anything in the file is read.
 2. Only a higher version is taken. An old release cannot be offered as a new one.
-3. The download has to have the size and the sum in the file, or it is deleted.
+3. The download has to have the size and the sum in the file, or it is deleted. After three of
+   those that version is left alone. One that broke off is kept, and goes on where it was.
 
 So somebody who takes over the GitHub account can stop updates, and cannot send one.
 On Android the system checks too: it refuses an app that is not signed with the same key.
@@ -55,10 +61,17 @@ in the settings file stops it, for those who look after their computers themselv
 | | How | Asked |
 |---|---|---|
 | **Android** | The app hands the file to Android as an update of itself, and says no question is needed. A receiver puts the floating button back afterwards if it was there. | Once, to allow it. On Android 10 and 11, every time. |
-| **Windows** | The service runs `Erle-setup.exe /S` when the window is closed. It is under the person's own programs, so no administrator is needed. | Never. |
+| **Windows** | The service runs `Erle-setup.exe /S /UPDATE` when the window is closed. It is under the person's own programs, so no administrator is needed. See below. | Never. |
 | **Linux, from the package** | An apt source, signed with a key of our own, that the package adds: `packaging/linux/apt.sh` makes it, and it is in the release itself. Erle comes with the system's updates, by itself where the system does that. The service notices, answers what it is being asked, and goes on as the new one: `crates/service/src/renewed.rs`. | As the system does. |
-| **Linux, in `~/.local/bin`** | The service unpacks the new programs beside the old, changes them with a rename and starts again. | Never. |
+| **Linux, in `~/.local/bin`** | The service takes the programs out of `erle.deb`, unpacks them beside the old, changes them with a rename and starts again: `crates/service/src/install.rs`. Both are changed or neither, and the app only if it is there. Not where the program is a link to somewhere else. | Never. |
 | **Mac** | The new `Erle.app` is unpacked beside the old, checked, and changed with a rename when the app closes. | See below. |
+
+**On Windows** the installer unpacks the new Erle into a folder beside the old one, tries it there,
+and then the two folders change names. Until that moment the old one is as it was. So if somebody
+opens Erle again meanwhile, it opens, and the installer sees that and leaves: the new one is put
+in the next time Erle is closed. The same goes for "Speak with Erle". If the computer goes off
+between the two names, Windows starts the installer again at the next sign-in, and it puts the old
+one back before anything else. How it went it writes in a file, for the service to read.
 
 **The Mac's permissions.** Erle is not signed by Apple's rules today, so each build looks like a
 new program, and macOS will probably ask for the microphone and typing again after every update.
@@ -72,7 +85,9 @@ being asked twice after every update is worse than an old version.
 
 It is tried before it is put in, and not after. On Windows, the Mac and in `~/.local/bin` the new
 service is started from where it was unpacked, on a port and a folder of its own, and has to answer.
-If it does not, it is deleted, the old one stays as it was, and that version is not tried again.
+That is `erle try <version>`: an old Erle asks it of a new one, so it can never be called anything
+else. In `~/.local/bin` the system is also asked whether it has all that the new app needs.
+If it does not work, it is deleted, the old one stays as it was, and that version is not tried again.
 Putting it in is a rename, so there is never half of one. Android and apt look after this
 themselves.
 
