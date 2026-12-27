@@ -101,8 +101,8 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow/ask` | `{"server", "key"}` | `{"here": <notes>, "there": <notes>}`, to ask before loads of notes become one folder. 502 with `out of reach` or `the key is not the server's` |
 | `/follow/set` | `{"server", "key"}`, or `{}` for none | `{"server"}` |
 | `/follow/list` | `{}` | `{"folder": <a name of its own>, "notes": {"<name>": <milliseconds since 1970>}}`: every note, the ones that are not documents too |
-| `/follow/text` | `{"name"}` | `{"text"}`: the note letter for letter. 404 `not there` |
-| `/follow/write` | `{"name", "was", "now"}` | written if the note still reads `was` (`""` for none); if not, `{"changed": <what stands>}` and nothing is written |
+| `/follow/text` | `{"name"}` | `{"text", "marks"}`: the note letter for letter, and whose its parts are, or null. 404 `not there` |
+| `/follow/write` | `{"name", "was", "now", "marks"}` | written if the note still reads `was` (`""` for none); if not, `{"changed": <what stands>}` and nothing is written |
 | `/follow/away` | `{"name", "was"}` | moved to `.trash` if the note still reads `was`; if not, `{"changed": <what stands>}` and nothing is moved |
 | `/follow/editor` | `{}` | `{"model", "at"}`: this computer's own editor. 503 `no editor` |
 | `/follow/read` | `{"text"}` | `{"suggestions": [{"sort", "was", "offers", "why"}]}`: what it said, for the following computer to let through or not |
@@ -114,8 +114,8 @@ what each changed since they last agreed is kept, and where both changed the sam
 stand. A new note goes to the other side. A note deleted or renamed on one side goes to `.trash`
 on the other, unless it was written in there since: then it comes back. If more than half the
 notes are gone at once, and not there under other names, they come back too. Every note travels: documents, the style sheet, the editor's brief, templates
-and what was heard on walks. Hidden folders do not, so whose words a part is stays on the
-computer that knows it. The address is asked over plain HTTP, as inside a VPN.
+and what was heard on walks. Whose words each part is goes with a document; undo does
+not. Hidden folders stay where they are. The address is asked over plain HTTP, as inside a VPN.
 
 ## Other
 

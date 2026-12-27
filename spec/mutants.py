@@ -5,6 +5,7 @@ A promise is only worth trusting when breaking it is caught.
 
 Usage: ./mutants.py /path/to/tla2tools.jar ["part of a name" ...]
 """
+from concurrent.futures import ThreadPoolExecutor
 import os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,22 +111,29 @@ def run(jar, d, name="Erle"):
         hit.add("TLC-ERROR: " + " | ".join(l for l in out.splitlines() if "rror" in l or "violated" in l)[:300])
     return hit
 
+def one(jar, name, what, old, new, expect):
+    """What became of one broken spec, and whether it was caught."""
+    spec = open(os.path.join(HERE, name + ".tla")).read()
+    if spec.count(old) != 1:
+        return False, f"BROKEN   {what}: its text is there {spec.count(old)} times"
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, name + ".tla"), "w").write(spec.replace(old, new))
+        shutil.copy(os.path.join(HERE, name + ".cfg"), d)
+        hit = run(jar, d, name)
+    ok = bool(hit & expect)
+    return ok, f"{'caught  ' if ok else 'SURVIVED'} {what} -> {', '.join(sorted(hit)) or 'nothing'}"
+
 def main():
-    jar, only, survived = os.path.abspath(sys.argv[1]), sys.argv[2:], 0
-    for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW)):
-        spec = open(os.path.join(HERE, name + ".tla")).read()
-        for what, old, new, expect in mutants:
-            if only and not any(o in what for o in only): continue
-            if spec.count(old) != 1:
-                print(f"BROKEN   {what}: its text is there {spec.count(old)} times"); survived += 1; continue
-            with tempfile.TemporaryDirectory() as d:
-                open(os.path.join(d, name + ".tla"), "w").write(spec.replace(old, new))
-                shutil.copy(os.path.join(HERE, name + ".cfg"), d)
-                hit = run(jar, d, name)
-            ok = bool(hit & expect)
+    jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW))
+           for m in mutants if not only or any(o in m[0] for o in only)]
+    survived = 0
+    # Each has two threads of its own.
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        for ok, said in pool.map(lambda m: one(*m), all):
             survived += not ok
-            print(f"{'caught  ' if ok else 'SURVIVED'} {what} -> {', '.join(sorted(hit)) or 'nothing'}", flush=True)
-    print(f"\n{survived} not caught as expected" if survived else "\nall mutants caught")
+            print(said, flush=True)
+    print(f"\n{survived} not caught as expected" if survived else f"\nall {len(all)} mutants caught")
     sys.exit(1 if survived else 0)
 
 main()

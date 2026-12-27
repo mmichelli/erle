@@ -8,6 +8,7 @@
 //! comes back.
 
 use erle_core::merge;
+use erle_core::spine::Spine;
 use erle_vault::Vault;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -30,12 +31,18 @@ pub struct Listing {
     pub notes: BTreeMap<String, u64>,
 }
 
+/// A note on the server, and whose its parts are, if it is a document it knows.
+pub struct Note {
+    pub text: String,
+    pub marks: Option<Spine>,
+}
+
 /// The server, as far as following needs it.
 pub trait Server {
     fn docs(&self) -> Result<Listing, String>;
-    fn text(&self, name: &str) -> Result<Option<String>, String>;
+    fn text(&self, name: &str) -> Result<Option<Note>, String>;
     /// Write `now`, if the note still reads `was` there ("" for a note that is not there).
-    fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String>;
+    fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String>;
     /// Take the note away, if it still reads `was` there.
     fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String>;
 }
@@ -132,9 +139,9 @@ impl Follow {
     }
 
     /// Put the server's words in this folder, unless the note was written in here meanwhile.
-    fn take(&self, name: &str, mine: Option<&str>, now: &str) -> bool {
+    fn take(&self, name: &str, mine: Option<&str>, now: &str, theirs: Option<&Spine>) -> bool {
         let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        matches!(self.here.put(name, mine.unwrap_or(""), now), Ok(None))
+        matches!(self.here.put(name, mine.unwrap_or(""), now, theirs), Ok(None))
     }
 
     /// Look at both folders once, and bring together every note that changed on either side.
@@ -158,12 +165,17 @@ impl Follow {
             if mine.is_some() != stamps.1.is_some() || other.is_some() != stamps.0.is_some() {
                 continue;
             }
+            let (other, theirs) = other.map_or((None, None), |note| (Some(note.text), note.marks));
+            let theirs = theirs.as_ref();
             let base = std::fs::read_to_string(self.base(name)).ok();
             let mut same = false;
             match (mine.as_deref(), other.as_deref()) {
                 (None, None) => self.forget(name),
                 (Some(m), Some(o)) if m == o => {
                     self.agreed(name, m);
+                    if let Some(theirs) = theirs {
+                        self.here.learn(name, theirs);
+                    }
                     same = true;
                 }
                 // Taken away there, and not written in here since: away here too.
@@ -182,7 +194,7 @@ impl Follow {
                     }
                 }
                 // Only here: it goes up.
-                (Some(m), None) => match server.write(name, "", m)? {
+                (Some(m), None) => match server.write(name, "", m, self.here.marks(name, m).as_ref())? {
                     Wrote::Down => {
                         self.agreed(name, m);
                         done.up += 1;
@@ -191,7 +203,7 @@ impl Follow {
                 },
                 // Only there: it comes down.
                 (None, Some(o)) => {
-                    if self.take(name, None, o) {
+                    if self.take(name, None, o, theirs) {
                         self.agreed(name, o);
                         done.down += 1;
                     }
@@ -199,12 +211,12 @@ impl Follow {
                 (Some(m), Some(o)) => {
                     let was = base.unwrap_or_else(|| common(m, o));
                     if m == was {
-                        if self.take(name, Some(m), o) {
+                        if self.take(name, Some(m), o, theirs) {
                             self.agreed(name, o);
                             done.down += 1;
                         }
                     } else if o == was {
-                        if let Wrote::Down = server.write(name, o, m)? {
+                        if let Wrote::Down = server.write(name, o, m, self.here.marks(name, m).as_ref())? {
                             self.agreed(name, m);
                             done.up += 1;
                         }
@@ -212,10 +224,10 @@ impl Follow {
                         // Both changed. Here first, and from then on the server's words are what
                         // was agreed: if it changes again before this arrives, only that is new.
                         let both = merge::merge(&was, m, o);
-                        if self.take(name, Some(m), &both) {
+                        if self.take(name, Some(m), &both, theirs) {
                             self.agreed(name, o);
                             done.together += 1;
-                            if let Wrote::Down = server.write(name, o, &both)? {
+                            if let Wrote::Down = server.write(name, o, &both, self.here.marks(name, &both).as_ref())? {
                                 self.agreed(name, &both);
                             }
                         }
@@ -302,17 +314,17 @@ impl Server for Http {
         })
     }
 
-    fn text(&self, name: &str) -> Result<Option<String>, String> {
+    fn text(&self, name: &str) -> Result<Option<Note>, String> {
         let (code, said) = self.ask("/follow/text", serde_json::json!({"name": name}))?;
         match code {
-            200 => Ok(said.get("text").and_then(|t| t.as_str()).map(String::from)),
+            200 => Ok(said.get("text").and_then(|t| t.as_str()).map(|text| Note { text: text.to_string(), marks: said.get("marks").and_then(|m| m.as_str()).and_then(Spine::kept) })),
             404 => Ok(None),
             _ => Err(format!("{name}: the server answered {code}")),
         }
     }
 
-    fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
-        self.put("/follow/write", name, serde_json::json!({"name": name, "was": was, "now": now}))
+    fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
+        self.put("/follow/write", name, serde_json::json!({"name": name, "was": was, "now": now, "marks": marks.map(Spine::marks)}))
     }
 
     fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
@@ -406,11 +418,16 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
             let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
             crate::json(StatusCode::OK, serde_json::json!({"folder": name_of(root), "notes": Vault { root: root.clone() }.every()}))
         }
-        "/follow/text" => match named("name").map(|name| Vault { root: root.clone() }.whole(name)) {
-            Some(Ok(Some(text))) => crate::json(StatusCode::OK, serde_json::json!({"text": text})),
-            Some(Ok(None)) => crate::refuse(StatusCode::NOT_FOUND, "not there"),
-            _ => crate::refuse(StatusCode::BAD_REQUEST, "name"),
-        },
+        "/follow/text" => {
+            let Some(name) = named("name") else { return crate::refuse(StatusCode::BAD_REQUEST, "name") };
+            let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            let folder = Vault { root: root.clone() };
+            match folder.whole(name) {
+                Ok(Some(text)) => crate::json(StatusCode::OK, serde_json::json!({"marks": folder.marks(name, &text).map(|m| m.marks()), "text": text})),
+                Ok(None) => crate::refuse(StatusCode::NOT_FOUND, "not there"),
+                _ => crate::refuse(StatusCode::BAD_REQUEST, "name"),
+            }
+        }
         "/follow/write" | "/follow/away" => {
             let text = |key: &str| asked.get(key).and_then(|v| v.as_str());
             let (Some(name), Some(was)) = (named("name"), text("was")) else {
@@ -421,7 +438,7 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
             let _turn = crate::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
             let done = match (path, text("now")) {
                 ("/follow/away", _) => folder.put_away(name, was),
-                (_, Some(now)) => folder.put(name, was, now),
+                (_, Some(now)) => folder.put(name, was, now, text("marks").and_then(Spine::kept).as_ref()),
                 _ => return crate::refuse(StatusCode::BAD_REQUEST, "now"),
             };
             match done {
@@ -459,6 +476,7 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
 #[cfg(test)]
 mod tests {
     use super::*;
+    use erle_core::spine::{Kind, Op};
 
     #[test]
     fn the_key_and_the_notes_go_in_the_clear_only_on_a_private_network() {
@@ -484,11 +502,11 @@ mod tests {
                 Err(_) => Err("refused".into()),
             }
         }
-        fn text(&self, name: &str) -> Result<Option<String>, String> {
-            self.0.whole(name).map_err(|_| "name".into())
+        fn text(&self, name: &str) -> Result<Option<Note>, String> {
+            Ok(self.0.whole(name).map_err(|_| "name")?.map(|text| Note { marks: self.0.marks(name, &text), text }))
         }
-        fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
-            match self.0.put(name, was, now) {
+        fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
+            match self.0.put(name, was, now, marks) {
                 Ok(Some(stands)) => Ok(Wrote::Changed(stands)),
                 Ok(None) => Ok(Wrote::Down),
                 Err(_) => Err("refused".into()),
@@ -503,10 +521,10 @@ mod tests {
         fn put_away(&self, _: &str, _: &str) -> Result<Wrote, String> {
             Err("out of reach".into())
         }
-        fn text(&self, _: &str) -> Result<Option<String>, String> {
+        fn text(&self, _: &str) -> Result<Option<Note>, String> {
             Err("out of reach".into())
         }
-        fn write(&self, _: &str, _: &str, _: &str) -> Result<Wrote, String> {
+        fn write(&self, _: &str, _: &str, _: &str, _: Option<&Spine>) -> Result<Wrote, String> {
             Err("out of reach".into())
         }
     }
@@ -567,7 +585,7 @@ mod tests {
         assert_eq!(note(&there, "Erle/Editor"), "Keep my short sentences.\n");
         assert!(!there.path().join(".obsidian").exists(), "what is hidden stays where it is");
         // A name that would leave the folder is refused on both sides.
-        assert!(follow.here.put("../Outside", "", "x").is_err() && server.0.whole("a/../../b").is_err());
+        assert!(follow.here.put("../Outside", "", "x", None).is_err() && server.0.whole("a/../../b").is_err());
     }
 
     #[test]
@@ -692,6 +710,43 @@ mod tests {
         assert_eq!(elsewhere.0.every().len(), 41);
     }
 
+    /// Whose each part is, as this folder knows it.
+    fn whose(vault: &Vault, name: &str) -> Vec<(String, &'static str)> {
+        vault.open(name).unwrap().blocks().iter().map(|b| (b.text.clone(), b.kind.name())).collect()
+    }
+    fn say(vault: &Vault, name: &str, text: &str) {
+        vault.change(name, &Op::Add { level: 0, text: text.into(), kind: Kind::Said, after: vault.open(name).unwrap().blocks().last().map(|b| b.id) }, "then").unwrap();
+    }
+
+    #[test]
+    fn whose_words_they_are_travels_with_the_note() {
+        let (here, there, mut follow, server) = pair();
+        set(&there, "Plan", "Typed.\n");
+        say(&server.0, "Plan", "said on the phone");
+        settle(&mut follow, &server, &here, &there);
+        let plan = [("Typed.".to_string(), "by hand"), ("said on the phone".into(), "said")];
+        assert_eq!(whose(&follow.here, "Plan"), plan);
+        // Back the other way, with undo here not going past what came from there.
+        say(&follow.here, "Plan", "said at the desk");
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(whose(&server.0, "Plan")[1..], [("said on the phone".into(), "said"), ("said at the desk".into(), "said")]);
+        assert!(server.0.change("Plan", &Op::Undo, "then").is_err());
+        // On both sides at once: each part is still whose it was, under a number of its own.
+        say(&follow.here, "Plan", "one more at the desk");
+        server.0.change("Plan", &Op::Add { level: 0, text: "one more on the phone".into(), kind: Kind::Said, after: None }, "then").unwrap();
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(whose(&server.0, "Plan"), whose(&follow.here, "Plan"));
+        assert_eq!(whose(&server.0, "Plan").iter().filter(|(_, kind)| *kind == "said").count(), 4);
+        let ids: BTreeSet<u32> = server.0.open("Plan").unwrap().blocks().iter().map(|b| b.id).collect();
+        assert_eq!(ids.len(), 5);
+        // Renamed here in another program.
+        std::fs::rename(here.path().join("Plan.md"), here.path().join("Board paper.md")).unwrap();
+        settle(&mut follow, &server, &here, &there);
+        for vault in [&server.0, &follow.here] {
+            assert_eq!(whose(vault, "Board paper").iter().filter(|(_, kind)| *kind == "said").count(), 4);
+        }
+    }
+
     #[test]
     fn a_note_that_cannot_be_read_was_not_taken_away() {
         let (here, there, mut follow, server) = pair();
@@ -706,7 +761,7 @@ mod tests {
     fn a_note_written_in_while_it_is_being_brought_down_is_left_alone() {
         let (here, there, follow, _server) = pair();
         set(&here, "Plan", "What I am typing now.\n");
-        assert!(!follow.take("Plan", Some("What I had a moment ago.\n"), "The server's.\n"));
+        assert!(!follow.take("Plan", Some("What I had a moment ago.\n"), "The server's.\n", None));
         assert_eq!(note(&here, "Plan"), "What I am typing now.\n");
         let _ = there;
     }
@@ -787,13 +842,13 @@ mod tests {
         fn docs(&self) -> Result<Listing, String> {
             self.1.docs()
         }
-        fn text(&self, name: &str) -> Result<Option<String>, String> {
+        fn text(&self, name: &str) -> Result<Option<Note>, String> {
             self.meanwhile()?;
             self.1.text(name)
         }
-        fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
+        fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
             self.meanwhile()?;
-            let wrote = self.1.write(name, was, now);
+            let wrote = self.1.write(name, was, now, marks);
             // Written, and the answer did not arrive.
             self.meanwhile()?;
             wrote
