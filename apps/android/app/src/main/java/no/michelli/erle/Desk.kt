@@ -30,9 +30,13 @@ object Desk {
     /** For the laptop: typed into whatever window has focus there. */
     fun typed(c: Context, voice: ByteArray?) = send(c, "/say", voice)
 
-    /** Whether the laptop answers and takes the key. Words that are none are typed nowhere. */
-    fun answers(c: Context): Heard =
-        read(Laptop.ask(Config.host(c), "/type", Config.key(c), ByteArray(0), "text/plain; charset=utf-8", WAIT))
+    /** Whether the laptop answers and takes the key, and whose it is. Words that are none are typed nowhere. */
+    fun answers(c: Context): Heard {
+        val reply = Laptop.ask(Config.host(c), "/type", Config.key(c), ByteArray(0), "text/plain; charset=utf-8", WAIT)
+        val guest = reply is Laptop.Reply.Failed && reply.error == Laptop.NOT_YOURS
+        if (guest || reply is Laptop.Reply.Body) Config.saveGuest(c, guest)
+        return if (guest) Heard.Silence("") else read(reply)
+    }
 
     /** What the editor said of a text, and what to say about it: that it is nothing, or why there is no answer. */
     class Suggested(val finds: List<Find>?, val why: String?, val reached: Boolean = true)

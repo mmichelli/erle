@@ -2,6 +2,8 @@ package no.michelli.erle
 
 import android.annotation.SuppressLint
 import android.app.*
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -206,9 +208,12 @@ class Recorder : Service() {
             if (sending === mine) done("No answer from the laptop")
         }, PATIENCE)
         Thread {
-            val heard = Desk.typed(this, voice)
+            // Nothing is typed on somebody else's laptop. The words are here, to be pasted.
+            val guest = Config.guest(this)
+            val heard = if (guest) Desk.heard(this, voice) else Desk.typed(this, voice)
             ui.post {
                 if (sending !== mine) return@post      // cancelled, or given up on
+                if (guest && heard is Heard.Words) getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
                 done(when (heard) {
                     is Heard.Words -> heard.text
                     is Heard.Silence -> heard.why

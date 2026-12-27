@@ -33,6 +33,7 @@ carried over; **drawn** is in `design/index.html` only; **idea** is not yet draw
 | 2.7 | I am about to leave | to know a walk will work | I do not find out half a mile away | Set up | Checks | was |
 | 2.8 | something went wrong | to undo the last thing | a slip costs one press | Speak | Walk | was |
 | 2.9 | spelling is hard for me and I have written a message | one tap to put it right | I am understood, and it still sounds like me | Speak | Floating button | built |
+| 2.10 | somebody gives me a code to their laptop | to point the camera at it and be in | I type no address and no key | Set up | Settings | built |
 
 ## Job 3 · Structure projects
 

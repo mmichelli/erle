@@ -8,6 +8,10 @@ The key says who asks, and so which folder this is about. A guest (`erle add Kar
 everything here except what is done to the owner's computer: `/say`, `/type`, `/bobby`, `/follow`,
 `/follow/ask`, `/follow/set` and `/editor/ask` are 403 `not yours` to them.
 
+A phone gets in with an invitation, `erle://address/key`. It asks before it keeps one. The notes it
+has are copies of one person's: with another key they are taken away, and while something is not
+sent yet it does not change over.
+
 ## Speaking
 
 | ask | body | answer |

@@ -15,12 +15,17 @@ object Config {
     fun key(c: Context): String = prefs(c).getString("key", "") ?: ""
 
     fun save(c: Context, host: String, key: String) {
-        prefs(c).edit()
-            .putString("host", Laptop.address(host))
-            .putString("key", key.trim())
-            .remove("near")
-            .apply()
+        prefs(c).edit().apply {
+            if (key.trim() != key(c)) remove("guest")
+            putString("host", Laptop.address(host))
+            putString("key", key.trim())
+            remove("near")
+        }.apply()
     }
+
+    /** Whether the laptop is somebody else's: it hears and keeps notes, and nothing is typed on it. */
+    fun guest(c: Context) = prefs(c).getBoolean("guest", false)
+    fun saveGuest(c: Context, on: Boolean) = prefs(c).edit().putBoolean("guest", on).apply()
 
     fun ready(c: Context) = host(c).isNotEmpty() && key(c).isNotEmpty()
 
