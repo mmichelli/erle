@@ -105,7 +105,7 @@ class Setup : AppCompatActivity() {
             .show()
     }
 
-    private fun notSent() = "Not everything here is sent to ${Laptop.where(Config.host(this))} yet"
+    private fun notSent() = "Some notes haven’t been sent to ${Laptop.where(Config.host(this))} yet"
 
     private fun shown() { host.setText(Config.host(this)); key.setText(Config.key(this)) }
 
@@ -113,11 +113,11 @@ class Setup : AppCompatActivity() {
     private fun invited(link: String) {
         asked++
         shown()
-        val (address, secret) = Laptop.invited(link) ?: run { verdict.text = "Not an invitation"; return }
+        val (address, secret) = Laptop.invited(link) ?: run { verdict.text = "That isn’t an Erle invitation"; return }
         val before = Laptop.where(Config.host(this))
         AlertDialog.Builder(this)
             .setTitle("Connect to $address?")
-            .apply { if (before.isNotEmpty() && before != address) setMessage("Instead of $before") }
+            .apply { if (before.isNotEmpty() && before != address) setMessage("It replaces $before") }
             .setNegativeButton(R.string.cancel) { _, _ -> attempt() }
             .setOnCancelListener { attempt() }
             .setPositiveButton("Connect") { _, _ ->

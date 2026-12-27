@@ -74,7 +74,7 @@ object Laptop {
 
     fun ask(base: String, path: String, key: String, body: ByteArray, kind: String, wait: Int): Reply {
         if (base.startsWith("http://") && !isPrivate(base)) return Reply.Failed(
-            "${where(base)} needs https", reached = false)
+            "The address has to start with https://", reached = false)
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
@@ -99,17 +99,17 @@ object Laptop {
                 }
             }
         } catch (e: MalformedURLException) {
-            Reply.Failed("Not an address: $base", reached = false)
+            Reply.Failed("$base isn’t an address", reached = false)
         } catch (e: SSLException) {
-            Reply.Failed("${where(base)} has no valid certificate", reached = false)
+            Reply.Failed("${where(base)} isn’t secure, so Erle didn’t connect", reached = false)
         } catch (e: SocketTimeoutException) {
-            Reply.Failed("No answer from ${where(base)}", reached = false)
+            Reply.Failed("${where(base)} didn’t answer", reached = false)
         } catch (e: ConnectException) {
-            Reply.Failed("Erle is not running on ${where(base)}", reached = false)
+            Reply.Failed("Erle isn’t running on ${where(base)}", reached = false)
         } catch (e: UnknownHostException) {
-            Reply.Failed("${where(base)} not found", reached = false)
+            Reply.Failed("Couldn’t find ${where(base)}", reached = false)
         } catch (e: IOException) {
-            Reply.Failed("No connection to ${where(base)}", reached = false)
+            Reply.Failed("Couldn’t connect to ${where(base)}", reached = false)
         } finally {
             conn?.disconnect()
         }
@@ -119,10 +119,10 @@ object Laptop {
     const val NOT_YOURS = "not yours"
 
     fun why(code: Int, host: String): String = when (code) {
-        403 -> "Wrong key"
-        404 -> "Erle on the laptop is too old"
-        413 -> "The recording is too long"
-        502, 503, 504 -> "Erle is not running on $host"
-        else -> "$host answered $code"
+        403 -> "That key isn’t right"
+        404 -> "Your laptop needs a newer Erle"
+        413 -> "That recording is too long"
+        502, 503, 504 -> "Erle isn’t running on $host"
+        else -> "Something went wrong on $host ($code)"
     }
 }

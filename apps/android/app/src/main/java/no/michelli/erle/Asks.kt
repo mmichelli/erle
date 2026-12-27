@@ -188,7 +188,7 @@ object Asks {
         }
         val going = of(c, name)
         if (going.sent != id) return true
-        if (!going.drafted) return failed("Nothing heard")
+        if (!going.drafted) return failed("Didn’t catch that")
         val read = Desk.asks(c, going)
         val finds = read.finds ?: return if (read.reached) failed(read.why!!) else false
         mine { it.answered(finds) }

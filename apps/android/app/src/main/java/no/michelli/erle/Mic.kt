@@ -56,7 +56,7 @@ class Mic(private val c: Context, name: String, private val ended: (String) -> U
     /** What Android takes from this app is not an error to it: it goes on recording, and records silence. */
     private val taken = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(now: List<AudioRecordingConfiguration>) {
-            if (rec != null && now.any { it.isClientSilenced }) ended("The phone muted the microphone")
+            if (rec != null && now.any { it.isClientSilenced }) ended("Your phone muted the microphone")
         }
     }
 

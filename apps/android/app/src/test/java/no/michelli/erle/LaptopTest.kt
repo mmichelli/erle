@@ -54,7 +54,7 @@ class LaptopTest {
         } }.apply { start() }
         val r = Laptop.ask(at(here), "/type", "k", ByteArray(0), text, 2000)
         answering.join(2000)
-        assertEquals("${Laptop.where(at(here))} answered 307", (r as Laptop.Reply.Failed).why)
+        assertEquals("Something went wrong on ${Laptop.where(at(here))} (307)", (r as Laptop.Reply.Failed).why)
         assertThrows(java.net.SocketTimeoutException::class.java) { other.accept() }
         here.close(); other.close()
     }
@@ -75,7 +75,7 @@ class LaptopTest {
         val url = System.getenv("ERLE_TEST_URL"); assumeTrue(url != null)
         val key = System.getenv("ERLE_TEST_KEY") ?: ""
         assertTrue(Desk.read(Laptop.ask(url, "/type", key, ByteArray(0), text, 5000)) is Heard.Silence)
-        assertEquals("Wrong key",
+        assertEquals("That key isn’t right",
             (Laptop.ask(url, "/type", "wrong", ByteArray(0), text, 5000) as Laptop.Reply.Failed).why)
         val wav = java.io.File(System.getenv("ERLE_TEST_WAV") ?: return)
         val heard = Desk.read(Laptop.ask(url, "/transcribe", key, wav.readBytes(), "application/octet-stream", 60000))

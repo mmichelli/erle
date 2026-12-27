@@ -95,7 +95,7 @@ class Keyboard : InputMethodService() {
         }
         val m = Mic(this, "keyboard.ogg", ::send)
         if (!m.start()) {
-            rest("The microphone did not start")
+            rest("Couldn’t start the microphone")
             return
         }
         mic = m

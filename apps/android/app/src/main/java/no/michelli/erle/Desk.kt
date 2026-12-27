@@ -60,20 +60,20 @@ object Desk {
 
     private fun read(text: String, reply: Laptop.Reply): Suggested {
         if (reply is Laptop.Reply.Failed) return Suggested(null, when (reply.error) {
-            "no editor" -> "Suggestions are off on the laptop"
-            "no sign-in" -> "The laptop is not signed in to its model"
+            "no editor" -> "The AI editor is off"
+            "no sign-in" -> "Erle isn’t signed in to its AI"
             "" -> reply.why
-            "editor" -> "The editor did not answer"
+            "editor" -> "The editor didn’t answer"
             else -> reply.error.replaceFirstChar { it.uppercase() }
         }, reply.reached)
-        val all = try { Finds.edits(text, (reply as Laptop.Reply.Body).text) } catch (e: Exception) { return Suggested(null, "The editor did not answer") }
-        return Suggested(all, if (all.isEmpty()) "Nothing to change" else null)
+        val all = try { Finds.edits(text, (reply as Laptop.Reply.Body).text) } catch (e: Exception) { return Suggested(null, "The editor didn’t answer") }
+        return Suggested(all, if (all.isEmpty()) "No suggestions" else null)
     }
 
     private fun send(c: Context, path: String, voice: ByteArray?): Heard {
-        if (!Config.ready(c)) return Heard.Trouble("No laptop set")
-        if (voice == null) return Heard.Trouble("Nothing recorded")
-        if (voice.size < ENOUGH) return Heard.Silence("Too short")
+        if (!Config.ready(c)) return Heard.Trouble("Connect to your laptop first")
+        if (voice == null) return Heard.Trouble("Couldn’t record anything")
+        if (voice.size < ENOUGH) return Heard.Silence("That was too short")
         return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT))
     }
 
@@ -82,8 +82,8 @@ object Desk {
         is Laptop.Reply.Body -> {
             val said = Json.field(r.text, "text")
             when {
-                said == null -> Heard.Trouble("Unreadable answer from the laptop")
-                said.isBlank() -> Heard.Silence("Nothing heard")
+                said == null -> Heard.Trouble("Something went wrong on your laptop")
+                said.isBlank() -> Heard.Silence("Didn’t catch that. Try again")
                 else -> Heard.Words(said)
             }
         }

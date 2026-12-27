@@ -238,7 +238,7 @@ class Page : AppCompatActivity() {
         if (now.answer != answer || !read) {
             if (!read || now.strokes != ink.strokes) ink.strokes = now.strokes.map { it.moved(now.text, text) }
             edits = Finds.carried(now.of, text, now.finds)
-            if (read && edits.isEmpty()) say("Nothing to change")
+            if (read && edits.isEmpty()) say("No suggestions")
             if (read && untouched && offered == null) { opened = true; bring(edits.firstOrNull()) }
             answer = now.answer
             read = true

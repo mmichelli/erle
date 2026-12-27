@@ -39,7 +39,7 @@ class Recorder : Service() {
     private var sending: Any? = null
     private var lock: PowerManager.WakeLock? = null
     private val ui = Handler(Looper.getMainLooper())
-    private val enough = Runnable { cut("Stopped at 5 minutes") }
+    private val enough = Runnable { cut("Stopped after 5 minutes") }
 
     companion object {
         const val START = "no.michelli.erle.START"
@@ -167,7 +167,7 @@ class Recorder : Service() {
         if (!m.start()) {
             // From a widget there is no screen to put a message on, so it goes
             // where the recording notification was going to be.
-            done("The microphone did not start")
+            done("Couldn’t start the microphone")
             return
         }
         mic = m
@@ -205,7 +205,7 @@ class Recorder : Service() {
         // If the send is still going after this, it is not coming back, and
         // what it leaves behind is the state the button gets stuck on.
         ui.postDelayed({
-            if (sending === mine) done("No answer from the laptop")
+            if (sending === mine) done("Your laptop didn’t answer")
         }, PATIENCE)
         Thread {
             // Nothing is typed on somebody else's laptop. The words are here, to be pasted.

@@ -599,7 +599,7 @@ class Bubble : Service() {
             return
         }
         val m = Mic(this, "bubble.ogg") { say(it); send() }
-        if (!m.start()) { say("The microphone did not start"); return }
+        if (!m.start()) { say("Couldn’t start the microphone"); return }
         mic = m
         began = SystemClock.elapsedRealtime()
         detector = Detector(hang = HANG, most = MOST)

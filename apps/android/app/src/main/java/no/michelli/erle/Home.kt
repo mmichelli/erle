@@ -318,7 +318,7 @@ class Home : AppCompatActivity() {
             addView(control, FrameLayout.LayoutParams(dp(96f), dp(96f), Gravity.END or Gravity.CENTER_VERTICAL))
         }
         fresh = Look.label(EditText(this), 17f, Look.ink(this)).let { it as EditText }.apply {
-            hint = "Find or new"
+            hint = "Find or create"
             setHintTextColor(Look.faint(context))
             background = null
             isSingleLine = true

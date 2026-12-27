@@ -2,7 +2,7 @@
     <string name="app_name">Erle</string>
     <string name="tap">Talk</string>
     <string name="listening">Listening</string>
-    <string name="inserter_note">Checks the field you type in, on this phone, and puts your words in it. Never a password. Nothing is kept. Hold the button and the field goes to your laptop, for the editor.</string>
+    <string name="inserter_note">Erle checks what you type and can put your words in for you. It does this on your phone, never reads passwords and keeps nothing. If you hold the button, the text goes to your laptop for the editor.</string>
     <string name="sending">Sending</string>
     <string name="show_button">Show button</string>
     <string name="hide">Hide</string>

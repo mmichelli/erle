@@ -230,7 +230,7 @@ object Shelf {
         if (!Config.ready(app)) return
         Later.wanted(app, left(app))
         line.execute {
-            val failed = try { sendAll(app) ?: look(app, open) } catch (e: Exception) { "The phone could not keep it" }
+            val failed = try { sendAll(app) ?: look(app, open) } catch (e: Exception) { "Couldn’t save it on this phone" }
             trouble = failed
             Later.wanted(app, left(app))
             tell()
