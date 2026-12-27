@@ -82,6 +82,14 @@ jobs:
           sleep 3; shot moved; cat "/tmp/vault/Board paper.md"; test "$(grep . "/tmp/vault/Board paper.md" | tail -1)" = "It poured."
           for n in 1 2; do osascript -e 'tell application "System Events" to keystroke "z" using command down'; sleep 3; done
           grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"; test "$(grep . "/tmp/vault/Board paper.md" | tail -1)" != "It poured."
+          # Asked again and turned down twice: nothing is left to take.
+          cp "/tmp/vault/Board paper.md" /tmp/before.md
+          osascript -l JavaScript scripts/ci-type.js "A new paragraph. It poured."
+          sleep 1
+          osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 1' -e 'keystroke "i" using command down' -e 'delay 2' -e 'keystroke "shorter, and last"' -e 'delay 1' -e 'key code 36' -e 'delay 5' -e 'end tell'
+          for n in 1 2; do osascript -e 'tell application "System Events" to keystroke "." using {command down, shift down}'; sleep 2; done
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 3; shot refused; diff /tmp/before.md "/tmp/vault/Board paper.md"
           # Loads of notes here, so it asks before they all go to another computer.
           mkdir -p "/tmp/vault/Old"; for n in $(seq 1 600); do printf "Old note $n.\n" > "/tmp/vault/Old/Note $n.md"; done
           # Another computer with Erle: this folder and that one become the same, both ways.

@@ -49,7 +49,8 @@ for stop in ctrl+shift+space Return itself; do
     ask; key ctrl+shift+space; sleep 1; [ $stop = itself ] || key "$stop"
     wait_for asked $((before + 1)); tail -1 "$T/asked" | grep -q "Shorter, and last."; sleep 1
     key ctrl+shift+period; sleep 1; key ctrl+shift+period; sleep 1
-    reads "$first"; echo "asked by voice, stopped with $stop, and turned down"
+    # Nothing is left to take.
+    key ctrl+period; sleep 1; reads "$first"; echo "asked by voice, stopped with $stop, and turned down"
 done
 echo fails > "$RECORDER"; key ctrl+shift+space; sleep 3
 kill -0 $app
