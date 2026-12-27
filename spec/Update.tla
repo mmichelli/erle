@@ -7,7 +7,7 @@
                        written down
      NothingLost       what was said is being said, in the memory, on the disk or has arrived
      OnlyOurs          nothing is put in that is not the very file of a signed list
-     NeverBack         a lower version only as the one that worked, after the new one failed
+     NeverBack         a lower version is never put in, and nor is one that does not work
      ItEnds            a version is tried so many times and no more, and so is its download: when
                        the server has nothing else any more, nothing is fetched or put in
      InTheEnd          what is there to be had, and works, is in at last, if there is ever a
@@ -15,7 +15,10 @@
 
    The writer may begin to speak after the new one was handed over and before it is in. Then it is
    taken back. What Android has begun by then cannot be taken back: that moment is left out here,
-   and is in docs/updates.md. *)
+   and is in docs/updates.md.
+
+   A new one shows that it works before it is put in: on a computer it is started where it was
+   unpacked, and on the phone Android looks at it. So there is no way back, and none is needed. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Versions, MaxTries, MaxSaid, MaxServed
@@ -25,7 +28,6 @@ VARIABLES
     served,     \* what the server has: [v, signed, whole]. Not whole is another file under that name
     serves,     \* how often it changed
     here,       \* the version that runs
-    before,     \* the one before it while it has not shown yet that it works, or None
     list,       \* the version of the signed list that was taken last, or None
     file,       \* its download: "none", "right" or "wrong"
     going,      \* the version that was handed over, or None
@@ -38,14 +40,14 @@ VARIABLES
     n,          \* how much was said
     ran,        \* only this account: what was put in, and whether it was the very file
     signed      \* only this account: the versions that were ever in a signed list
-vars == <<broken, served, serves, here, before, list, file, going, given, tries, doing, memory, disk, came, n, ran, signed>>
+vars == <<broken, served, serves, here, list, file, going, given, tries, doing, memory, disk, came, n, ran, signed>>
 
 None == 0
 First == 2
 Offers == [v : Versions, signed : BOOLEAN, whole : BOOLEAN]
 
 Init == /\ broken \in SUBSET (Versions \ {First}) /\ served \in Offers /\ serves = 0
-        /\ here = First /\ before = None /\ list = None /\ file = "none" /\ going = None /\ given = FALSE
+        /\ here = First /\ list = None /\ file = "none" /\ going = None /\ given = FALSE
         /\ tries = [v \in Versions |-> 0]
         /\ doing = "nothing" /\ memory = {} /\ disk = {} /\ came = {} /\ n = 0
         /\ ran = {} /\ signed = {o.v : o \in {o \in {served} : o.signed}}
@@ -56,66 +58,64 @@ Quiet == doing = "nothing" /\ memory = {}
 
 Serve(o) == /\ serves < MaxServed /\ serves' = serves + 1 /\ served' = o
             /\ signed' = (IF o.signed THEN signed \cup {o.v} ELSE signed)
-            /\ UNCHANGED <<broken, here, before, list, file, going, given, tries, ran>> /\ Said
+            /\ UNCHANGED <<broken, here, list, file, going, given, tries, ran>> /\ Said
 
 \* The list is looked at, the signature before anything in it.
 Look == /\ served.signed /\ served.v > here /\ served.v # list
         /\ list' = served.v /\ file' = "none"
-        /\ UNCHANGED <<broken, served, serves, here, before, going, given, tries, ran, signed>> /\ Said
+        /\ UNCHANGED <<broken, served, serves, here, going, given, tries, ran, signed>> /\ Said
 
 Get == /\ list # None /\ file = "none" /\ tries[list] < MaxTries
        /\ file' = (IF served.v = list /\ served.whole THEN "right" ELSE "wrong")
-       /\ UNCHANGED <<broken, served, serves, here, before, list, going, given, tries, ran, signed>> /\ Said
+       /\ UNCHANGED <<broken, served, serves, here, list, going, given, tries, ran, signed>> /\ Said
 
 \* The size and the sum are not those of the list: it is deleted, and that was a try.
 Throw == /\ file = "wrong" /\ file' = "none" /\ tries' = [tries EXCEPT ![list] = @ + 1]
-         /\ UNCHANGED <<broken, served, serves, here, before, list, going, given, ran, signed>> /\ Said
+         /\ UNCHANGED <<broken, served, serves, here, list, going, given, ran, signed>> /\ Said
 
 \* It is counted before it is begun, so that one that ends the program is counted too.
-Hand == /\ file = "right" /\ going = None /\ before = None /\ list # None /\ tries[list] < MaxTries /\ Quiet
+Hand == /\ file = "right" /\ going = None /\ list # None /\ tries[list] < MaxTries /\ Quiet
         /\ going' = list /\ given' = (file = "right") /\ tries' = [tries EXCEPT ![list] = @ + 1]
-        /\ UNCHANGED <<broken, served, serves, here, before, list, file, ran, signed>> /\ Said
+        /\ UNCHANGED <<broken, served, serves, here, list, file, ran, signed>> /\ Said
 
-\* The old one ends here, and its memory with it.
-Replace == /\ going # None /\ here' = going /\ before' = here /\ going' = None
+\* It works, and the old one ends here, and its memory with it.
+Replace == /\ going # None /\ going \notin broken /\ here' = going /\ going' = None
            /\ ran' = ran \cup {[v |-> going, right |-> given]}
            /\ doing' = "nothing" /\ memory' = {}
-           /\ UNCHANGED <<broken, served, serves, list, file, given, tries, disk, came, n, signed>>
+           \* What was fetched meanwhile is left alone, unless it is no longer newer.
+           /\ IF list > going THEN UNCHANGED <<list, file>> ELSE list' = None /\ file' = "none"
+           /\ UNCHANGED <<broken, served, serves, given, tries, disk, came, n, signed>>
 
-\* What was fetched meanwhile is left alone, unless it is no longer newer.
-Works == /\ before # None /\ here \notin broken /\ before' = None
-         /\ IF list > here THEN UNCHANGED <<list, file>> ELSE list' = None /\ file' = "none"
-         /\ UNCHANGED <<broken, served, serves, here, going, given, tries, ran, signed>> /\ Said
+\* It does not work here, and is deleted. The old one goes on as if nothing had been, and that
+\* version is not tried again.
+Fails == /\ going # None /\ going \in broken /\ going' = None /\ tries' = [tries EXCEPT ![going] = MaxTries]
+         /\ file' = (IF list = going THEN "none" ELSE file)
+         /\ UNCHANGED <<broken, served, serves, here, list, given, ran, signed>> /\ Said
 
-\* It does not start, or was not taken: the one before is there again.
-Fails == /\ before # None /\ here \in broken /\ here' = before /\ before' = None
-         /\ UNCHANGED <<broken, served, serves, list, file, going, given, tries, ran, signed>> /\ Said
-
-\* One that does not work hears nothing.
-Begin == /\ doing = "nothing" /\ here \notin broken /\ n < MaxSaid /\ n' = n + 1 /\ doing' = "recording"
+Begin == /\ doing = "nothing" /\ n < MaxSaid /\ n' = n + 1 /\ doing' = "recording"
          \* What was handed over is taken back, and that was no try.
          /\ going' = None /\ tries' = (IF going = None THEN tries ELSE [tries EXCEPT ![going] = @ - 1])
-         /\ UNCHANGED <<broken, served, serves, here, before, list, file, given, memory, disk, came, ran, signed>>
+         /\ UNCHANGED <<broken, served, serves, here, list, file, given, memory, disk, came, ran, signed>>
 
 End == /\ doing = "recording" /\ doing' = "nothing" /\ memory' = memory \cup {n}
-       /\ UNCHANGED <<broken, served, serves, here, before, list, file, going, given, tries, disk, came, n, ran, signed>>
+       /\ UNCHANGED <<broken, served, serves, here, list, file, going, given, tries, disk, came, n, ran, signed>>
 
 Write == /\ doing = "nothing" /\ memory # {} /\ disk' = disk \cup memory /\ memory' = {}
-         /\ UNCHANGED <<broken, served, serves, here, before, list, file, going, given, tries, doing, came, n, ran, signed>>
+         /\ UNCHANGED <<broken, served, serves, here, list, file, going, given, tries, doing, came, n, ran, signed>>
 
 Send(x) == /\ x \in disk /\ disk' = disk \ {x} /\ came' = came \cup {x}
-           /\ UNCHANGED <<broken, served, serves, here, before, list, file, going, given, tries, doing, memory, n, ran, signed>>
+           /\ UNCHANGED <<broken, served, serves, here, list, file, going, given, tries, doing, memory, n, ran, signed>>
 
-Next == (\E o \in Offers : Serve(o)) \/ Look \/ Get \/ Throw \/ Hand \/ Replace \/ Works \/ Fails
+Next == (\E o \in Offers : Serve(o)) \/ Look \/ Get \/ Throw \/ Hand \/ Replace \/ Fails
         \/ Begin \/ End \/ Write \/ \E x \in 1..MaxSaid : Send(x)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Look) /\ WF_vars(Get) /\ WF_vars(Throw) /\ WF_vars(Hand) /\ WF_vars(Replace)
-             /\ WF_vars(Works) /\ WF_vars(Fails) /\ WF_vars(End) /\ WF_vars(Write)
+             /\ WF_vars(Fails) /\ WF_vars(End) /\ WF_vars(Write)
 
 -----------------------------------------------------------------------------
 NeverInTheMiddle == [][here' # here => Quiet]_vars
 NothingLost == 1..n = (IF doing = "recording" THEN {n} ELSE {}) \cup memory \cup disk \cup came
 OnlyOurs == \A one \in ran : one.right /\ one.v \in signed
-NeverBack == [][here' < here => here' = before /\ here \in broken]_vars
+NeverBack == [][here' >= here /\ here' \notin broken]_vars
 TriedEnough == \A v \in Versions : tries[v] <= MaxTries
 ItEnds == <>[][FALSE]_<<file, going, here>>
 \* For as long as the server has it. One that was tried before may have no tries left.
