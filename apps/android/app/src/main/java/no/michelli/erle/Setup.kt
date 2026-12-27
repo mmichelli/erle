@@ -35,6 +35,9 @@ class Setup : AppCompatActivity() {
     private var first = false
     private var connected = false
 
+    /** Another laptop is being changed to, or asked about. */
+    private var asking = false
+
     /** An invitation was taken. */
     private var came = false
 
@@ -67,16 +70,47 @@ class Setup : AppCompatActivity() {
 
     // ── the laptop ──────────────────────────────────────────────────────────
 
-    private fun save() {
-        if (host.text.trim().startsWith(Laptop.INVITATION)) return      // it is asked about first
-        Config.save(this,
-            Kept.of(host.text.toString(), Config.host(this)) ?: Config.host(this),
-            Kept.of(key.text.toString(), Config.key(this)) ?: Config.key(this))
+    /** What the fields say, if it is new, and whether it is. With another address and another key it is another laptop. */
+    private fun save(): Boolean {
+        if (asking || host.text.trim().startsWith(Laptop.INVITATION)) return true      // it is asked about first
+        val address = Laptop.address(Kept.of(host.text.toString(), Config.host(this)) ?: Config.host(this))
+        val secret = Kept.of(key.text.toString(), Config.key(this)) ?: Config.key(this)
+        val moved = address != Config.host(this)
+        val other = secret != Config.key(this)
+        when {
+            Config.ready(this) && moved && other -> move(address, secret) { along(address, secret) }
+            moved || other -> { Config.save(this, address, secret); attempt() }
+        }
+        return moved || other
     }
+
+    /** To another laptop, or [stuck] if something here is not sent yet. */
+    private fun move(address: String, secret: String, stuck: () -> Unit) {
+        asked++
+        asking = true
+        verdict.text = ""
+        Shelf.move(this, address, secret) { moved -> asking = false; if (moved) { shown(); attempt() } else stuck() }
+    }
+
+    /** The old laptop may be gone for good, and what waits for it with it. Only if it is said. */
+    private fun along(address: String, secret: String) {
+        if (isFinishing || isDestroyed) return
+        asking = true
+        AlertDialog.Builder(this)
+            .setTitle(notSent())
+            .setNegativeButton(R.string.cancel) { _, _ -> shown(); attempt() }
+            .setOnCancelListener { shown(); attempt() }
+            .setOnDismissListener { asking = false }
+            .setPositiveButton("Send to ${Laptop.where(address)}") { _, _ -> Config.save(this, address, secret); shown(); attempt() }
+            .show()
+    }
+
+    private fun notSent() = "Not everything here is sent to ${Laptop.where(Config.host(this))} yet"
+
+    private fun shown() { host.setText(Config.host(this)); key.setText(Config.key(this)) }
 
     /** An invitation is asked about once, and only then kept, or anything sent to where it points. */
     private fun invited(link: String) {
-        fun shown() { host.setText(Config.host(this)); key.setText(Config.key(this)) }
         asked++
         shown()
         val (address, secret) = Laptop.invited(link) ?: run { verdict.text = "Not an invitation"; return }
@@ -87,11 +121,8 @@ class Setup : AppCompatActivity() {
             .setNegativeButton(R.string.cancel) { _, _ -> attempt() }
             .setOnCancelListener { attempt() }
             .setPositiveButton("Connect") { _, _ ->
-                Shelf.move(this, address, secret) { moved ->
-                    shown()
-                    came = moved
-                    if (moved) attempt() else verdict.text = "Not everything here is sent to $before yet"
-                }
+                came = true
+                move(address, secret) { came = false; verdict.text = notSent() }
             }
             .show()
     }
@@ -120,11 +151,8 @@ class Setup : AppCompatActivity() {
         finish()
     }
 
-    private fun left() {
-        val before = Config.host(this) to Config.key(this)
-        save()
-        if (before != Config.host(this) to Config.key(this)) attempt()
-    }
+    /** From one field to the other is not done yet: the old key would go to the new address. */
+    private fun left() { if (!host.hasFocus() && !key.hasFocus()) save() }
 
     // ── what Android has to allow ───────────────────────────────────────────
 
@@ -192,9 +220,9 @@ class Setup : AppCompatActivity() {
                 typeface = Look.hand(this@Setup)    // after the input type, which brings its own
                 background = null
                 setPadding(0, dp(6f), 0, dp(10f))
-                setOnFocusChangeListener { _, on -> if (!on) left() }
+                setOnFocusChangeListener { v, on -> if (!on) v.post { left() } }
                 setOnEditorActionListener { _, action, _ ->
-                    if (action == EditorInfo.IME_ACTION_DONE) { save(); attempt() }
+                    if (action == EditorInfo.IME_ACTION_DONE && !save()) attempt()
                     false
                 }
             }

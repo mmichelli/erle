@@ -10,7 +10,7 @@ everything here except what is done to the owner's computer: `/say`, `/type`, `/
 
 A phone gets in with an invitation, `erle://address/key`. It asks before it keeps one. The notes it
 has are copies of one person's: with another key they are taken away, and while something is not
-sent yet it does not change over.
+sent yet it does not change over. Typed by hand it is the same, and there what waits can be sent along.
 
 ## Speaking
 
