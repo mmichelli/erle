@@ -14,6 +14,7 @@ pub fn sentence(code: &str) -> Option<&'static str> {
         "not there" => "It's no longer there",
         "taken" => "That name's already taken",
         "changed" => "That part has changed since. Take another look",
+        "beside" => "That part had changed, so both versions are there",
         "whole" => "That note has changed since",
         "folder" => "Couldn't open or save to your notes folder",
         "no folder" => "Erle doesn't know where your notes are yet",
