@@ -4,7 +4,10 @@ import android.content.Context
 import android.os.Handler
 
 /** Something said, the place it was said for, and why it ended if nobody pressed. */
-class Said<P>(val voice: ByteArray, val into: P, val why: String)
+class Said<P>(val voice: ByteArray, val into: P, val why: String) {
+    /** Put its words in by the first of [ways] that works. False if none does, or another place is [here] now: they are not for that one. */
+    fun lands(here: P, vararg ways: () -> Boolean) = into == here && ways.any { it() }
+}
 
 /**
  * What the laptop has not answered yet. One at a time and oldest first, tried again while the

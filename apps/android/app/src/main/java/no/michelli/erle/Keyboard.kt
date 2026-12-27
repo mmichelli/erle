@@ -107,7 +107,7 @@ class Keyboard : InputMethodService() {
     private var field = 0
     private val spoken: Spoken<Int> = Spoken.on(this, ui, { field }) { heard, said ->
         val shown = when {
-            !heard.away -> place(heard, said.why)
+            !heard.away -> place(heard, said)
             spoken.waits -> (heard as Heard.Trouble).why
             else -> ""
         }
@@ -137,7 +137,7 @@ class Keyboard : InputMethodService() {
      * What to say when it is done. Why it was cut stays beside the words it was cut to, so that
      * what is missing is not a surprise.
      */
-    private fun place(heard: Heard, why: String): String = when (heard) {
+    private fun place(heard: Heard, said: Said<Int>): String = when (heard) {
         is Heard.Silence -> heard.why
         is Heard.Trouble -> if (heard.unheard) "${heard.why}. It’s kept for today’s note" else heard.why
         is Heard.Words -> {
@@ -146,20 +146,19 @@ class Keyboard : InputMethodService() {
             // laptop is working, and then commitText returns quietly
             // having done nothing. That silence was the bug. Every step
             // down from here is reported.
-            val input = currentInputConnection
-            val before = input?.getTextBeforeCursor(1, 0)
-            val gap = if (before.isNullOrBlank()) "" else " "
-            val put = input?.commitText(gap + heard.text, 1) ?: false
-            when {
-                put -> why
-                Inserter.insert(heard.text) -> why
-                else -> {
-                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
-                    "Copied"
-                }
+            if (said.lands(field, { type(heard.text) }, { Inserter.insert(heard.text) })) said.why
+            else {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
+                "Copied"
             }
         }
+    }
+
+    private fun type(text: String): Boolean {
+        val input = currentInputConnection ?: return false
+        val gap = if (input.getTextBeforeCursor(1, 0).isNullOrBlank()) "" else " "
+        return input.commitText(gap + text, 1)
     }
 
     override fun onFinishInput() {

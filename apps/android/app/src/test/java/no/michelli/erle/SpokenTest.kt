@@ -163,6 +163,19 @@ class SpokenTest {
         assertTrue(shelved.isEmpty() && out.isEmpty())
     }
 
+    @Test fun `words go in by the first way there is, and never into another field than they were said for`() {
+        val said = Said(ByteArray(0), "a", "")
+        val tried = mutableListOf<String>()
+        fun way(name: String, works: Boolean) = { tried += name; works }
+        assertTrue(said.lands("a", way("typed", true), way("pasted", true)))
+        assertTrue(said.lands("a", way("typed", false), way("pasted", true)))
+        assertFalse(said.lands("a", way("typed", false), way("pasted", false)))
+        assertEquals(listOf("typed", "typed", "pasted", "typed", "pasted"), tried)
+        tried.clear()
+        assertFalse(said.lands("b", way("typed", true), way("pasted", true)))
+        assertTrue(tried.isEmpty())
+    }
+
     @Test fun `closed while one is asked about and one waits`() {
         say("one")
         say("two")
