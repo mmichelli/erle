@@ -242,23 +242,6 @@ class Paper(c: Context) : AppCompatEditText(c) {
         canvas.drawRect(totalPaddingLeft.toFloat(), y - dp(1f).toFloat(), (width - totalPaddingRight).toFloat(), y + dp(1f).toFloat(), pen)
     }
 
-    /** The words with their places on the page, in dp, from the line at [top] to the paragraph after [bottom]. */
-    fun words(text: String, top: Float, bottom: Float): List<Marked.Word> {
-        val lines = layout ?: return emptyList()
-        val dp = resources.displayMetrics.density
-        val from = lines.getLineStart(maxOf(0, lines.getLineForVertical(top.toInt() - totalPaddingTop) - 2))
-        val last = lines.getLineEnd(minOf(lines.lineCount - 1, lines.getLineForVertical(bottom.toInt() - totalPaddingTop) + 1))
-        val next = text.indexOf("\n\n", last).let { if (it < 0) text.length else it + 2 }
-        val end = text.indexOf('\n', next).let { if (it < 0) text.length else it }
-        return Regex("\\S+").findAll(text.substring(from, end)).map { word ->
-            val (start, over) = from + word.range.first to from + word.range.last + 1
-            val line = lines.getLineForOffset(start)
-            val base = totalPaddingTop + lines.getLineBaseline(line)
-            val right = if (over < lines.getLineEnd(line)) lines.getPrimaryHorizontal(over) else lines.getLineRight(line)
-            Marked.Word(start, over, (totalPaddingLeft + lines.getPrimaryHorizontal(start)) / dp, (base + lines.getLineAscent(line)) / dp, (totalPaddingLeft + right) / dp, (base + paint.fontMetrics.descent) / dp)
-        }.toList()
-    }
-
     /** Where the words from [start] to [end] are drawn: from, to, their top and the line they stand on, for each line. */
     fun lines(start: Int, end: Int, draw: (Float, Float, Float, Float) -> Unit) {
         val lines = layout ?: return

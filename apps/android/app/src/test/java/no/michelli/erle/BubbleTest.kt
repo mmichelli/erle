@@ -49,6 +49,15 @@ class BubbleTest {
         assertFalse(Bubble.wanted(focused = false, mood = Halo.Mood.GONE, watching = true))
     }
 
+    @Test fun `it goes with the keyboard, but not while it has something to do`() {
+        fun wanted(mood: Halo.Mood, watching: Boolean = true) = Bubble.wanted(focused = true, mood = mood, watching = watching, keys = false)
+        assertFalse(wanted(Halo.Mood.WAITING))
+        assertFalse(wanted(Halo.Mood.GONE))
+        assertTrue(wanted(Halo.Mood.LISTENING))
+        assertTrue(wanted(Halo.Mood.WORKING))
+        assertTrue(wanted(Halo.Mood.WAITING, watching = false))
+    }
+
     @Test fun `hidden in this app, but not while it is listening`() {
         assertFalse(Bubble.wanted(focused = true, mood = Halo.Mood.WAITING, watching = true, hidden = true))
         assertTrue(Bubble.wanted(focused = true, mood = Halo.Mood.LISTENING, watching = true, hidden = true))
