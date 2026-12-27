@@ -256,6 +256,16 @@ impl Ui {
                     self.recording.replace(Some((recording, wav)));
                     named(&self.speak, "Stop");
                     self.speak.add_css_class("live");
+                    // One that ends by itself is not shown as listening. What it heard is kept.
+                    let on = Rc::downgrade(self);
+                    glib::timeout_add_seconds_local(1, move || {
+                        let Some(on) = on.upgrade() else { return glib::ControlFlow::Break };
+                        let over = on.recording.borrow_mut().as_mut().map(|(recording, _)| recording.over());
+                        if over == Some(true) {
+                            on.speak();
+                        }
+                        if over == Some(false) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+                    });
                 }
                 Err(why) => self.say(&why),
             }
@@ -876,7 +886,7 @@ fn say() -> Result<(), String> {
     let mut listening = Recording::start(&wav)?;
     let began = std::time::Instant::now();
     // A microphone that was forgotten is closed.
-    while !stop.exists() && began.elapsed().as_secs() < 30 * 60 {
+    while !stop.exists() && !listening.over() && began.elapsed().as_secs() < 30 * 60 {
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
     let _ = std::fs::remove_file(&stop);
@@ -909,11 +919,25 @@ fn faces() {
 #[cfg(not(windows))]
 fn faces() {}
 
+/// A few seconds of a small window, where the desktop has no notices to send.
+fn tell(why: String) {
+    let app = adw::Application::builder().application_id("no.michelli.Erle.Say").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    app.connect_activate(move |app| {
+        let text = gtk::Label::builder().label(&why).wrap(true).margin_top(24).margin_bottom(24).margin_start(24).margin_end(24).build();
+        let window = gtk::Window::builder().application(app).title("Erle").default_width(320).resizable(false).child(&text).build();
+        window.present();
+        glib::timeout_add_seconds_local_once(4, move || window.close());
+    });
+    app.run_with_args::<&str>(&[]);
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("say") {
         if let Err(why) = say() {
             eprintln!("{why}");
-            let _ = std::process::Command::new("notify-send").args(["Erle", &why]).status();
+            if !std::process::Command::new("notify-send").args(["Erle", &why]).status().is_ok_and(|done| done.success()) {
+                tell(why);
+            }
             std::process::exit(1);
         }
         return;

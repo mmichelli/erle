@@ -15,8 +15,16 @@ impl Recording {
         std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).spawn().map(Recording).map_err(|_| "The microphone could not be opened".into())
     }
 
+    /// It ended by itself: the microphone could not be opened, or was unplugged.
+    pub fn over(&mut self) -> bool {
+        self.0.try_wait().is_ok_and(|ended| ended.is_some())
+    }
+
     /// Close it. Asked to stop, so that it finishes the file. Killed only if it will not.
     pub fn stop(&mut self) {
+        if self.over() {
+            return;
+        }
         let asked = std::process::Command::new("kill").args(["-INT", &self.0.id().to_string()]).status().is_ok_and(|s| s.success());
         if !asked {
             let _ = self.0.kill();
@@ -24,8 +32,11 @@ impl Recording {
     }
 
     /// Wait until the file is whole. Not on the thread that draws.
-    pub fn finish(mut self, _: &Path) -> Result<(), String> {
-        self.0.wait().map(|_| ()).map_err(|_| "Nothing was heard".into())
+    pub fn finish(mut self, wav: &Path) -> Result<(), String> {
+        let ended = self.0.wait().is_ok();
+        // Longer than the head of the file, or there is no sound in it.
+        let heard = std::fs::metadata(wav).is_ok_and(|file| file.len() > 44);
+        (ended && heard).then_some(()).ok_or_else(|| "The microphone could not be opened".into())
     }
 }
 
@@ -34,6 +45,7 @@ mod own {
     use super::Path;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use erle_core::wav;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
 
     const SHUT: &str = "The microphone could not be opened";
@@ -46,6 +58,7 @@ mod own {
         close: Option<mpsc::Sender<()>>,
         open: Option<std::thread::JoinHandle<()>>,
         heard: Arc<Mutex<Vec<f32>>>,
+        gone: Arc<AtomicBool>,
         voices: usize,
         rate: u32,
     }
@@ -56,8 +69,9 @@ mod own {
             let heard = Arc::new(Mutex::new(Vec::new()));
             let (close, closed) = mpsc::channel::<()>();
             let (tell, told) = mpsc::channel();
-            let into = heard.clone();
-            let open = std::thread::spawn(move || match listen(into) {
+            let gone = Arc::new(AtomicBool::new(false));
+            let (into, lost) = (heard.clone(), gone.clone());
+            let open = std::thread::spawn(move || match listen(into, lost) {
                 Ok((stream, voices, rate)) => {
                     let _ = tell.send(Ok((voices, rate)));
                     // Until it is told to close, or whoever would tell it is gone.
@@ -69,7 +83,12 @@ mod own {
                 }
             });
             let (voices, rate) = told.recv().map_err(|_| SHUT.to_string())??;
-            Ok(Recording { close: Some(close), open: Some(open), heard, voices, rate })
+            Ok(Recording { close: Some(close), open: Some(open), heard, gone, voices, rate })
+        }
+
+        /// It ended by itself: the microphone was unplugged.
+        pub fn over(&mut self) -> bool {
+            self.gone.load(Ordering::Relaxed)
         }
 
         pub fn stop(&mut self) {
@@ -83,11 +102,14 @@ mod own {
                 let _ = open.join();
             }
             let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+            if heard.is_empty() {
+                return Err(SHUT.into());
+            }
             std::fs::write(to, wav::file(&wav::heard(&heard, self.voices, self.rate))).map_err(|_| "Nothing could be recorded".into())
         }
     }
 
-    fn listen(into: Arc<Mutex<Vec<f32>>>) -> Result<(cpal::Stream, usize, u32), String> {
+    fn listen(into: Arc<Mutex<Vec<f32>>>, lost: Arc<AtomicBool>) -> Result<(cpal::Stream, usize, u32), String> {
         let device = cpal::default_host().default_input_device().ok_or("No microphone was found")?;
         let how = device.default_input_config().map_err(|_| SHUT)?;
         let (voices, rate) = (usize::from(how.channels()), how.sample_rate());
@@ -108,7 +130,11 @@ mod own {
                         }
                     }
                 },
-                |_| {},
+                move |why| {
+                    if matches!(why.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::HostUnavailable | cpal::ErrorKind::StreamInvalidated) {
+                        lost.store(true, Ordering::Relaxed);
+                    }
+                },
                 None,
             )
             .map_err(|_| SHUT)?;

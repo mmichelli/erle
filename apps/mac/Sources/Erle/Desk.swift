@@ -750,5 +750,10 @@ final class Desk: ObservableObject {
         guard let started = try? AVAudioRecorder(url: wav, settings: how), started.record() else { return tell("The microphone could not be opened") }
         recorder = started
         listening = true
+        // One that ends by itself is not shown as listening. What it heard is kept.
+        Task { [weak self] in
+            while self?.recorder === started, started.isRecording { try? await Task.sleep(for: .seconds(1)) }
+            if self?.recorder === started { await self?.speak() }
+        }
     }
 }

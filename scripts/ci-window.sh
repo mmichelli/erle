@@ -13,7 +13,7 @@ end() {
     rm -rf "$T"
 }
 trap end EXIT
-install -m 755 scripts/ci-recorder.py "$T/bin/pw-record"; export PATH="$T/bin:$PATH"
+install -m 755 scripts/ci-recorder.py "$T/bin/pw-record"; export PATH="$T/bin:$PATH" RECORDER="$T/recorder"; echo works > "$RECORDER"
 top=$'## Board paper\n\nThe lira dropped twenty percent in a week.\n\n'
 first="$top"$'I do not want to touch prices before April.\n\nIstanbul goes live on the ninth.'
 last="$top"$'Istanbul goes live on the ninth.\n\nNo new prices before April.'
@@ -43,12 +43,23 @@ wait_for reads "$last"; echo "asked in writing: changed and moved"
 key ctrl+z; sleep 1; key ctrl+z
 wait_for reads "$first"; echo "and taken back"
 
-for stop in ctrl+shift+space Return; do
+for stop in ctrl+shift+space Return itself; do
     before=$(wc -l < "$T/asked")
-    ask; key ctrl+shift+space; sleep 1; key "$stop"
+    [ $stop = itself ] && echo ends > "$RECORDER"
+    ask; key ctrl+shift+space; sleep 1; [ $stop = itself ] || key "$stop"
     wait_for asked $((before + 1)); tail -1 "$T/asked" | grep -q "Shorter, and last."; sleep 1
     key ctrl+shift+period; sleep 1; key ctrl+shift+period; sleep 1
     reads "$first"; echo "asked by voice, stopped with $stop, and turned down"
 done
+echo fails > "$RECORDER"; key ctrl+shift+space; sleep 3
 kill -0 $app
+# Speaking into another program, with no microphone and no notices: a small window says so, and goes.
+[ "$(command -v notify-send)" ] && printf '#!/bin/sh\nexit 1\n' > "$T/bin/notify-send" && chmod +x "$T/bin/notify-send"
+before=$(xdotool search --onlyvisible --name '^Erle$' | wc -l)
+XDG_CONFIG_HOME="$T/config" XDG_RUNTIME_DIR="$T/run" GSK_RENDERER=cairo timeout 20 "$bin/erle-app" say 2> "$T/say.log" &
+say=$!
+more() { [ "$(xdotool search --onlyvisible --name '^Erle$' | wc -l)" -gt "$before" ]; }
+wait_for more; [ -z "${SHOT:-}" ] || { sleep 1; import -window root "$SHOT"; }
+if wait $say; then echo "it said it had worked"; exit 1; else [ $? = 1 ]; fi
+grep -q "microphone could not be opened" "$T/say.log"; echo "and without a microphone it says so"
 if grep -i "panicked\|critical" "$T/app.log"; then exit 1; fi
