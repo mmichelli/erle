@@ -41,8 +41,12 @@ DOCUMENT = [
  ("a machine writes over what was done by hand", "IF doc[i].kind # \"hand\" /\\ ~brings", "IF ~brings", {"HandIsNotWrittenOver"}),
  ("undo reaches past a hand edit made outside", "    /\\ ~journal[Len(journal)].wall\n", "", {"NotPastAHandEdit", "UndoIsExact"}),
  ("undo puts back something older than the last change", "    /\\ doc' = journal[Len(journal)].before\n", "    /\\ doc' = journal[1].before\n", {"UndoIsExact"}),
- ("a hand edit made outside can be taken back", "[before |-> doc, wall |-> TRUE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", "[before |-> doc, wall |-> FALSE])\n    /\\ prev' = \"none\" /\\ last' = \"absorb\"", {"NotPastAHandEdit", "UndoIsExact"}),
+ ("a hand edit made outside can be taken back", "[before |-> doc, wall |-> TRUE])\n    /\\ undone' = <<>>\n    /\\ prev' = doc /\\ last' = \"absorb\"", "[before |-> doc, wall |-> FALSE])\n    /\\ undone' = <<>>\n    /\\ prev' = doc /\\ last' = \"absorb\"", {"NotPastAHandEdit", "UndoIsExact"}),
  ("a change taken back stays to be taken back again", "    /\\ journal' = SubSeq(journal, 1, Len(journal) - 1)\n", "    /\\ journal' = journal\n", {"UndoIsExact"}),
+ ("something new is written over by a redo", "wall |-> FALSE])\n    /\\ undone' = <<>>", "wall |-> FALSE])\n    /\\ undone' = undone", {"NotOverANewChange"}),
+ ("redo after a hand edit made outside", "wall |-> TRUE])\n    /\\ undone' = <<>>", "wall |-> TRUE])\n    /\\ undone' = undone", {"NotOverANewChange"}),
+ ("redo puts back the first thing taken back, not the last", "    /\\ doc' = undone[Len(undone)]", "    /\\ doc' = undone[1]", {"RedoIsExact"}),
+ ("a change put back cannot be taken back", "    /\\ journal' = Append(journal, [before |-> doc, wall |-> FALSE])\n    /\\ next' = next\n    /\\ prev' = doc /\\ last' = \"redo\"", "    /\\ journal' = journal\n    /\\ next' = next\n    /\\ prev' = doc /\\ last' = \"redo\"", {"RedoIsExact", "UndoIsExact", "NotPastAHandEdit"}),
 ]
 
 TOGETHER = [

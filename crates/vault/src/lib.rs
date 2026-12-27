@@ -258,7 +258,7 @@ impl Vault {
         let doc = self.open(name)?;
         let aimed = match op {
             Op::Rework { id, .. } | Op::Cut { id } | Op::Move { id, .. } | Op::Promote { id, .. } => *id,
-            Op::Add { .. } | Op::Undo | Op::Absorb { .. } => return self.change(name, op, when).map(|doc| (doc, false)),
+            Op::Add { .. } | Op::Undo | Op::Redo | Op::Absorb { .. } => return self.change(name, op, when).map(|doc| (doc, false)),
         };
         let same = |b: &&Block| b.text == was;
         let found = doc.blocks().iter().filter(|b| b.id == aimed).find(same).or_else(|| doc.blocks().iter().find(same)).map(|b| b.id);
@@ -502,6 +502,7 @@ pub fn op(v: &serde_json::Value) -> Option<Op> {
         "promote" => Op::Promote { id: id("id")?, level: level()? },
         "cut" => Op::Cut { id: id("id")? },
         "undo" => Op::Undo,
+        "redo" => Op::Redo,
         _ => return None,
     })
 }
@@ -515,6 +516,7 @@ pub fn asked(op: &Op) -> serde_json::Value {
         Op::Move { id, after } => json!({"move": {"id": id, "after": after}}),
         Op::Promote { id, level } => json!({"promote": {"id": id, "level": level}}),
         Op::Cut { id } => json!({"cut": {"id": id}}),
+        Op::Redo => json!({"redo": {}}),
         // The note changing outside is seen by whoever reads it; it is not asked for.
         Op::Undo | Op::Absorb { .. } => json!({"undo": {}}),
     }
@@ -579,6 +581,7 @@ mod tests {
             Op::Promote { id: 4, level: 1 },
             Op::Cut { id: 5 },
             Op::Undo,
+            Op::Redo,
         ] {
             assert_eq!(op(&asked(&change)), Some(change));
         }

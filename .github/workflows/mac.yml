@@ -46,15 +46,42 @@ jobs:
           osascript -e 'tell application "System Events" to keystroke "." using command down'
           sleep 4; shot fixed
           grep -q "has received it yet" "/tmp/vault/Board paper.md"
+          # The editor. Where Anthropic would answer there is a stand-in on this machine, so no
+          # words leave it. It is asked nothing until the writer says so.
+          python3 scripts/ci-editor.py 8460 "dropped" "fell" "Say it plainly" /tmp/editor.log &
+          printf 'ANTHROPIC_BASE_URL=http://127.0.0.1:8460\nANTHROPIC_API_KEY=not-a-key\n' >> "$HOME/Library/Application Support/Erle/env"
+          osascript -e 'tell application "System Events" to keystroke "e" using {command down, shift down}'
+          sleep 3; shot asked; test ! -e /tmp/editor.log
+          osascript -e 'tell application "System Events" to key code 36'
+          sleep 8; shot suggested; test -s /tmp/editor.log
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 3; shot taken; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
+          osascript -e 'tell application "System Events" to keystroke "z" using command down'
+          sleep 3; grep -q "The lira dropped twenty" "/tmp/vault/Board paper.md"
+          osascript -e 'tell application "System Events" to keystroke "z" using {command down, shift down}'
+          sleep 3; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
+          # Loads of notes here, so it asks before they all go to another computer.
+          mkdir -p "/tmp/vault/Old"; for n in $(seq 1 600); do printf "Old note $n.\n" > "/tmp/vault/Old/Note $n.md"; done
           # Another computer with Erle: this folder and that one become the same, both ways.
           mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
           ERLE_KEY=other-key-for-the-test ERLE_PORT=8451 ERLE_FOLDER=/tmp/other "$APP/erle-service" > /tmp/other.log 2>&1 &
           sleep 3
           osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "same as another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
-          sleep 12; shot paired
+          sleep 3; shot loads
+          test ! -e "/tmp/other/Board paper.md"
+          osascript -l JavaScript scripts/ci-type.js "Sync them" press
+          sleep 20; shot paired
+          test "$(ls /tmp/other/Old | wc -l)" -eq 600
           ls /tmp/vault /tmp/other; cat /tmp/other.log | tail -5
           test -f "/tmp/vault/From there.md"
           grep -q "has received it yet" "/tmp/other/Board paper.md"
+          # What is typed goes into the document it was typed in, also when the next one is opened
+          # before the typing has paused.
+          osascript -l JavaScript scripts/ci-type.js "I do not want to touch prices before April. Typed on the Mac."
+          osascript -e 'tell application "System Events"' -e 'keystroke " Kept."' -e 'keystroke "]" using {command down, shift down}' -e 'end tell'
+          sleep 4; shot next
+          grep -q "Typed on the Mac. Kept.$" "/tmp/vault/Board paper.md"
+          test "$(grep -rl "Kept" /tmp/vault --include='*.md' --exclude-dir=.erle | wc -l)" -eq 1
           pkill Erle || true
 permissions:
   contents: read

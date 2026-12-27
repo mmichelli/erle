@@ -35,6 +35,7 @@ fn tools() -> Value {
         tool("move_block", "Move one block of a document to after another block, or first. Changes the order and no words.", json!({"document": doc, "block": block, "after": {"type": ["integer", "null"], "description": "The id of the block to put it after; null for first"}}), &["document", "block"]),
         tool("set_heading", "Make one block of a document a heading (1 to 3) or a paragraph (0). Changes no words.", json!({"document": doc, "block": block, "level": {"type": "integer", "minimum": 0, "maximum": 3}}), &["document", "block", "level"]),
         tool("undo", "Take back Erle's last change to a document. Does not reach past anything the writer changed by hand.", json!({"document": doc}), &["document"]),
+        tool("redo", "Put back what undo last took back, if nothing has changed since.", json!({"document": doc}), &["document"]),
         tool("read_note", "Read one of the notes that adjust Erle.", json!({"note": note}), &["note"]),
         tool("write_note", "Write one of the notes that adjust Erle, whole. The style sheet is lines of `heard = spelling`. A template is headings (# to ###), in the writer's words, which a new document of that kind starts with. Erle/Editor is the writer's brief to the copy editor, in plain sentences. What stood there is kept and can be put back with take_back_note.", json!({"note": note, "text": {"type": "string"}}), &["note", "text"]),
         tool("take_back_note", "Put back what stood in a note before it was last written with write_note.", json!({"note": note}), &["note"]),
@@ -75,6 +76,7 @@ impl Server {
             }
             "set_heading" => change(Op::Promote { id: id("block")?, level: a.get("level").and_then(Value::as_u64).and_then(|l| u8::try_from(l).ok()).ok_or("level is 0 to 3")? }),
             "undo" => change(Op::Undo),
+            "redo" => change(Op::Redo),
             "read_note" => self.vault.adjustment(text("note")?).map_err(why),
             "write_note" => self.vault.adjust(text("note")?, text("text")?, &(self.now)()).map(|()| "Written. It can be put back with take_back_note.".to_string()).map_err(why),
             "take_back_note" => self.vault.take_back(text("note")?, &(self.now)()).map(|()| "Put back as it was.".to_string()).map_err(why),
@@ -184,7 +186,7 @@ mod tests {
     fn there_is_no_tool_that_writes_a_word_into_a_document() {
         let (disk, s) = server();
         let names: Vec<String> = tools().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["list", "read_document", "move_block", "set_heading", "undo", "read_note", "write_note", "take_back_note"]);
+        assert_eq!(names, ["list", "read_document", "move_block", "set_heading", "undo", "redo", "read_note", "write_note", "take_back_note"]);
         for name in ["add", "rework", "cut", "change_document", "accept"] {
             assert!(!call(&s, name, json!({"document": "Pricing", "text": "x"})).0);
         }

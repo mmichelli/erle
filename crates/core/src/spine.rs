@@ -48,6 +48,7 @@ impl Refused {
             Refused::NotYourWords => "that would bring a word you did not say",
             Refused::ByHand => "you changed that by hand",
             Refused::NothingToUndo => "there is nothing of Erle's to take back",
+            Refused::NothingToRedo => "there is nothing to put back",
             Refused::Properties => "the note's properties are changed in the note itself",
         }
     }
@@ -90,6 +91,8 @@ pub enum Op {
     /// The note was changed outside Erle. What differs is now by hand.
     Absorb { markdown: String },
     Undo,
+    /// What was last taken back stands again. Only while nothing else has changed since.
+    Redo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +107,8 @@ pub enum Refused {
     ByHand,
     /// There is nothing of Erle's to take back.
     NothingToUndo,
+    /// Nothing was taken back, or something has changed since.
+    NothingToRedo,
     /// The note's properties stay first and are not changed from here.
     Properties,
 }
@@ -114,6 +119,8 @@ struct Entry {
     line: String,
     /// The blocks as they were. `None` is a hand edit: undo does not go past it.
     before: Option<Vec<Block>>,
+    /// For a change taken back: the blocks as it had made them, until something else changes.
+    again: Option<Vec<Block>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -124,6 +131,10 @@ pub struct Spine {
     next: BlockId,
     journal: Vec<Entry>,
 }
+
+/// How the journal begins a line about a change taken back, and one put back.
+const TOOK: &str = "took back: ";
+const PUT: &str = "put back: ";
 
 fn count(text: &str) -> usize {
     text.split_whitespace().count()
@@ -137,6 +148,11 @@ impl Spine {
     /// The journal, oldest first: one line for each change.
     pub fn journal(&self) -> Vec<&str> {
         self.journal.iter().map(|e| e.line.as_str()).collect()
+    }
+
+    /// The last change still standing, by its place in the journal.
+    fn standing(&self) -> Option<usize> {
+        self.journal.iter().rposition(|e| e.before.is_some() || !(e.line.starts_with(TOOK) || e.line.starts_with(PUT)))
     }
 
     fn at(&self, id: BlockId) -> Result<usize, Refused> {
@@ -238,6 +254,7 @@ impl Spine {
         let journal: Vec<_> = self.journal.iter().map(|e| serde_json::json!({
             "line": e.line,
             "before": e.before.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
+            "again": e.again.as_ref().map(|b| b.iter().map(block_out).collect::<Vec<_>>()),
         })).collect();
         serde_json::json!({"lead": self.lead, "blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
     }
@@ -251,11 +268,10 @@ impl Spine {
             return None;
         }
         let journal = v.get("journal")?.as_array()?.iter().map(|e| {
-            let before = match e.get("before")? {
-                serde_json::Value::Null => None,
-                other => Some(blocks_in(other)?),
-            };
-            Some(Entry { line: e.get("line")?.as_str()?.to_string(), before })
+            let stood = |v: &serde_json::Value| if v.is_null() { Some(None) } else { blocks_in(v).map(Some) };
+            // Kept before there was a redo: no `again`, and nothing to put back.
+            let again = e.get("again").map_or(Some(None), stood)?;
+            Some(Entry { line: e.get("line")?.as_str()?.to_string(), before: stood(e.get("before")?)?, again })
         }).collect::<Option<Vec<_>>>()?;
         Some(Spine { lead: v.get("lead")?.as_str()?.to_string(), blocks, next, journal })
     }
@@ -332,7 +348,7 @@ impl Spine {
         if next.journal.len() > self.journal.len() {
             next.journal.pop();
             if next.journal.last().is_none_or(|e| e.line != LINE) {
-                next.journal.push(Entry { line: LINE.into(), before: None });
+                next.journal.push(Entry { line: LINE.into(), before: None, again: None });
             }
         }
         next
@@ -424,24 +440,36 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
                 })
                 .collect();
             // Undo does not go past this, so what stood before the earlier changes is never asked for.
-            next.journal.iter_mut().for_each(|e| e.before = None);
-            next.journal.push(Entry { line: format!("by hand, outside: {changed} changed, {} gone", left.len()), before: None });
+            next.journal.iter_mut().for_each(|e| (e.before, e.again) = (None, None));
+            next.journal.push(Entry { line: format!("by hand, outside: {changed} changed, {} gone", left.len()), before: None, again: None });
             return Ok(next);
         }
         Op::Undo => {
-            // The last change of Erle's still standing. A note of an earlier taking back is
-            // passed over: what it took back is already gone from the journal.
-            let took_back = |e: &Entry| e.before.is_none() && e.line.starts_with("took back: ");
-            let Some(at) = spine.journal.iter().rposition(|e| !took_back(e)) else { return Err(Refused::NothingToUndo) };
-            let Entry { before: Some(before), line } = spine.journal[at].clone() else { return Err(Refused::NothingToUndo) };
+            // The last change of Erle's still standing. A note of an earlier taking or putting
+            // back is passed over: it is no change itself.
+            let Some(at) = spine.standing() else { return Err(Refused::NothingToUndo) };
+            let Entry { before: Some(before), line, .. } = spine.journal[at].clone() else { return Err(Refused::NothingToUndo) };
             next.blocks = before;
             next.journal.remove(at);
             // What was taken back stays written down.
-            next.journal.push(Entry { line: format!("took back: {line}"), before: None });
+            next.journal.push(Entry { line: format!("{TOOK}{line}"), before: None, again: Some(spine.blocks.clone()) });
+            return Ok(next);
+        }
+        Op::Redo => {
+            let Some(at) = spine.journal.iter().rposition(|e| e.again.is_some()) else { return Err(Refused::NothingToRedo) };
+            let Entry { line, again: Some(again), .. } = next.journal.remove(at) else { return Err(Refused::NothingToRedo) };
+            let line = line.strip_prefix(TOOK).unwrap_or(&line).to_string();
+            next.blocks = again;
+            // The change is back where it was: after the last one standing, to be taken back again.
+            let after = next.standing().map_or(0, |at| at + 1);
+            next.journal.insert(after, Entry { line: line.clone(), before, again: None });
+            next.journal.push(Entry { line: format!("{PUT}{line}"), before: None, again: None });
             return Ok(next);
         }
     };
-    next.journal.push(Entry { line, before });
+    // Something new: what was taken back before it can no longer be put back over it.
+    next.journal.iter_mut().for_each(|e| e.again = None);
+    next.journal.push(Entry { line, before, again: None });
     Ok(next)
 }
 
@@ -518,6 +546,37 @@ mod tests {
             assert_eq!(s.blocks().len(), left);
         }
         assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo), "nothing is left to take back");
+    }
+
+    #[test]
+    fn redo_puts_back_exactly_what_undo_took_and_never_over_something_new() {
+        let s = three();
+        let cut = apply(&s, &Op::Cut { id: 1 }).unwrap();
+        assert_eq!(apply(&cut, &Op::Redo), Err(Refused::NothingToRedo), "nothing was taken back");
+        // All the way back and all the way forward, through what is kept on disk each time.
+        let kept = |s: Spine| Spine::kept(&s.keep()).unwrap();
+        let (mut now, mut seen) = (cut.clone(), vec![cut.blocks().to_vec()]);
+        while let Ok(back) = apply(&now, &Op::Undo) {
+            now = kept(back);
+            seen.push(now.blocks().to_vec());
+        }
+        assert_eq!(seen.len(), 5);
+        seen.pop();
+        while let Some(was) = seen.pop() {
+            now = kept(apply(&now, &Op::Redo).unwrap());
+            assert_eq!(now.blocks(), was);
+        }
+        assert_eq!(apply(&now, &Op::Redo), Err(Refused::NothingToRedo));
+        assert_eq!(now.journal().last().unwrap(), &"put back: cut 1 said, 4 words");
+        // And back once more: the change put back can be taken back like any other.
+        let back = apply(&now, &Op::Undo).unwrap();
+        assert_eq!(back.blocks(), s.blocks());
+        // Something new, by Erle or outside it, and there is nothing to put back.
+        assert_eq!(apply(&said(&back, "and the totals"), &Op::Redo), Err(Refused::NothingToRedo));
+        let outside = apply(&back, &Op::Absorb { markdown: back.markdown().replace("friday", "Friday") }).unwrap();
+        assert_eq!(apply(&outside, &Op::Redo), Err(Refused::NothingToRedo));
+        // Kept by an Erle that knew no redo.
+        assert!(Spine::kept(&s.keep().replace(",\"again\":null", "").replace("\"again\":null,", "")).is_some());
     }
 
     #[test]

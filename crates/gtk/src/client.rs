@@ -68,6 +68,7 @@ pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
 fn trouble(status: u16, body: &Value) -> String {
     match (status, body["error"].as_str().unwrap_or("")) {
         (503, "no editor") => "The editor is off. It sends your words to Anthropic, so it is you who turns it on.".into(),
+        (503, "no sign-in") => "Nobody is signed in to Anthropic on this laptop".into(),
         (503, "no folder") => "The service has not been told where your notes are".into(),
         (502, _) => "The editor did not answer".into(),
         (403, _) => "The service did not take the key".into(),

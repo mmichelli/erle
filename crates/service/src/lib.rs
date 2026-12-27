@@ -227,10 +227,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let started = std::time::Instant::now();
             let said = match reader.read(&editor::brief(&house), &words) {
                 Ok(said) => said,
-                Err(why) => {
-                    (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
-                    return refuse(StatusCode::BAD_GATEWAY, "editor");
-                }
+                Err(why) => return unread(app, &why),
             };
             let shown = editor::admit(&words, &said);
             (app.log)(format!("  edited   {}, {} suggested, {} shown, in {:.1}s", told(app, &words), said.len(), shown.len(), started.elapsed().as_secs_f32()));
@@ -364,6 +361,15 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
     answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
 }
 
+/// What the editor says when nobody has signed in to Anthropic here, or the key is not taken.
+pub const NO_SIGN_IN: &str = "no sign-in";
+
+/// The editor has not read it, and why: the writer can do something about a missing sign-in.
+fn unread(app: &App, why: &str) -> Response {
+    (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
+    if why == NO_SIGN_IN { refuse(StatusCode::SERVICE_UNAVAILABLE, NO_SIGN_IN) } else { refuse(StatusCode::BAD_GATEWAY, "editor") }
+}
+
 /// The editor reads a whole document. Each suggestion it is allowed belongs to one block.
 fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
     let Some(reader) = &app.editor else {
@@ -383,10 +389,7 @@ fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
     let started = std::time::Instant::now();
     let said = match reader.read(&editor::brief(&house), &doc.markdown()) {
         Ok(said) => said,
-        Err(why) => {
-            (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
-            return refuse(StatusCode::BAD_GATEWAY, "editor");
-        }
+        Err(why) => return unread(app, &why),
     };
     let shown = editor::admit_in(&blocks, &said);
     (app.log)(format!("  edited   a document, {} suggested, {} shown, in {:.1}s", said.len(), shown.len(), started.elapsed().as_secs_f32()));

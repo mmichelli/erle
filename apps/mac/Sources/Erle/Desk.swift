@@ -6,21 +6,27 @@ import AVFoundation
 enum Act: String, CaseIterable, Identifiable {
     case speak = "Document: Speak into it, or stop"
     case order = "Document: Order it, each part on one line, or read it again"
+    case editor = "Document: Suggest changes"
     case moveUp = "Part: Move up"
     case moveDown = "Part: Move down"
     case heading = "Part: Heading, a level deeper, or text again"
     case cut = "Part: Cut"
-    case accept = "Finding: Take the first offer"
-    case keepMine = "Finding: Keep mine"
-    case undo = "Undo Erle's last change"
+    case accept = "Offer: Take the first"
+    case keepMine = "Offer: Keep mine"
+    case undo = "Undo"
+    case redo = "Redo"
+    case next = "Go: Next document"
+    case previous = "Go: Previous document"
     case new = "New document"
     case folder = "Choose the folder your notes are in"
     case follow = "Keep this folder the same as another computer's"
+    case editorOff = "Editor: Turn it off"
     var id: String { rawValue }
     var keys: String {
         switch self {
         case .speak: return "⇧⌘Space"
         case .order: return "⇧⌘O"
+        case .editor: return "⇧⌘E"
         case .moveUp: return "⌥↑"
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
@@ -28,8 +34,11 @@ enum Act: String, CaseIterable, Identifiable {
         case .accept: return "⌘."
         case .keepMine: return "⇧⌘."
         case .undo: return "⌘Z"
+        case .redo: return "⇧⌘Z"
+        case .next: return "⇧⌘]"
+        case .previous: return "⇧⌘["
         case .new: return "⌘N"
-        case .folder, .follow: return ""
+        case .folder, .follow, .editorOff: return ""
         }
     }
 }
@@ -39,6 +48,15 @@ struct Offer: Equatable {
     let block: Block
     let found: Found
     let was: String
+    /// From the editor, and not from the checker.
+    var edited = false
+}
+
+/// What the editor suggests about one part, and what the part read when it was read.
+struct Edit: Equatable {
+    let block: Int
+    var text: String
+    var found: Found
 }
 
 @MainActor
@@ -46,7 +64,7 @@ final class Desk: ObservableObject {
     @Published var documents: [String] = []
     @Published var open: Doc? {
         didSet {
-            if oldValue?.name != open?.name { found = [:]; checked = [:] }
+            if oldValue?.name != open?.name { found = [:]; checked = [:]; editing = [] }
             Task { await check() }
         }
     }
@@ -60,6 +78,17 @@ final class Desk: ObservableObject {
     private var checking = false, again = false
     /// Words the writer said to keep as they are, for as long as the window is open.
     private var mine: Set<String> = []
+    /// What the editor suggested and the writer has not yet answered.
+    @Published private var editing: [Edit] = []
+    @Published var reading = false
+    @Published var editorOn = false
+    /// The part to bring into view.
+    @Published var showing: Int?
+    /// What is being typed in a part and is not yet kept: the document, the part, the words.
+    var typed: (name: String, block: Block, text: String)?
+    /// What was last sent for a part and is not yet answered. One is sent at a time.
+    private var sent: [Int: String] = [:]
+    private var sending: Task<Void, Never>?
     @Published var adding = ""
     /// Where a new paragraph is being typed: after this part, or -1 for the top of an empty page.
     @Published var fresh: Int?
@@ -86,6 +115,7 @@ final class Desk: ObservableObject {
             folder = URL(fileURLWithPath: kept)
         }
         server = Settings.read()["ERLE_SERVER"]
+        editorOn = Settings.read()["ERLE_EDITOR"] == "1"
         guard folder != nil else { return }
         Task { await serve() }
     }
@@ -106,12 +136,23 @@ final class Desk: ObservableObject {
             ask.addButton(withTitle: "Cancel")
             guard ask.runModal() == .alertFirstButtonReturn else { return }
         }
-        UserDefaults.standard.set(chosen.path, forKey: "folder")
-        folder = chosen
-        child?.terminate()
-        child = nil
-        open = nil
-        Task { await serve() }
+        Task {
+            await flush(leaving: true)
+            UserDefaults.standard.set(chosen.path, forKey: "folder")
+            folder = chosen
+            open = nil
+            await restart()
+        }
+    }
+
+    /// Start the service again, when the one before has let go of its port.
+    private func restart() async {
+        if let old = child {
+            child = nil
+            old.terminate()
+            while old.isRunning { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        await serve()
     }
 
     /// How many notes are in a folder and the folders in it. Hidden ones are not counted.
@@ -150,11 +191,11 @@ final class Desk: ObservableObject {
             let run = Process()
             run.executableURL = program
             var around = ProcessInfo.processInfo.environment
+            // Everything in the settings file, as the service has it on Linux.
+            for (name, value) in Settings.read() { around[name] = value }
             around["ERLE_KEY"] = key
             around["ERLE_PORT"] = String(port)
             around["ERLE_FOLDER"] = folder.path
-            around["ERLE_SERVER"] = Settings.read()["ERLE_SERVER"]
-            around["ERLE_SERVER_KEY"] = Settings.read()["ERLE_SERVER_KEY"]
             run.environment = around
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
@@ -163,6 +204,7 @@ final class Desk: ObservableObject {
             for _ in 0..<40 {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 if (try? await service.ask("/docs")) != nil { break }
+                if !run.isRunning { return }
             }
         }
         await list()
@@ -213,6 +255,7 @@ final class Desk: ObservableObject {
 
     func show(_ name: String, keep: Bool = false) async {
         guard let service else { return }
+        if !keep { await flush(leaving: true) }
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
             if doc != open { open = doc }
@@ -225,19 +268,21 @@ final class Desk: ObservableObject {
 
     /// One change, asked of the service. `was` is what the part read when it was seen here,
     /// so that nothing changed elsewhere is written over.
-    func change(_ change: [String: Any], was: String? = nil, then: Int? = nil) async {
-        guard let service, let name = open?.name else { return }
+    func change(_ change: [String: Any], in document: String? = nil, was: String? = nil, then: Int? = nil) async {
+        guard let service, let name = document ?? open?.name else { return }
         var body: [String: Any] = ["name": name, "change": change]
         if let was { body["was"] = was }
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc/change", body))
+            // Another document may have been opened meanwhile. This one is written all the same.
+            guard open?.name == name else { return }
             open = doc
             if doc.beside == true { tell("That part had changed. Yours is beside it") }
             if let then { selected = then }
             seen = await listing()?.changed?[name]
         } catch {
             tell((error as? Trouble)?.why ?? "It could not be changed")
-            await show(name, keep: true)
+            if open?.name == name { await show(name, keep: true) }
         }
     }
 
@@ -271,20 +316,144 @@ final class Desk: ObservableObject {
         } while again
     }
 
-    /// The first thing found in the part the caret is in. One at a time.
+    /// The first of the editor's suggestions still about words that stand, or the first thing
+    /// found in the part the caret is in. One at a time.
     var offer: Offer? {
+        for edit in editing {
+            if let block = open?.blocks.first(where: { $0.id == edit.block }), block.text == edit.text {
+                return Offer(block: block, found: edit.found, was: Desk.words(edit.text, edit.found.start, edit.found.end), edited: true)
+            }
+        }
         guard let id = writing, let block = open?.blocks.first(where: { $0.id == id }), checked[id] == block.text, let first = found[id]?.first else { return nil }
         return Offer(block: block, found: first, was: Desk.words(block.text, first.start, first.end))
     }
 
+    /// What to mark in a part: what was found, and the editor's suggestion while it is offered.
+    func marks(_ block: Block) -> [Found] {
+        let all = found[block.id] ?? []
+        guard let offer, offer.edited, offer.block.id == block.id else { return all }
+        let apart = all.filter { $0.end <= offer.found.start || $0.start >= offer.found.end }
+        return (apart + [offer.found]).sorted { $0.start < $1.start }
+    }
+
     func take(_ fix: String) {
         guard let offer else { return }
+        if offer.edited {
+            Task { await accept(offer, fix) }
+            return
+        }
         let text = Desk.words(offer.block.text, 0, offer.found.start) + fix + Desk.words(offer.block.text, offer.found.end, offer.block.text.unicodeScalars.count)
         Task { await change(["rework": ["id": offer.block.id, "text": text, "kind": "by hand"]], was: offer.block.text) }
     }
 
+    /// The editor's words go in, and are marked as the editor's. Its other suggestions about the
+    /// same part are about the part as it reads now.
+    private func accept(_ offer: Offer, _ fix: String) async {
+        guard let service, let name = open?.name else { return }
+        let body: [String: Any] = ["name": name, "block": offer.block.id, "start": offer.found.start, "end": offer.found.end, "was": offer.was, "offer": fix]
+        do {
+            let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc/accept", body))
+            guard open?.name == name else { return }
+            let now = doc.blocks.first { $0.id == offer.block.id }?.text ?? ""
+            let by = now.unicodeScalars.count - offer.block.text.unicodeScalars.count
+            editing = editing.compactMap { edit in
+                guard edit.block == offer.block.id, edit.text == offer.block.text else { return edit }
+                if edit.found.start < offer.found.end && edit.found.end > offer.found.start || edit.found == offer.found { return nil }
+                let on = edit.found.start >= offer.found.end ? by : 0
+                return Edit(block: edit.block, text: now, found: edit.found.moved(on))
+            }
+            open = doc
+            showing = self.offer?.edited == true ? self.offer?.block.id : nil
+            seen = await listing()?.changed?[name]
+        } catch {
+            tell((error as? Trouble)?.why ?? "It could not be changed")
+            await show(name, keep: true)
+        }
+    }
+
+    /// Ask the editor to read the document. The first time, the writer says whether it may.
+    private func suggest() async {
+        guard let name = open?.name, !reading else { return }
+        await flush(leaving: false)
+        if !editorOn {
+            guard await turnOn(name) else { return }
+        }
+        guard let asked = open, asked.name == name else { return }
+        reading = true
+        defer { reading = false }
+        do {
+            let all: [Suggestion]
+            do {
+                all = try await read(name)
+            } catch let trouble as Trouble where trouble.why == Service.noSignIn {
+                // Asked for only when it is needed: `ant auth login` is found by itself.
+                guard child != nil, let key = askKey() else { throw trouble }
+                Settings.set("ANTHROPIC_API_KEY", key)
+                await restart()
+                all = try await read(name)
+            }
+            guard open?.name == name else { return }
+            editing = all.compactMap { one in
+                guard let text = asked.blocks.first(where: { $0.id == one.block })?.text else { return nil }
+                return Edit(block: one.block, text: text, found: Found(start: one.start, end: one.end, kind: one.sort, why: one.why, offers: one.offers))
+            }
+            if editing.isEmpty { tell("Nothing to suggest") }
+            showing = offer?.edited == true ? offer?.block.id : nil
+        } catch {
+            tell((error as? Trouble)?.why ?? "The editor did not answer")
+        }
+    }
+
+    private func read(_ name: String) async throws -> [Suggestion] {
+        struct Read: Decodable { let suggestions: [Suggestion] }
+        guard let service else { throw Trouble(why: "Erle's service is not running") }
+        return try JSONDecoder().decode(Read.self, from: try await service.ask("/doc/edit", ["name": name])).suggestions
+    }
+
+    /// The editor sends the document to Anthropic, so the writer turns it on, once.
+    private func turnOn(_ name: String) async -> Bool {
+        let ask = NSAlert()
+        ask.messageText = "Send “\(name)” to Anthropic?"
+        ask.informativeText = "The editor reads there. A document goes when you press Suggest."
+        ask.addButton(withTitle: "Send")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn else { return false }
+        guard child != nil else {
+            tell("Turn the editor on where Erle's service was started")
+            return false
+        }
+        Settings.set("ERLE_EDITOR", "1")
+        await restart()
+        editorOn = child?.isRunning == true
+        // A sign-in that is there and cannot be used stops the service: go on without the editor.
+        if !editorOn {
+            tell(Service.noSignIn)
+            Settings.set("ERLE_EDITOR", nil)
+            await restart()
+        }
+        return editorOn
+    }
+
+    private func askKey() -> String? {
+        let ask = NSAlert()
+        ask.messageText = "Your Anthropic key"
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        ask.accessoryView = field
+        ask.addButton(withTitle: "Use it")
+        ask.addButton(withTitle: "Cancel")
+        ask.window.initialFirstResponder = field
+        guard ask.runModal() == .alertFirstButtonReturn else { return nil }
+        let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty || key.contains("\n") ? nil : key
+    }
+
     func keep() {
         guard let offer else { return }
+        if offer.edited {
+            editing.removeAll { $0.block == offer.block.id && $0.found == offer.found }
+            showing = self.offer?.edited == true ? self.offer?.block.id : nil
+            return
+        }
         mine.insert(offer.was)
         for (id, all) in found {
             guard let text = checked[id] else { continue }
@@ -299,6 +468,12 @@ final class Desk: ObservableObject {
         selected = blocks[at].id
     }
 
+    /// The document `by` places on in the list.
+    private func step(_ by: Int) async {
+        guard let name = open?.name, let at = documents.firstIndex(of: name), documents.indices.contains(at + by) else { return }
+        await show(documents[at + by])
+    }
+
     func run(_ act: Act) {
         Task { await perform(act) }
     }
@@ -307,6 +482,14 @@ final class Desk: ObservableObject {
         switch act {
         case .speak: await speak()
         case .order: ordering.toggle()
+        case .editor: await suggest()
+        case .editorOff:
+            Settings.set("ERLE_EDITOR", nil)
+            editorOn = false
+            editing = []
+            await restart()
+        case .next: await step(1)
+        case .previous: await step(-1)
         case .new: break
         case .folder: choose()
         case .follow:
@@ -319,7 +502,10 @@ final class Desk: ObservableObject {
         case .keepMine:
             guard offer != nil else { return tell("Nothing is offered") }
             keep()
-        case .undo: await change(["undo": [String: Any]()])
+        case .undo, .redo:
+            await flush(leaving: false)
+            let what = act == .undo ? "undo" : "redo"
+            await change([what: [String: Any]()])
         case .moveUp, .moveDown:
             guard let blocks = open?.blocks, let part, let at = blocks.firstIndex(of: part) else { return tell("Select a part first") }
             // After the one before the one before it, or after the next.
@@ -341,12 +527,38 @@ final class Desk: ObservableObject {
         }
     }
 
-    /// The page is the field: what was typed in a part is kept when the caret leaves it.
-    func rewrite(_ block: Block, _ typed: String) {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text != block.text else { return }
+    /// The page is the field: what was typed in a part is kept when the typing pauses or the
+    /// caret leaves it, in the document it was typed in. One at a time, in order: words typed
+    /// before the last ones are answered are about those, and not about what stood before them.
+    func rewrite(_ block: Block, _ words: String, in name: String) {
+        typed = nil
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let was = sent[block.id] ?? block.text
+        guard text != was else { return }
+        sent[block.id] = text
         let change: [String: Any] = text.isEmpty ? ["cut": ["id": block.id]] : ["rework": ["id": block.id, "text": text, "kind": "by hand"]]
-        Task { await self.change(change, was: block.text) }
+        let before = sending
+        sending = Task {
+            await before?.value
+            await self.change(change, in: name, was: was)
+            if self.sent[block.id] == text { self.sent[block.id] = nil }
+        }
+    }
+
+    /// Keep what is being typed before something else is done. An emptied part is cut only when
+    /// the caret leaves it.
+    private func flush(leaving: Bool) async {
+        if let typed, leaving || !typed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rewrite(typed.block, typed.text, in: typed.name)
+        }
+        await sending?.value
+        let new = adding.trimmingCharacters(in: .whitespacesAndNewlines)
+        if leaving, !landing, let at = fresh, !new.isEmpty {
+            adding = ""
+            fresh = nil
+            let after: Any = at >= 0 ? at : NSNull()
+            await change(["add": ["after": after, "level": 0, "text": new, "kind": "by hand"]])
+        }
     }
 
     /// Keep the new paragraph. `stay`: Return was pressed, so the caret goes on to the next one.

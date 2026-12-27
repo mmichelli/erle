@@ -60,12 +60,14 @@ A change is one of:
 {"promote": {"id": 3, "level": 2}}
 {"cut":     {"id": 3}}
 {"undo":    {}}
+{"redo":    {}}
 ```
 
 `after: null`, or no `after`, is first: after the note's properties, if it has them. The
 properties are not changed from here ("the note's properties are changed in the note itself"). Refusals, as the screen can show them: "you changed that
 by hand", "that would bring a word you did not say", "that is not there any more", "there is
-nothing of Erle's to take back", "there is nothing to put there".
+nothing of Erle's to take back", "there is nothing to put back", "there is nothing to put there".
+`redo` puts back what `undo` took, as long as nothing else has changed since.
 
 ## Checking and the editor
 
@@ -79,7 +81,8 @@ nothing of Erle's to take back", "there is nothing to put there".
 `start` and `end` count characters, inside the text or inside the block. `sort` is `correction`,
 `query`, `word` or `order`. A query's `offers` are possible answers and may be none.
 
-The editor is off unless `ERLE_EDITOR=1`: 503 `no editor`. It is the one request that sends
+The editor is off unless `ERLE_EDITOR=1`: 503 `no editor`. With nobody signed in to Anthropic, or a
+key it does not take: 503 `no sign-in`. It is the one request that sends
 words off the laptop. `/doc/accept` is refused with 409 if the words at that place are no longer
 `was`, so a suggestion made about an older text cannot land on a newer one.
 
