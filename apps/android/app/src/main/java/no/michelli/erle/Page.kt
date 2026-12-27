@@ -205,6 +205,8 @@ class Page : AppCompatActivity() {
 
     private fun asks() {
         if (ink.on) drafted()
+        // The laptop may have changed the page since the last answers: the next are fitted in with those.
+        keepAsks()
         untouched = true
         Asks.send(this, name)
     }
