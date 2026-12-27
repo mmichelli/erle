@@ -140,14 +140,20 @@ async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
     });
     let ears = tokio::net::TcpListener::bind(at).await.unwrap();
     tokio::spawn(async move { axum::serve(ears, Router::new().route("/hear", listens)).await.unwrap() });
-    let wanted = "First.\n\nSaid 1.\n\nSaid 2.\n\nLast.\n\nSaid 3.\n";
+    // Somebody writes at the end meanwhile: it was said before that, and stands before it.
+    std::fs::write(here.join("Plan.md"), "First.\n\nLast.\n\nTyped.\n").unwrap();
+    let wanted = "First.\n\nSaid 1.\n\nSaid 2.\n\nLast.\n\nSaid 3.\n\nTyped.\n";
+    let note = || std::fs::read_to_string(here.join("Plan.md")).unwrap();
     for _ in 0..60 {
-        if std::fs::read_to_string(here.join("Plan.md")).unwrap() == wanted {
-            return;
+        if note() == wanted {
+            break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    panic!("{}", std::fs::read_to_string(here.join("Plan.md")).unwrap());
+    assert_eq!(note(), wanted);
+    // The caret is where it was, and what is said now goes after what landed there.
+    assert_eq!(say(&laptop, "/doc/say?name=Plan&after=0&later=1", &[1; 4000]).await.0, 200);
+    assert_eq!(note(), wanted.replace("Said 2.", "Said 2.\n\nSaid 4."));
 }
 
 fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

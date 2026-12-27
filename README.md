@@ -14,7 +14,7 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 | part | state |
 |---|---|
 | The laptop end of dictation (`/say`, `/transcribe`, `/type`, `/bobby`, handing out the app) | in Rust, here |
-| What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder, whose words they are, what is suggested) | checked, broken on purpose, and tried on the real service |
+| What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder, whose words they are, what is suggested, what is said while nothing can hear it) | checked, broken on purpose, and tried on the real service |
 | The documents, the checker, the editor, undo, an assistant's tools (`crates/`) | in Rust, here |
 | The laptop app | Linux. Windows: an installer that asks nothing, with the service in it, built and tried on every push (`packaging/windows`), not signed. Mac: `apps/mac`, with the editor, built and tried on every push, not signed |
 | Two computers, one folder | a computer that is not the server follows it, both ways, every note (`docs/api.md`) |

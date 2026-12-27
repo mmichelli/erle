@@ -122,6 +122,15 @@ SUGGEST = [
  ("what was written while it read is taken as read", "    /\\ UNCHANGED <<model, read, flight, slips, edits, down, asked, turns>>", "    /\\ read' = (IF flight # <<>> THEN read \\cup {fresh} ELSE read)\n    /\\ UNCHANGED <<model, flight, slips, edits, down, asked, turns>>", {"InTheEnd", "AnsweredInTheEnd"}),
 ]
 
+HELD = [
+ ("what is held is thrown away once it was tried", "held' = Append(held, [n |-> n', after |-> after])", "held' = held", {"SaidOnce"}),
+ ("it lands and is held as well", "held # <<>> /\\ held' = Tail(held)", "held # <<>> /\\ held' = held", {"SaidOnce", "InTheEnd", "AnsweredInTheEnd"}),
+ ("the next goes to the same place as the one before it", "Past(after) == IF after \\in DOMAIN moved /\\ In(doc, moved[after]) THEN Past(moved[after]) ELSE after", "Past(after) == after", {"InOrder"}),
+ ("the last one held lands first", "one == Head(held)  after", "one == held[Len(held)]  after", {"SaidOnce", "InOrder"}),
+ ("the end is where the document ends when it lands", "ELSE IF doc = <<>> THEN First ELSE doc[Len(doc)]", "ELSE End", {"InOrder"}),
+ ("the caret stays before what was said", "caret' = (IF caret = End THEN End ELSE n')", "caret' = caret", {"InOrder"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
@@ -146,7 +155,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Held", HELD))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

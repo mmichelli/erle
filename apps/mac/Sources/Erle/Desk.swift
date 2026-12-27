@@ -661,7 +661,11 @@ final class Desk: ObservableObject {
                 let said = try await service.ask("/doc/say?name=\(Service.percent(name))\(after)&later=1", recording: heard)
                 if (try? JSONDecoder().decode(Later.self, from: said)) != nil { return tell("Not heard yet") }
                 let doc = try JSONDecoder().decode(Doc.self, from: said)
-                if open?.name == name { open = doc }
+                guard open?.name == name else { return }
+                // The place moves on, so that what is said next goes after this.
+                let new = doc.blocks.map(\.id).max()
+                if selected != nil, new != open?.blocks.map(\.id).max() { selected = new }
+                open = doc
             } catch {
                 tell((error as? Trouble)?.why ?? "Nothing was heard")
             }

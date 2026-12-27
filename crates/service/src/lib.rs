@@ -336,9 +336,9 @@ fn asked(query: &str, key: &str) -> Option<String> {
 }
 
 /// A recording, said into a document: heard, tidied if every word of the tidying was said, and
-/// added as a block after `after`, or at the end. Nothing is typed. The document as it is now, or
-/// the answer that says why nothing was added.
-fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8]) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
+/// added as a block after `after`, or first. Nothing is typed. The document as it is now, or the
+/// answer that says why nothing was added.
+fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
     use erle_core::spine::{Kind, Op};
     let (Some(root), Some(name)) = (&app.folder, asked(query, "name")) else {
         return Err(refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" }));
@@ -365,18 +365,22 @@ fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8]) -> Result<Re
     let kind = if written == heard { Kind::Said } else { Kind::Repaired };
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
-    let after = match after {
-        Some(id) => Some(id),
-        None => match folder.open(&name) {
-            Ok(doc) => doc.blocks().last().map(|b| b.id),
-            Err(_) => None, // the change below says what is wrong
-        },
-    };
+    // After the part it was said after, or if that is gone, at the end. A document that cannot be
+    // read is told of by the change below.
+    let doc = folder.open(&name).unwrap_or_default();
+    let stands = |id: u32| doc.blocks().iter().any(|b| b.id == id);
+    let after = hearing::past(root, &name, after, stands).filter(|id| stands(*id)).or_else(|| after.and(doc.blocks().last().map(|b| b.id)));
     if let Err(vault::Trouble::Folder(why)) = folder.heard(&(app.now)(), &heard) {
         (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
     }
     (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
-    Ok(folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
+    let done = folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)());
+    if let (true, Ok(now)) = (held, &done) {
+        if let Some(new) = now.blocks().iter().map(|b| b.id).max() {
+            hearing::landed(root, &name, after, new);
+        }
+    }
+    Ok(done)
 }
 
 /// The server's editor for a computer that follows one: it is set up there, once. Else its own.

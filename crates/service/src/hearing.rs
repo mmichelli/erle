@@ -7,7 +7,7 @@ use crate::{asked, json, refuse, say_into, App};
 use axum::http::StatusCode;
 use axum::response::Response;
 use erle_core::pipe::{Cleaner, Recogniser};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -42,12 +42,14 @@ fn said(answer: Option<(u16, serde_json::Value)>, key: &str) -> Option<String> {
     answer.filter(|(code, _)| *code == 200)?.1.get(key)?.as_str().map(String::from)
 }
 
-/// A recording that nothing could hear yet, and where its words go.
+/// A recording that nothing could hear yet, and the part its words go after: none is first. What
+/// this promises is in spec/Held.tla.
+#[derive(Clone)]
 struct Waiting {
     app: Arc<App>,
     query: String,
     after: Option<u32>,
-    raw: Vec<u8>,
+    raw: Arc<Vec<u8>>,
 }
 
 /// They are held in memory and never on the disk, so they are gone if the service ends first.
@@ -56,22 +58,44 @@ static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
 /// Together no more than this is held: more than an hour of speech.
 const MOST: usize = 150_000_000;
 
+/// Where what was held for a place came to stand: in which document, after what, and as what.
+type Landed = (PathBuf, String, Option<u32>, u32);
+static LANDED: Mutex<Vec<Landed>> = Mutex::new(Vec::new());
+
+/// The place to stand, past what was held for the same place and stands there already.
+pub fn past(root: &Path, name: &str, mut after: Option<u32>, stands: impl Fn(u32) -> bool) -> Option<u32> {
+    let landed = LANDED.lock().unwrap_or_else(PoisonError::into_inner);
+    // What is new has a higher number than what it stands after, so this ends.
+    while let Some((.., new)) = landed.iter().find(|(r, n, a, new)| (r.as_path(), n.as_str(), *a) == (root, name, after) && after < Some(*new) && stands(*new)) {
+        after = Some(*new);
+    }
+    after
+}
+
+pub fn landed(root: &Path, name: &str, after: Option<u32>, new: u32) {
+    let mut landed = LANDED.lock().unwrap_or_else(PoisonError::into_inner);
+    landed.retain(|(r, n, a, _)| (r.as_path(), n.as_str(), *a) != (root, name, after));
+    landed.push((root.to_path_buf(), name.to_string(), after, new));
+}
+
 /// A recording said into a document. With `later=1` it is held if nothing can hear it now, and
 /// said into the document once something can.
 pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
+    let name = asked(query, "name").unwrap_or_default();
     let after = match asked(query, "after").map(|a| a.parse::<u32>()) {
         Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "after"),
         Some(Ok(id)) => Some(id),
-        None => None,
+        // The end is where the document ends as this is said, not when it is heard.
+        None => app.folder.as_ref().and_then(|root| crate::vault::Vault { root: root.clone() }.open(&name).ok()?.blocks().last().map(|b| b.id)),
     };
-    match say_into(app, query, after, &raw) {
-        Ok(done) => crate::answer(app, "say", &asked(query, "name").unwrap_or_default(), done),
+    match say_into(app, query, after, &raw, false) {
+        Ok(done) => crate::answer(app, "say", &name, done),
         Err(why) if why.status() == StatusCode::SERVICE_UNAVAILABLE && app.folder.is_some() && asked(query, "later").as_deref() == Some("1") => {
             let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
             if waiting.iter().map(|w| w.raw.len()).sum::<usize>() + raw.len() > MOST {
                 return why;
             }
-            waiting.push(Waiting { app: app.clone(), query: query.to_string(), after, raw });
+            waiting.push(Waiting { app: app.clone(), query: query.to_string(), after, raw: Arc::new(raw) });
             if waiting.len() == 1 {
                 std::thread::spawn(until_heard);
             }
@@ -83,32 +107,19 @@ pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
 
 /// The oldest first, until none is left.
 fn until_heard() {
-    let mut pause = Duration::from_secs(2);
+    const SOON: Duration = Duration::from_secs(2);
+    let mut pause = SOON;
     loop {
         std::thread::sleep(pause);
-        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(Waiting { app, query, after, raw }) = waiting.first().map(|w| Waiting { app: w.app.clone(), query: w.query.clone(), after: w.after, raw: w.raw.clone() }) else { return };
-        drop(waiting);
-        let said = match say_into(&app, &query, after, &raw) {
-            // The part it was to stand after was cut meanwhile: at the end, then.
-            Ok(Err(_)) if after.is_some() => say_into(&app, &query, None, &raw),
-            said => said,
-        };
-        if said.as_ref().is_err_and(|why| why.status() == StatusCode::SERVICE_UNAVAILABLE) {
-            pause = (pause * 2).min(Duration::from_secs(30));
+        let first = WAITING.lock().unwrap_or_else(PoisonError::into_inner).first().cloned();
+        let Some(Waiting { app, query, after, raw }) = first else { return };
+        if say_into(&app, &query, after, &raw, true).is_err_and(|why| why.status() == StatusCode::SERVICE_UNAVAILABLE) {
+            pause = (pause * 2).min(SOON * 15);
             continue;
         }
-        pause = Duration::from_millis(1);
-        waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
+        pause = Duration::ZERO;
+        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
         waiting.remove(0);
-        // What was said next into the same place goes after this, not before it.
-        if let Ok(Ok(doc)) = said {
-            let new = doc.blocks().iter().map(|b| b.id).max();
-            let name = asked(&query, "name");
-            for next in waiting.iter_mut().filter(|w| Arc::ptr_eq(&w.app, &app) && w.after.is_some() && w.after == after && asked(&w.query, "name") == name) {
-                next.after = new;
-            }
-        }
         if waiting.is_empty() {
             return;
         }
