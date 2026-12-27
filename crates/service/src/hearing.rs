@@ -59,7 +59,7 @@ static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
 /// Whether somebody is trying to have them heard.
 static RUNS: Mutex<bool> = Mutex::new(false);
 
-/// Together no more than this is held: more than an hour of speech.
+/// No more than this is held for one person: more than an hour of speech.
 const MOST: usize = 150_000_000;
 
 /// Where what was held for a place came to stand: in which document, after what, and as what.
@@ -96,7 +96,7 @@ pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
         Ok(done) => crate::answer(app, "say", &name, done),
         Err(why) if why.status() == StatusCode::SERVICE_UNAVAILABLE && app.folder.is_some() && asked(query, "later").as_deref() == Some("1") => {
             let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
-            if waiting.iter().map(|w| w.raw.len()).sum::<usize>() + raw.len() > MOST {
+            if waiting.iter().filter(|w| w.app.folder == app.folder).map(|w| w.raw.len()).sum::<usize>() + raw.len() > MOST {
                 return why;
             }
             waiting.push(Waiting { app: app.clone(), query: query.to_string(), after, raw: Arc::new(raw) });
@@ -125,24 +125,41 @@ enum Went {
     Down,
 }
 
-/// The oldest one is tried.
+/// The oldest one of each person is tried, until one of them can be heard: what is wrong with
+/// one person's folder is not to keep another waiting.
 fn oldest() -> Option<Went> {
-    let Waiting { app, query, after, raw } = WAITING.lock().unwrap_or_else(PoisonError::into_inner).first().cloned()?;
+    let mut firsts: Vec<Waiting> = Vec::new();
+    for one in WAITING.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        if !firsts.iter().any(|w| w.app.folder == one.app.folder) {
+            firsts.push(one.clone());
+        }
+    }
+    let mut went = None;
+    for one in firsts {
+        went = Some(tried(one));
+        if !matches!(went, Some(Went::Not)) {
+            break;
+        }
+    }
+    went
+}
+
+fn tried(Waiting { app, query, after, raw }: Waiting) -> Went {
     let wait = match say_into(&app, &query, after, &raw, true) {
         Err(why) => why.status() == StatusCode::SERVICE_UNAVAILABLE,
         Ok(Err(Trouble::Folder(_))) => true,
         // Deleted since, or called something else. What was said is not lost with it.
         Ok(Err(Trouble::NotThere)) => match anew(&app, &query) {
-            Ok(()) => return Some(Went::Again),
+            Ok(()) => return Went::Again,
             Err(why) => matches!(why, Trouble::Folder(_)),
         },
         Ok(_) => false,
     };
     if wait {
-        return Some(Went::Not);
+        return Went::Not;
     }
-    WAITING.lock().unwrap_or_else(PoisonError::into_inner).remove(0);
-    Some(Went::Down)
+    WAITING.lock().unwrap_or_else(PoisonError::into_inner).retain(|w| !Arc::ptr_eq(&w.raw, &raw));
+    Went::Down
 }
 
 /// The oldest first, until none is left.
@@ -208,10 +225,44 @@ mod tests {
         (*seed >> 33) as usize % sides
     }
 
+    /// What waits is one list for the program, so these take turns.
+    static ALONE: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn what_is_wrong_with_one_persons_recording_keeps_no_other_waiting() {
+        let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let disk = tempfile::tempdir().unwrap();
+        let person = |name: &str, hears: bool| {
+            let folder = disk.path().join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("Plan.md"), "First.\n").unwrap();
+            Arc::new(App {
+                key: "k".into(), max_upload: 100_000, log_text: false, names: folder.join("Style sheet.md"), apk: "none".into(), here: String::new(),
+                decoder: Arc::new(Whole), ears: Arc::new(Can(AtomicBool::new(hears))), cleaner: Arc::new(Same), keys: Arc::new(NoKeys), assistant: None, editor: None,
+                house: "none".into(), folder: Some(folder), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log: Arc::new(|_| {}), people: None,
+            })
+        };
+        let (kari, ola) = (person("Kari", false), person("Ola", true));
+        let wait = |app: &Arc<App>, n: u8| {
+            let mut raw = vec![0; 3000];
+            raw[2999] = n;
+            WAITING.lock().unwrap().push(Waiting { app: app.clone(), query: "name=Plan".into(), after: Some(1), raw: Arc::new(raw) });
+        };
+        wait(&kari, 1);
+        wait(&ola, 2);
+        wait(&ola, 3);
+        assert!(matches!(oldest(), Some(Went::Down)) && matches!(oldest(), Some(Went::Down)));
+        assert!(matches!(oldest(), Some(Went::Not)));
+        let read = |name: &str| std::fs::read_to_string(disk.path().join(name).join("Plan.md")).unwrap();
+        assert!(read("Ola").contains("number 2") && read("Ola").contains("number 3") && !read("Kari").contains("number"));
+        WAITING.lock().unwrap().clear();
+    }
+
     /// Whatever is said, cut and typed while something to hear with comes and goes, the promises
     /// of spec/Held.tla hold.
     #[test]
     fn whatever_is_said_while_nothing_can_hear_the_code_keeps_what_the_spec_promises() {
+        let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         for start in 0..60 {
             let mut seed = start;
             let disk = tempfile::tempdir().unwrap();
@@ -222,7 +273,7 @@ mod tests {
             let app = Arc::new(App {
                 key: "k".into(), max_upload: 100_000, log_text: false, names: disk.path().join("Style sheet.md"), apk: "none".into(), here: String::new(),
                 decoder: Arc::new(Whole), ears: can.clone(), cleaner: Arc::new(Same), keys: Arc::new(NoKeys), assistant: None, editor: None,
-                house: "none".into(), folder: Some(vault.root.clone()), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log,
+                house: "none".into(), folder: Some(vault.root.clone()), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log, people: None,
             });
             let doc = || vault.open("Plan").unwrap_or_default();
             // Which part each was said after and in which turn, and the parts that were cut.

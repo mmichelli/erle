@@ -14,7 +14,7 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 | part | state |
 |---|---|
 | The laptop end of dictation (`/say`, `/transcribe`, `/type`, `/bobby`, handing out the app) | in Rust, here |
-| What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder, whose words they are, what is suggested, what is said while nothing can hear it) | checked, broken on purpose, and tried on the real service |
+| What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder, whose words they are, what is suggested, what is said while nothing can hear it, several people on one server) | checked, broken on purpose, and tried on the real service |
 | The documents, the checker, the editor, undo, an assistant's tools (`crates/`) | in Rust, here |
 | The laptop app | Linux. Windows: an installer that asks nothing, with the service in it, built and tried on every push (`packaging/windows`), not signed. Mac: `apps/mac`, with the editor, built and tried on every push, not signed |
 | Two computers, one folder | a computer that is not the server follows it, both ways, every note (`docs/api.md`) |
@@ -53,6 +53,21 @@ To have it running whenever you are logged in, see `packaging/linux/erle.service
 plain HTTP: over Tailscale or WireGuard the transport is already encrypted. Anywhere else, the key
 and your voice would be on the wire in clear.
 
+## Several people
+
+```sh
+erle add Kari
+```
+
+That prints a key for Kari, who signs in on their phone and computers with it and the server's
+address. Kari has their own notes, style sheet and brief to the editor, in
+`~/.local/share/erle/people/Kari`, and shares the recogniser, the cleaner and the editor. A guest's
+key types nothing on the server and changes none of its settings. `erle remove Kari` takes the key
+back and leaves the notes; `erle people` says who has one. The server is not restarted for any of it.
+
+Whoever owns the server can read what is on its disk, and what a guest asks the editor to read goes
+to the model the owner chose.
+
 ## What it promises
 
 `spec/Erle.tla` says it exactly; `crates/service/tests/promises.rs` tries each on the real code.
@@ -70,6 +85,9 @@ and your voice would be on the wire in clear.
 9. **Answered in the end.** Every request gets an answer.
 10. **Not into a lock.** Nothing is typed while the screen is locked; the words go to the clipboard.
     Hyprland is asked, and elsewhere logind. A desktop that does not tell logind is not noticed.
+
+11. **Apart.** What a guest writes is in their own folder, only the owner reaches the owner's
+    computer, and a key that was taken back opens nothing (`spec/People.tla`).
 
 What it does not promise: anything once somebody else has the key, a screen that locks while a
 sentence is being typed, and a recording on disk when the service is killed in the middle of one.

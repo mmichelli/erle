@@ -6,6 +6,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use erle_core::pipe::{Cleaner, Keys, Recogniser};
 use erle_core::typing::Landed;
+use erle_service::people::People;
 use erle_service::{router, App, Assistant, Decoder};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -121,6 +122,7 @@ fn desk(s: Setup) -> Desk {
         near: None,
         now: Arc::new(|| "2026-12-26 10:55".to_string()),
         log: Arc::new(move |line| log.log.lock().unwrap().push(line)),
+        people: Some(Arc::new(People::new(around.disk.path().join("people"), around.disk.path().join("folders"), None))),
     });
     Desk { seen, around, app }
 }
@@ -143,7 +145,7 @@ impl Desk {
 
     /// Recordings on disk right now. The names table is not one.
     fn recordings(&self) -> usize {
-        std::fs::read_dir(self.around.disk.path()).unwrap().filter(|f| !["names.txt", "Notes"].contains(&f.as_ref().unwrap().file_name().to_str().unwrap())).count()
+        std::fs::read_dir(self.around.disk.path()).unwrap().filter(|f| !["names.txt", "Notes", "people", "folders"].contains(&f.as_ref().unwrap().file_name().to_str().unwrap())).count()
     }
 
     fn typed(&self) -> Vec<String> {
@@ -1159,4 +1161,111 @@ async fn an_edit_from_the_phone_lands_in_the_note_and_writes_over_nothing_that_c
     // Cutting a part that no longer reads as the phone saw it is refused.
     let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Doc", "was": "Second part here.", "change": {"cut": {"id": second}}})).await;
     assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("changed")));
+}
+
+// ---- several people: spec/People.tla ----
+
+impl Desk {
+    fn people(&self) -> &People {
+        self.app.people.as_deref().unwrap()
+    }
+
+    async fn asks(&self, path: &str, key: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let (code, body) = self.post(path, Some(key), body.to_string().into_bytes()).await;
+        (code, serde_json::from_str(&body).unwrap_or_default())
+    }
+}
+
+/// Every path the service answers, as it says so itself.
+fn every_path() -> Vec<String> {
+    let code = include_str!("../src/lib.rs");
+    let list = code.split("(&Method::POST, ").nth(1).unwrap().split(") =>").next().unwrap();
+    list.split('"').filter(|s| s.starts_with('/')).map(String::from).collect()
+}
+
+#[tokio::test]
+async fn what_each_person_writes_is_in_their_own_folder_alone() {
+    let d = desk(Setup::default());
+    d.people().add("Kari", "karis").unwrap();
+    d.people().add("Ola", "olas").unwrap();
+    for (key, words) in [("right", "The owner's words."), ("karis", "What Kari wrote."), ("olas", "What Ola wrote.")] {
+        assert_eq!(d.asks("/follow/write", key, serde_json::json!({"name": "Plan", "was": "", "now": words})).await.0, StatusCode::OK);
+    }
+    for (key, words) in [("right", "The owner's words."), ("karis", "What Kari wrote."), ("olas", "What Ola wrote.")] {
+        assert_eq!(d.asks("/follow/text", key, serde_json::json!({"name": "Plan"})).await.1["text"], words);
+        assert_eq!(d.asks("/doc", key, serde_json::json!({"name": "Plan"})).await.1["note"].as_str().unwrap().trim(), words);
+        assert_eq!(d.asks("/docs", key, serde_json::json!({})).await.1["documents"], serde_json::json!(["Plan"]));
+        let found = d.asks("/docs/find", key, serde_json::json!({"words": "wrote"})).await.1["found"].to_string();
+        assert_eq!((found.contains("Kari"), found.contains("Ola")), (key == "karis", key == "olas"), "{found}");
+    }
+    for name in ["../Ola/Plan", "../../Notes/Plan", "/etc/hostname"] {
+        for path in ["/doc", "/follow/text", "/follow/write"] {
+            assert_ne!(d.asks(path, "karis", serde_json::json!({"name": name, "was": "", "now": "x"})).await.0, StatusCode::OK, "{path} {name}");
+        }
+    }
+    // Another's state of things tells nobody anything about their folder.
+    let karis = d.asks("/docs", "karis", serde_json::json!({})).await.1["state"].clone();
+    let told = d.asks("/docs", "olas", serde_json::json!({"state": karis})).await.1;
+    assert!(told.get("documents").is_some() && told.get("same").is_none(), "{told}");
+}
+
+#[tokio::test]
+async fn only_the_owner_reaches_the_owners_computer() {
+    let d = desk(Setup::default());
+    d.people().add("Kari", "karis").unwrap();
+    let owners = ["/say", "/type", "/bobby", "/follow", "/follow/ask", "/follow/set", "/editor/ask"];
+    let all = every_path();
+    assert!(all.len() > 30 && owners.iter().all(|o| all.iter().any(|a| a == o)));
+    for path in &all {
+        let (code, said) = d.post(path, Some("karis"), if path == "/say" { clip() } else { b"{}".to_vec() }).await;
+        assert_eq!(said.contains("not yours"), owners.contains(&path.as_str()), "{path}: {code} {said}");
+        assert_eq!(code == StatusCode::FORBIDDEN, owners.contains(&path.as_str()), "{path}: {code} {said}");
+    }
+    assert!(d.typed().is_empty() && d.seen.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_key_opens_from_when_it_is_given_until_it_is_taken_back() {
+    let d = desk(Setup::default());
+    let get_in = || async { d.asks("/docs", "karis", serde_json::json!({})).await.0 };
+    assert_eq!(get_in().await, StatusCode::FORBIDDEN);
+    d.people().add("Kari", "karis").unwrap();
+    assert_eq!(get_in().await, StatusCode::OK);
+    assert_eq!(d.asks("/docs", "right", serde_json::json!({})).await.0, StatusCode::OK);
+    for key in ["", "kari", "Kari", "karis2", &std::fs::read_to_string(d.around.disk.path().join("people")).unwrap()[..64]] {
+        assert_eq!(d.asks("/docs", key, serde_json::json!({})).await.0, StatusCode::FORBIDDEN, "{key}");
+    }
+    let page = Request::post("/docs").header("X-Erle-Key", "karis").header("Origin", "http://evil.example").header("Host", "here:8439");
+    assert_eq!(d.send(page.body(Body::from("{}")).unwrap()).await.0, StatusCode::FORBIDDEN);
+    d.people().remove("Kari").unwrap();
+    assert_eq!(get_in().await, StatusCode::FORBIDDEN);
+    d.people().add("Kari", "a-new-one").unwrap();
+    assert_eq!(get_in().await, StatusCode::FORBIDDEN);
+    assert_eq!(d.asks("/docs", "a-new-one", serde_json::json!({})).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_guest_has_their_own_names_and_their_words_are_never_logged() {
+    let d = desk(Setup { log_text: true, ..Setup::default() });
+    let (_, folder) = d.people().add("Kari", "karis").unwrap();
+    // The owner's style sheet says Ingrid.
+    assert!(d.post("/transcribe", Some("right"), clip()).await.1.contains("Ingrid"));
+    assert!(!d.post("/transcribe", Some("karis"), clip()).await.1.contains("Ingrid"));
+    std::fs::write(folder.join("Style sheet.md"), "ingred = Yngrid\ninga = Yngrid\n").unwrap();
+    d.seen.log.lock().unwrap().clear();
+    let heard = parsed(&d.post("/transcribe", Some("karis"), clip()).await.1)["text"].as_str().unwrap().to_string();
+    assert!(heard.contains("Yngrid"), "{heard}");
+    d.post("/check", Some("karis"), b"Something privat about her sister.".to_vec()).await;
+    assert!(!d.log().is_empty() && !d.log().contains("Yngrid") && !d.log().contains("privat"), "{}", d.log());
+}
+
+#[tokio::test]
+async fn nobody_is_let_in_where_their_notes_would_be_the_owners() {
+    let d = desk(Setup::default());
+    let mut app = (*d.app).clone();
+    app.folder = Some(d.around.disk.path().to_path_buf());
+    let d = Desk { app: Arc::new(app), ..d };
+    d.people().add("Kari", "karis").unwrap();
+    assert_eq!(d.asks("/docs", "karis", serde_json::json!({})).await.0, StatusCode::FORBIDDEN);
+    assert!(d.log().contains("nobody is let in"));
 }

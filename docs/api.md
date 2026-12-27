@@ -4,6 +4,10 @@ Everything the app needs from the service, so the app can stay thin. Every reque
 with the header `X-Erle-Key`. Without the right key the answer is 403 and nothing happens. An
 answer that is not 200 is `{"error": "…"}`, in words short enough to show.
 
+The key says who asks, and so which folder this is about. A guest (`erle add Kari`) may ask for
+everything here except what is done to the owner's computer: `/say`, `/type`, `/bobby`, `/follow`,
+`/follow/ask`, `/follow/set` and `/editor/ask` are 403 `not yours` to them.
+
 ## Speaking
 
 | ask | body | answer |

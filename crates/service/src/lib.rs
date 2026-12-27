@@ -8,6 +8,7 @@ mod hearing;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native;
 pub mod near;
+pub mod people;
 pub mod real;
 pub mod tidier;
 
@@ -50,6 +51,7 @@ pub use erle_vault as vault;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
+#[derive(Clone)]
 pub struct App {
     pub key: String,
     pub max_upload: u64,
@@ -75,6 +77,8 @@ pub struct App {
     /// What time it is, as the journal writes it. Handed in, so that a test can say.
     pub now: Arc<dyn Fn() -> String + Send + Sync>,
     pub log: Log,
+    /// Who else has a key here. None if nobody can.
+    pub people: Option<Arc<people::People>>,
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -148,6 +152,12 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
     // The app from before the rename still says X-Saydesk-Key.
     let key = head("x-erle-key").or(head("x-saydesk-key"));
     let known = length.clone().and_then(Result::ok);
+    // Whose key it is, and with that which folder. A page from elsewhere is not told.
+    let owner = door::allowed(&app.key, key);
+    let app = match (&app.people, key) {
+        (Some(people), Some(key)) if !owner && door::same_origin(head("origin"), head("host")) => people.who(&app, key).unwrap_or(app),
+        _ => app,
+    };
     match door::admit(&app.key, key, head("origin"), head("host"), known, app.max_upload) {
         Entry::Origin => return refuse(StatusCode::FORBIDDEN, "origin"),
         Entry::Key => return refuse(StatusCode::FORBIDDEN, "key"),
@@ -156,6 +166,9 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
             return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too big");
         }
         Entry::In => {}
+    }
+    if !owner && !people::may(path) {
+        return refuse(StatusCode::FORBIDDEN, "not yours");
     }
     if matches!(length, Some(Err(_))) {
         return refuse(StatusCode::BAD_REQUEST, "length");
@@ -596,22 +609,24 @@ fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spin
 /// changed since, if this still knows how the folder stood then. If not, all of it.
 fn list(folder: &vault::Vault, seen: Option<&str>) -> Response {
     type Stamps = std::collections::BTreeMap<String, u64>;
-    static TOLD: std::sync::Mutex<std::collections::VecDeque<(String, Stamps)>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+    static TOLD: std::sync::Mutex<std::collections::VecDeque<(PathBuf, String, Stamps)>> = std::sync::Mutex::new(std::collections::VecDeque::new());
     let stamps = folder.stamps();
     let state = short(&serde_json::json!([folder.root, folder.adjustments(), stamps]).to_string());
     if seen == Some(state.as_str()) {
         return json(StatusCode::OK, serde_json::json!({"state": state, "same": true}));
     }
     let mut told = TOLD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let since = seen.and_then(|seen| told.iter().find(|(state, _)| state == seen)).map(|(_, before)| {
+    let since = seen.and_then(|seen| told.iter().find(|(root, state, _)| *root == folder.root && state == seen)).map(|(_, _, before)| {
         let changed: Stamps = stamps.iter().filter(|(name, at)| before.get(*name) != Some(at)).map(|(name, at)| (name.clone(), *at)).collect();
         let gone: Vec<&String> = before.keys().filter(|name| !stamps.contains_key(*name)).collect();
         serde_json::json!({"state": state, "changed": changed, "gone": gone})
     });
     let all = since.unwrap_or_else(|| serde_json::json!({"documents": folder.documents(), "templates": folder.templates(), "notes": folder.adjustments(), "changed": stamps, "state": state}));
-    if !told.iter().any(|(known, _)| *known == state) {
-        told.push_front((state, stamps));
-        told.truncate(8);
+    if !told.iter().any(|(_, known, _)| *known == state) {
+        told.push_front((folder.root.clone(), state, stamps));
+        // The last eight of each folder.
+        let mut kept = 0;
+        told.retain(|(root, ..)| *root != folder.root || { kept += 1; kept <= 8 });
     }
     json(StatusCode::OK, all)
 }

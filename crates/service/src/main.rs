@@ -1,7 +1,9 @@
-//! `erle` starts the laptop end. `erle key` prints a key to give it.
+//! `erle` starts the laptop end. `erle key` prints a key to give it. `erle add Kari` gives Kari a
+//! key and a folder on it, `erle remove Kari` takes the key back, and `erle people` says who has one.
 
 use base64::Engine;
 use erle_service::editors::{Chat, SignedIn};
+use erle_service::people::{Finds, People};
 use erle_service::{near, real, tidier, App, Editor, Log};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -45,10 +47,35 @@ fn editor() -> Result<Option<Arc<dyn Editor>>, String> {
     Ok(Some(Arc::new(SignedIn { client, model, runtime: tokio::runtime::Handle::current() })))
 }
 
+/// `erle add`, `erle remove` and `erle people`. The service need not be stopped for any of them.
+fn people(what: &str, name: &str) -> Result<(), String> {
+    let people = People::of_this_computer(None).ok_or("There is no home folder to keep them in.")?;
+    match what {
+        "add" => {
+            let key = key();
+            let (name, folder) = people.add(name, &key)?;
+            println!("{key}\n\nThat is {name}'s key. It is not shown again.\nTheir notes: {}", folder.display());
+        }
+        "remove" => {
+            let (name, folder) = people.remove(name)?;
+            println!("{name}'s key opens nothing now.\nTheir notes are still here: {}", folder.display());
+        }
+        _ => people.names()?.iter().for_each(|name| println!("{name}")),
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(1).as_deref() == Some("key") {
         println!("{}", key());
+        return Ok(());
+    }
+    if let Some(what) = std::env::args().nth(1).filter(|what| ["add", "remove", "people"].contains(&what.as_str())) {
+        if let Err(why) = people(&what, &std::env::args().skip(2).collect::<Vec<_>>().join(" ")) {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
     let Some(secret) = setting("KEY") else {
@@ -70,10 +97,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
     let ollama = setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string());
     let find_model = setting("FIND_MODEL").unwrap_or_else(|| "bge-m3".to_string());
-    let near = setting("FOLDER").zip(near::cache()).map(|(folder, cache)| {
-        let meaning = Box::new(real::OllamaMeaning { url: ollama, model: find_model.clone() });
-        near::start(near::Near::new(folder.into(), meaning, &find_model, &cache, log.clone()))
+    let finds = near::cache().map(|cache| {
+        let (model, log) = (find_model.clone(), log.clone());
+        Arc::new(move |folder: PathBuf| {
+            let meaning = Box::new(real::OllamaMeaning { url: ollama.clone(), model: model.clone() });
+            near::start(near::Near::new(folder, meaning, &model, &cache, log.clone()))
+        }) as Finds
     });
+    let near = setting("FOLDER").zip(finds.as_ref()).map(|(folder, finds)| finds(folder.into()));
     let assistant = setting("ASSISTANT");
     let editor = editor().unwrap_or_else(|why| {
         eprintln!("{why}");
@@ -116,6 +147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
         assistant: assistant.clone().map(|url| Arc::new(real::HttpAssistant { url, log: log.clone() }) as Arc<dyn erle_service::Assistant>),
         log,
+        people: People::of_this_computer(finds).map(Arc::new),
     });
     // A computer that is not the server keeps its folder the same as the server's.
     if let Some(root) = app.folder.clone() {
