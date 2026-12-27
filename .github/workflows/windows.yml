@@ -57,6 +57,12 @@ jobs:
           test -f "/tmp/vault/From there.md"; test -f "/tmp/other/Board paper.md"
           mv "/tmp/vault/From there.md" "/tmp/vault/Renamed here.md"
           sleep 10; test -f "/tmp/other/Renamed here.md"; test ! -e "/tmp/other/From there.md"; test -f "/tmp/other/.trash/From there.md"
+          # What the phone heard is typed in the window that has focus, any letter there is.
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci-box.ps1 "$(cygpath -w /tmp/typed.txt)" &
+          sleep 6
+          curl -sS -X POST -H "X-Erle-Key: $key" --data-binary $'Blåbær og æøå: “it’s” 20 %.\nA second line.' http://127.0.0.1:8439/type; echo
+          sleep 3; cat /tmp/typed.txt; echo
+          test "$(tr -d '\r' < /tmp/typed.txt)" = $'Blåbær og æøå: “it’s” 20 %.\nA second line.'
           # The app is ended the hard way, and its service with it. The other one goes on.
           tasklist | grep -ic "erle-service.exe" | grep -qx 2
           taskkill //F //IM Erle.exe; sleep 4

@@ -99,6 +99,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             style: setting("STYLE").unwrap_or_else(|| "semi-formal".to_string()),
             log: log.clone(),
         }),
+        #[cfg(any(windows, target_os = "macos"))]
+        keys: Arc::new(erle_service::native::NativeKeys { log: log.clone() }),
+        #[cfg(not(any(windows, target_os = "macos")))]
         keys: Arc::new(real::ProcessKeys {
             typers: setting("TYPERS").unwrap_or_else(|| "wtype,xdotool".to_string()).split(',').map(String::from).collect(),
             log: log.clone(),

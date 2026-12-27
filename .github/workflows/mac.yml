@@ -89,6 +89,12 @@ jobs:
           osascript -l JavaScript scripts/ci-type.js "Written on the other computer." | tee /dev/stderr | grep -q clicked
           grep -q "Typed on the Mac. Kept.$" "/tmp/vault/Board paper.md"
           test "$(grep -rl "Kept" /tmp/vault --include='*.md' --exclude-dir=.erle | wc -l)" -eq 1
+          # What the phone heard is typed in the window that has focus, any letter there is.
+          echo -n "" > /tmp/typed.txt; open -a TextEdit /tmp/typed.txt; sleep 6
+          curl -s -X POST -H "X-Erle-Key: $KEY" --data-binary $'Blåbær og æøå: “it’s” 20 %.\nA second line.' http://127.0.0.1:8439/type; echo
+          sleep 3; shot elsewhere
+          osascript -e 'tell application "System Events" to value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' | tee /tmp/seen.txt
+          test "$(cat /tmp/seen.txt)" = $'Blåbær og æøå: “it’s” 20 %.\nA second line.'
           pkill Erle || true
 permissions:
   contents: read

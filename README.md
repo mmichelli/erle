@@ -24,7 +24,8 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 
 On the laptop, none of it from this project: a speech recogniser with the OpenAI
 `/v1/audio/transcriptions` shape, an [ollama](https://ollama.com) model that turns speech into
-prose (the default is s1-mini), one of `wtype` (Wayland), `xdotool` (X11) or `ydotool`, and `ffmpeg`.
+prose (the default is s1-mini), `ffmpeg`, and on Linux one of `wtype` (Wayland), `xdotool`
+(X11) or `ydotool`. A Mac asks once whether Erle may type.
 
 ## Running it
 
@@ -87,7 +88,7 @@ the door as `X-Erle-Key` does.
 | `ERLE_EDITOR_MODEL` | *none* | which model there |
 | `ERLE_EDITOR_KEY` | *none* | its key, if it wants one |
 | `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
-| `ERLE_TYPERS` | `wtype,xdotool` | tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
+| `ERLE_TYPERS` | `wtype,xdotool` | on Linux: tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
 | `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/erle.apk` |

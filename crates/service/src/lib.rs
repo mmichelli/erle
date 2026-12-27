@@ -4,6 +4,8 @@
 
 pub mod editors;
 pub mod follow;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod native;
 pub mod near;
 pub mod real;
 
