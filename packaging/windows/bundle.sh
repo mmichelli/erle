@@ -8,6 +8,7 @@ OUT=target/Erle-windows
 rm -rf "$OUT"; mkdir -p "$OUT/bin" "$OUT/fonts" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/lib"
 cp target/release/erle-app.exe "$OUT/bin/Erle.exe"
 cp target/release/erle.exe "$OUT/bin/erle-service.exe"
+cp packaging/icon/erle.ico "$OUT/"
 # What draws pictures, icons among them, is loaded while it runs: bring it and what it needs.
 cp -r "$MINGW_PREFIX/lib/gdk-pixbuf-2.0" "$OUT/lib/"
 for part in "$OUT/bin/Erle.exe" "$OUT/bin/erle-service.exe" $(find "$OUT/lib" -name '*.dll'); do
