@@ -1,5 +1,6 @@
 //! The laptop app speaking to Erle's service on the same machine, for the two things that need
 //! it: the editor, and turning a recording into words. Everything else the app does itself.
+use erle_core::words;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
@@ -75,30 +76,12 @@ pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Why another machine did not do it: what the service calls it, in words for the writer.
-pub fn plainly(why: &str) -> String {
-    match why {
-        "out of reach" => "Couldn't connect".into(),
-        "the key is not the server's" => "That key isn't right".into(),
-        "the server is an older Erle" => "The other computer needs a newer Erle".into(),
-        _ => crate::setup::capital(why),
-    }
-}
-
-/// What went wrong, in words for the writer.
+/// What went wrong, in words for the writer. A service from before it said so sends only the code.
 fn trouble(status: u16, body: &Value) -> String {
-    match (status, body["error"].as_str().unwrap_or("")) {
-        (503, "no editor") => "The AI editor is off. Turn it on in Settings".into(),
-        (503, "no sign-in") => "Erle isn't signed in to its AI".into(),
-        (503, "no folder") => "Erle doesn't know where your notes are yet".into(),
-        (502, "" | "editor") => "The editor didn't answer".into(),
-        (502, why) => plainly(why),
-        (403, _) => "Erle didn't accept the key".into(),
-        (503, "not heard") => "Couldn't turn that recording into text".into(),
-        (400, "nothing said") => "Didn't catch that. Try again".into(),
-        (409, why) if !why.is_empty() => crate::setup::capital(why),
-        (404, _) => "It's no longer there".into(),
-        _ => format!("Something went wrong ({status})"),
+    match (body["say"].as_str(), body["error"].as_str()) {
+        (Some(say), _) => say.into(),
+        (None, Some(error)) => words::say(error),
+        (None, None) => format!("Something went wrong ({status})"),
     }
 }
 
@@ -157,20 +140,9 @@ impl Service {
         answer["found"].as_array().into_iter().flatten().filter_map(|f| Some((text(f, "name")?, text(f, "line")?))).collect()
     }
 
-    /// Ask with a JSON body. The editor can take a while.
+    /// Ask with a JSON body. The editor, or another computer, can take a while.
     pub fn ask(&self, path: &str, body: &Value) -> Result<Value, String> {
         self.send(path, "application/json", body.to_string().as_bytes(), PATIENCE)
-    }
-
-    /// Ask something that it asks another machine: the server, or a model. That may take a
-    /// while, and why there was no answer is said in the service's words.
-    pub fn follow(&self, path: &str, body: &Value) -> Result<Value, String> {
-        match self.answer(path, "application/json", body.to_string().as_bytes(), PATIENCE) {
-            Ok((200, body)) => Ok(body),
-            Ok((502, body)) => Err(body["error"].as_str().map_or("That computer didn't answer".into(), plainly)),
-            Ok((status, body)) => Err(trouble(status, &body)),
-            Err(_) => Err("Erle isn't running on this computer".into()),
-        }
     }
 
     /// Whether anything is listening where the service should be. Quick: it is asked before
@@ -373,9 +345,11 @@ mod tests {
     #[test]
     fn what_goes_wrong_is_said_in_words() {
         for (status, body, says) in [
-            (503, r#"{"error":"no editor"}"#, "The AI editor is off. Turn it on in Settings"),
+            (503, r#"{"error":"no editor","say":"As the service puts it"}"#, "As the service puts it"),
+            (503, r#"{"error":"no editor"}"#, "The AI editor is off"),
+            (502, r#"{"error":"out of reach"}"#, "Couldn't connect"),
             (409, r#"{"error":"you changed that by hand"}"#, "You changed that by hand"),
-            (403, "{}", "Erle didn't accept the key"),
+            (403, "{}", "Something went wrong (403)"),
             (400, r#"{"error":"nothing said"}"#, "Didn't catch that. Try again"),
             (500, "not json", "Something went wrong (500)"),
         ] {

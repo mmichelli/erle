@@ -21,7 +21,7 @@ use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
 use erle_core::find::Looking;
 use erle_core::spine::Kind;
-use erle_core::{answer, check, editor};
+use erle_core::{answer, check, editor, words};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use sha2::{Digest, Sha256};
@@ -102,8 +102,9 @@ fn json(code: StatusCode, value: serde_json::Value) -> Response {
     send(code, "application/json", value.to_string())
 }
 
+/// `why` is a code, which apps act on, or a reason in words. The sentence for it goes beside it.
 fn refuse(code: StatusCode, why: &str) -> Response {
-    json(code, serde_json::json!({ "error": why }))
+    json(code, serde_json::json!({ "error": why, "say": words::say(why) }))
 }
 
 fn text(words: &str) -> Response {
@@ -586,14 +587,17 @@ fn answer(app: &App, what: &str, name: &str, done: Result<erle_core::spine::Spin
             told["note"] = spine.markdown().into();
             json(StatusCode::OK, told)
         }
-        Err(Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
-        Err(Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
-        Err(Trouble::Taken) => refuse(StatusCode::CONFLICT, "taken"),
-        Err(Trouble::Changed) => refuse(StatusCode::CONFLICT, "changed"),
-        Err(Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
-        Err(Trouble::Folder(why)) => {
-            (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
-            refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder")
+        Err(trouble) => {
+            if let Trouble::Folder(why) = &trouble {
+                (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
+            }
+            let code = match trouble {
+                Trouble::Name => StatusCode::BAD_REQUEST,
+                Trouble::NotThere => StatusCode::NOT_FOUND,
+                Trouble::Taken | Trouble::Changed | Trouble::Refused(_) => StatusCode::CONFLICT,
+                Trouble::Folder(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            refuse(code, trouble.code())
         }
     }
 }
@@ -704,10 +708,7 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
         };
         return match done.and_then(|()| folder.adjustment(name)) {
             Ok(text) => json(StatusCode::OK, serde_json::json!({"name": name, "text": text})),
-            Err(vault::Trouble::Name) => refuse(StatusCode::BAD_REQUEST, "name"),
-            Err(vault::Trouble::NotThere) => refuse(StatusCode::NOT_FOUND, "not there"),
-            Err(vault::Trouble::Refused(why)) => refuse(StatusCode::CONFLICT, why.why()),
-            Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder"),
+            Err(trouble) => answer(app, "note", name, Err(trouble)),
         };
     }
     // What was written is by hand, unless it is a suggestion of the editor's that was accepted.

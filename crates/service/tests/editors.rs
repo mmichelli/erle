@@ -130,11 +130,11 @@ async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
 
     // On its own it has none, and says so.
     assert_eq!(ask(&laptop, "/editor", "{}".into()).await, (200, json!({"editor": null})));
-    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (503, json!({"error": "no editor"})));
+    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (503, json!({"error": "no editor", "say": "The AI editor is off"})));
     // One is tried before it is chosen.
     let which = |key: &str| json!({"address": at, "model": "good", "key": key}).to_string();
     assert_eq!(ask(&laptop, "/editor/ask", which("sesame")).await.0, 200);
-    assert_eq!(ask(&laptop, "/editor/ask", which("wrong")).await, (502, json!({"error": "the AI didn't accept that key"})));
+    assert_eq!(ask(&laptop, "/editor/ask", which("wrong")).await, (502, json!({"error": "the AI didn't accept that key", "say": "The AI didn't accept that key"})));
 
     follow::set(Some((server.clone(), "right".into())));
     let (_, about) = ask(&laptop, "/editor", "{}".into()).await;
@@ -155,7 +155,7 @@ async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
     assert!(told["messages"][0]["content"].as_str().unwrap().contains("THE SERVER'S BRIEF"));
     let user = told["messages"][1]["content"].as_str().unwrap();
     assert!(user.rsplit("-----").next().unwrap().contains("IT IS ON FRIDAY"), "{user}");
-    assert_eq!(ask(&laptop, "/ask", request(json!([]), " ")).await, (400, json!({"error": "nothing asked"})));
+    assert_eq!(ask(&laptop, "/ask", request(json!([]), " ")).await, (400, json!({"error": "nothing asked", "say": "Mark something or write a question first"})));
     assert_eq!(ask(&laptop, "/ask", "{}".into()).await.0, 400);
 
     // One that has none has none for those that follow it, and following in a ring ends.
@@ -164,6 +164,6 @@ async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
     follow::set(Some((laptop.clone(), "right".into())));
     assert_eq!(ask(&laptop, "/edit", TEXT.into()).await.0, 503);
     follow::set(Some(("127.0.0.1:1".into(), "right".into())));
-    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (502, json!({"error": "out of reach"})));
+    assert_eq!(ask(&laptop, "/edit", TEXT.into()).await, (502, json!({"error": "out of reach", "say": "Couldn't connect"})));
     follow::set(None);
 }

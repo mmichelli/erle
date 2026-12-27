@@ -54,7 +54,7 @@ class LaptopTest {
         } }.apply { start() }
         val r = Laptop.ask(at(here), "/type", "k", ByteArray(0), text, 2000)
         answering.join(2000)
-        assertEquals("Something went wrong on ${Laptop.where(at(here))} (307)", (r as Laptop.Reply.Failed).why)
+        assertEquals("Something went wrong (307)", (r as Laptop.Reply.Failed).why)
         assertThrows(java.net.SocketTimeoutException::class.java) { other.accept() }
         here.close(); other.close()
     }
@@ -79,6 +79,18 @@ class LaptopTest {
         assertTrue(Desk.read(Laptop.Reply.Body("""{"text":""}""")) is Heard.Silence)
         assertTrue(Desk.read(Laptop.Reply.Body("<html>")) is Heard.Trouble)
         assertTrue((Desk.read(Laptop.Reply.Failed("", code = 503, error = "not heard")) as Heard.Trouble).unheard)
+    }
+
+    @Test fun `why not is said as the laptop says it`() {
+        for ((code, said, why) in listOf(
+            Triple(409, """{"error":"taken","say":"That name's already taken"}""", "That name’s already taken"),
+            Triple(503, """{"error":"no editor"}""", "The AI editor is off"),
+            Triple(403, """{"error":"key"}""", "That key isn’t right"),
+            Triple(503, """{"error":"not tidied"}""", "Something went wrong (503)"),
+            Triple(404, "{}", "Your laptop needs a newer Erle"),
+            Triple(502, "<html>", "Erle isn’t running on laptop"),
+            Triple(500, "", "Something went wrong (500)"),
+        )) assertEquals(why, Laptop.why(code, said, "laptop"))
     }
 
     /** Against the real service: ERLE_TEST_URL and ERLE_TEST_KEY, and ERLE_TEST_WAV for a recording. */

@@ -5,6 +5,7 @@ use crate::client::{self, Service};
 use crate::tree::number;
 use crate::{config, first_settings, service, system, Ui};
 use adw::prelude::*;
+use erle_core::words;
 use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -43,18 +44,9 @@ fn question(counts: &Value) -> Option<String> {
     })
 }
 
-/// How it is with the server, in words for the writer.
-fn standing(state: &str) -> String {
-    match state.strip_prefix("waiting: ") {
-        Some(why) => format!("Waiting. {}", client::plainly(why)),
-        None if state == "in step" => "Up to date".into(),
-        None => capital(state),
-    }
-}
-
-pub fn capital(text: &str) -> String {
-    let mut all = text.chars();
-    all.next().map_or_else(String::new, |first| first.to_uppercase().chain(all).collect())
+/// How it is with the server, in words for the writer. An older service sends only the state.
+fn standing(now: &Value) -> String {
+    now["say"].as_str().map_or_else(|| words::standing(now["state"].as_str().unwrap_or_default()), String::from)
 }
 
 /// Which model reads and where it is, or that none does.
@@ -83,7 +75,7 @@ fn write(changes: &[(&str, Option<&str>)]) -> bool {
 /// Ask the service without the window waiting for it.
 async fn ask(service: &Service, path: &'static str, body: Value) -> Result<Value, String> {
     let service = service.clone();
-    gtk::gio::spawn_blocking(move || service.follow(path, &body)).await.unwrap_or_else(|_| Err("Erle isn't answering".into()))
+    gtk::gio::spawn_blocking(move || service.ask(path, &body)).await.unwrap_or_else(|_| Err("Erle isn't answering".into()))
 }
 
 /// Nothing in Setup is for copying, and words that can be selected take the focus.
@@ -368,7 +360,7 @@ impl Ui {
         glib::spawn_future_local(async move {
             while state.root().is_some() {
                 let says = match ask(&asked, "/follow", json!({})).await {
-                    Ok(now) => standing(now["state"].as_str().unwrap_or_default()),
+                    Ok(now) => standing(&now),
                     Err(why) => why,
                 };
                 state.set_label(if says.is_empty() { "Connecting" } else { &says });
@@ -531,8 +523,8 @@ mod tests {
     #[test]
     fn what_is_pasted_is_one_line_of_the_settings() {
         assert_eq!(line("  laptop:8439\nERLE_EDITOR=1\n"), "laptop:8439ERLE_EDITOR=1");
-        assert_eq!(standing("waiting: out of reach"), "Waiting. Couldn't connect");
-        assert_eq!(standing("in step"), "Up to date");
+        assert_eq!(standing(&json!({"state": "in step", "say": "As the service puts it"})), "As the service puts it");
+        assert_eq!(standing(&json!({"state": "waiting: out of reach"})), "Waiting. Couldn't connect");
     }
 
     #[test]

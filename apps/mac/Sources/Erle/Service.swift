@@ -109,8 +109,8 @@ struct Service {
         if status == 200 {
             return answered.0
         }
-        let said = (try? JSONSerialization.jsonObject(with: answered.0) as? [String: Any])?["error"] as? String
-        throw Trouble(why: Service.words(said ?? "", status))
+        let said = (try? JSONSerialization.jsonObject(with: answered.0) as? [String: Any]) ?? [:]
+        throw Trouble(why: Service.words(said, status))
     }
 
     /// Spelling and grammar in these words, by rules, on this Mac. Nothing found if it cannot be asked.
@@ -120,25 +120,16 @@ struct Service {
         return (try? JSONDecoder().decode(Checked.self, from: answer))?.found ?? []
     }
 
-    /// What went wrong, in words for the writer.
-    static func words(_ error: String, _ status: Int) -> String {
-        switch error {
-        case "out of reach": return "Couldn't connect"
-        case "the key is not the server's": return "That key isn't right"
-        case "the server is an older Erle": return "The other computer needs a newer Erle"
-        case "changed": return "That part has changed since. Take another look"
-        case "taken": return "That name's already taken"
-        case "name": return "That name won't work"
-        case "not there": return "It's no longer there"
-        case "editor": return "The editor didn't answer"
+    /// What went wrong, in words for the writer. A service of before 0.1.2 sends only the code.
+    static func words(_ said: [String: Any], _ status: Int) -> String {
+        if let say = said["say"] as? String { return say }
+        switch said["error"] as? String ?? "" {
+        case "key", "the key is not the server's": return "That key isn't right"
         case "no editor": return "The AI editor is off"
-        case "no sign-in": return "Erle isn't signed in to its AI"
         case "not heard": return "Couldn't turn that recording into text"
         case "nothing said": return "Didn't catch that. Try again"
-        case "not yours": return "Only the owner can do that"
-        case "no folder": return "Choose your notes folder first"
-        case "": return "Something went wrong (\(status))"
-        default: return error.prefix(1).uppercased() + error.dropFirst()
+        case "no folder": return "Erle doesn't know where your notes are yet"
+        default: return "Something went wrong (\(status))"
         }
     }
 

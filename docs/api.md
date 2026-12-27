@@ -2,7 +2,10 @@
 
 Everything the app needs from the service, so the app can stay thin. Every request is a `POST`
 with the header `X-Erle-Key`. Without the right key the answer is 403 and nothing happens. An
-answer that is not 200 is `{"error": "…"}`, in words short enough to show.
+answer that is not 200 is `{"error": "taken", "say": "That name's already taken"}`: `error` is a code
+for the app to act on, and does not change; `say` is the sentence to show. The sentences are in
+`crates/core/src/words.rs`. A service of 0.1.1 or before sends no `say`, and a path it does not know
+is 404 `{}`.
 
 The key says who asks, and so which folder this is about. A guest (`erle add Kari`) may ask for
 everything here except what is done to the owner's computer: `/say`, `/type`, `/bobby`, `/follow`,
@@ -73,7 +76,7 @@ A change is one of:
 ```
 
 `after: null`, or no `after`, is first: after the note's properties, if it has them. The
-properties are not changed from here ("you can only change properties in the note itself"). Refusals, as the screen can show them: "you changed that
+properties are not changed from here ("you can only change properties in the note itself"). Refusals: "you changed that
 by hand", "that would add a word you didn't say", "that's no longer there",
 "there's nothing to undo", "there's nothing to redo", "there's nothing to add".
 `redo` puts back what `undo` took, as long as nothing else has changed since.
@@ -119,7 +122,7 @@ can be written in while the server is out of reach. Its own service does it: sta
 
 | ask | body | answer |
 |---|---|---|
-| `/follow` | `{}` | `{"server", "state"}`: `in step`, or `waiting: <why>` |
+| `/follow` | `{}` | `{"server", "state", "say"}`: `in step`, or `waiting: <why>`, and `say` is the sentence to show for it |
 | `/follow/ask` | `{"server", "key"}` | `{"here": <notes>, "there": <notes>}`, to ask before loads of notes become one folder. 502 with `out of reach` or `the key is not the server's` |
 | `/follow/set` | `{"server", "key"}`, or `{}` for none | `{"server"}` |
 | `/follow/list` | `{}` | `{"folder": <a name of its own>, "notes": {"<name>": <milliseconds since 1970>}}`: every note, the ones that are not documents too |

@@ -181,7 +181,7 @@ async fn without_the_right_key_nothing_happens() {
     for path in PATHS {
         for key in [None, Some(""), Some("wrong"), Some("righ"), Some("rightright")] {
             let (code, body) = d.post(path, key, clip()).await;
-            assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"key"}"#), "{path} {key:?}");
+            assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"key","say":"That key isn't right"}"#), "{path} {key:?}");
         }
     }
     assert!(d.untouched());
@@ -212,7 +212,7 @@ async fn a_page_from_elsewhere_is_refused_even_with_the_key() {
     for origin in ["https://evil.example", "http://127.0.0.1:8439.evil.example", "null"] {
         let req = Request::post("/type").header("Host", "127.0.0.1:8439").header("Origin", origin).header("X-Erle-Key", "right");
         let (code, body) = d.send(req.body(Body::from("hello")).unwrap()).await;
-        assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"origin"}"#), "{origin}");
+        assert_eq!((code, body.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"origin","say":"Erle doesn't take that from a web page"}"#), "{origin}");
     }
     // And with no Host to compare it to: refused, not a crash.
     let req = Request::post("/type").header("Origin", "http://x").header("X-Erle-Key", "right");
@@ -234,7 +234,7 @@ async fn an_upload_over_the_cap_never_reaches_the_disk() {
     let d = desk(Setup::default());
     for path in PATHS {
         let (code, body) = d.post(path, Some("right"), vec![7; 10_001]).await;
-        assert_eq!((code, body.as_str()), (StatusCode::PAYLOAD_TOO_LARGE, r#"{"error":"too big"}"#), "{path}");
+        assert_eq!((code, body.as_str()), (StatusCode::PAYLOAD_TOO_LARGE, r#"{"error":"too big","say":"That's too long to send"}"#), "{path}");
     }
     assert!(d.untouched());
     // At the cap is not over it.
@@ -334,7 +334,7 @@ async fn a_recording_that_cannot_be_heard_is_not_answered_as_silence() {
         let d = desk(setup);
         for path in ["/say", "/transcribe"] {
             let (code, body) = d.post(path, Some("right"), clip()).await;
-            assert_eq!((code, body.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"not heard"}"#), "{path}");
+            assert_eq!((code, body.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"not heard","say":"Couldn't turn that recording into text"}"#), "{path}");
         }
         assert!(d.typed().is_empty());
     }
@@ -596,6 +596,7 @@ async fn a_document_is_a_note_and_changes_are_lines() {
 
     let (code, why) = desk.ask("/doc/change", serde_json::json!({"name": "Pricing", "change": {"rework": {"id": 2, "text": "The full list goes out Friday.", "kind": "repaired"}}})).await;
     assert_eq!((code, why["error"].as_str()), (StatusCode::CONFLICT, Some("that would add a word you didn't say")));
+    assert_eq!(why["say"], "That would add a word you didn't say");
 
     let (_, listed) = desk.ask("/docs", serde_json::json!({})).await;
     assert!(listed["changed"]["Pricing"].as_u64().is_some_and(|at| at > 1_600_000_000_000), "{listed}");

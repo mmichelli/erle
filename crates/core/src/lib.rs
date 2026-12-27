@@ -14,4 +14,5 @@ pub mod spine;
 mod tongue;
 pub mod typing;
 pub mod wav;
+pub mod words;
 pub mod yours;

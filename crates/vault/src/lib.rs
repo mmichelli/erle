@@ -31,6 +31,20 @@ pub enum Trouble {
     Folder(String),
 }
 
+impl Trouble {
+    /// What the service calls it. `erle_core::words` has the sentence.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Trouble::Name => "name",
+            Trouble::NotThere => "not there",
+            Trouble::Taken => "taken",
+            Trouble::Changed => "changed",
+            Trouble::Refused(refused) => refused.why(),
+            Trouble::Folder(_) => "folder",
+        }
+    }
+}
+
 /// Notes that are Erle's own furniture, not documents, and folders full of them.
 const NOT_DOCUMENTS: [&str; 2] = ["Style sheet", "Erle/Editor"];
 const NOT_FOLDERS: [&str; 2] = ["Templates", "Walks"];
