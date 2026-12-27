@@ -136,6 +136,15 @@ HELD = [
  ("the caret stays before what was said", "caret' = (IF caret = End THEN End ELSE n')", "caret' = caret", {"InOrder"}),
 ]
 
+PEOPLE = [
+ ("a guest writes in the owner's folder", "Folder(r) == req[r].as", "Folder(r) == Owner", {"Apart"}),
+ ("a guest types into the owner's window", "wants = \"note\" \\/ k.who = Owner", "TRUE", {"OwnersOwn"}),
+ ("a key that was taken back still opens", "Known(k) == k \\in good", "Known(k) == k.who # None", {"KeyOpens"}),
+ ("a key that is nobody's opens", "Known(k) == k \\in good", "Known(k) == k \\in good \\/ k.who = None", {"KeyOpens"}),
+ ("who is removed loses their notes", "    /\\ notes' = notes\n", "    /\\ notes' = {x \\in notes : x.in # p}\n", {"NothingTaken"}),
+ ("a request that is refused is not answered", "THEN \"in\" ELSE \"answered\"", "THEN \"in\" ELSE \"door\"", {"Answered", "AnsweredInTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name.split("-")[0]], cwd=d, capture_output=True, text=True).stdout
@@ -160,7 +169,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

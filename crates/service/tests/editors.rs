@@ -77,6 +77,7 @@ fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
         near: None,
         now: Arc::new(|| "2026-12-27 10:00".to_string()),
         log,
+        people: None,
     })
 }
 

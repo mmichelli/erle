@@ -195,18 +195,19 @@ impl Near {
         Ok(all)
     }
 
-    /// Keep up with the folder for as long as the service runs.
-    pub fn run(&self) {
+    /// Keep up with the folder for as long as somebody may ask.
+    fn run(near: std::sync::Weak<Near>) {
         let mut failing = false;
-        loop {
-            match self.catch_up() {
+        while let Some(on) = near.upgrade() {
+            match on.catch_up() {
                 Ok(_) => failing = false,
                 Err(why) if !failing => {
-                    (self.log)(format!("  near     finding by meaning is off: {why}"));
+                    (on.log)(format!("  near     finding by meaning is off: {why}"));
                     failing = true;
                 }
                 Err(_) => {}
             }
+            drop(on);
             std::thread::sleep(Duration::from_secs(if failing { 60 } else { 10 }));
         }
     }
@@ -261,8 +262,8 @@ pub fn cache() -> Option<PathBuf> {
 /// Start keeping up, on a thread of its own.
 pub fn start(near: Near) -> Arc<Near> {
     let near = Arc::new(near);
-    let on = near.clone();
-    std::thread::spawn(move || on.run());
+    let on = Arc::downgrade(&near);
+    std::thread::spawn(move || Near::run(on));
     near
 }
 
