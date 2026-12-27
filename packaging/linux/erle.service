@@ -12,7 +12,8 @@ PartOf=graphical-session.target
 [Service]
 EnvironmentFile=%h/.config/erle/env
 # A recording is on disk while it is being heard. Here, that is a folder in memory that is emptied
-# whenever the service stops, also when it is killed in the middle of one.
+# whenever the service stops, also when it is killed in the middle of one. One that nothing can
+# hear yet waits in ~/.local/share/erle/held instead, until it is text.
 RuntimeDirectory=erle
 RuntimeDirectoryMode=0700
 Environment=TMPDIR=%t/erle

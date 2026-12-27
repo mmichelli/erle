@@ -60,6 +60,7 @@ fn computer(folder: &std::path::Path, ears: &str) -> Arc<App> {
         editor: None,
         house: folder.join("Editor.md"),
         folder: Some(folder.to_path_buf()),
+        held: Some(folder.with_extension("held")),
         near: None,
         now: Arc::new(|| "2026-12-27 10:00".to_string()),
         log,

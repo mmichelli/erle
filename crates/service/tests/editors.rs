@@ -74,6 +74,7 @@ fn app(folder: &std::path::Path, editor: Option<Chat>) -> Arc<App> {
         editor: editor.map(|e| Arc::new(e) as Arc<dyn Editor>),
         house: folder.join("Erle/Editor.md"),
         folder: Some(folder.to_path_buf()),
+        held: None,
         near: None,
         now: Arc::new(|| "2026-12-27 10:00".to_string()),
         log,

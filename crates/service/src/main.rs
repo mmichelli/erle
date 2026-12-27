@@ -229,6 +229,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
         editor,
         folder: setting("FOLDER").map(PathBuf::from),
+        held: people::held(),
         near,
         now: Arc::new(erle_service::vault::clock),
         house: setting("EDITOR_BRIEF").map(PathBuf::from).unwrap_or_else(|| match setting("FOLDER") {
@@ -267,7 +268,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(about) => println!("  editor   {}. What it is asked to read goes to {}", about.model, about.at),
         None => println!("  editor   off (ERLE_EDITOR_URL and ERLE_EDITOR_MODEL say which)"),
     }
-    println!("  keeping  nothing{}", if app.log_text { " EXCEPT a log of every word (ERLE_LOG_TEXT)" } else { "" });
+    println!("  keeping  no recording once it is text{}", if app.log_text { " EXCEPT a log of every word (ERLE_LOG_TEXT)" } else { "" });
     if bind == "0.0.0.0" || bind == "::" {
         println!("  warning  bound to every interface");
     }
@@ -278,6 +279,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if assistant.is_some_and(|a| a.starts_with("https://")) {
         println!("  warning  the assistant is asked over plain HTTP only; an https address will not answer");
     }
+    // Not before it listens: one that cannot start leaves them to the one that is there.
+    erle_service::go_on(app.clone());
     axum::serve(listener, erle_service::router(app)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
     println!("\nstopped");
     Ok(())
