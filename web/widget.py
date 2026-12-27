@@ -6,14 +6,14 @@ Run from the repository's root:  python3 web/widget.py
 import base64, re
 from pathlib import Path
 
+from status import STATUS
+
 ROOT = Path(__file__).resolve().parent.parent
 D = (ROOT / "design/index.html").read_text()
 tokens = (ROOT / "design/tokens.css").read_text()
 style = (ROOT / "site/style.css").read_text()
 symbols = D[D.index('<svg width="0" height="0" style="position:absolute"'):]
 symbols = symbols[:symbols.index("</svg>") + 6]
-build = (ROOT / "web/build.py").read_text()
-STATUS = "".join(re.findall(r"'([^']*)'", re.search(r"STATUS = \((.*?)\)\n\n", build, re.S).group(1)))
 for name in set(re.findall(r"url\((fonts/[^)]+)\)", tokens + style)):
     uri = "data:font/woff2;base64," + base64.b64encode((ROOT / "design" / name).read_bytes()).decode()
     tokens, style = tokens.replace(f"url({name})", f"url({uri})"), style.replace(f"url({name})", f"url({uri})")
