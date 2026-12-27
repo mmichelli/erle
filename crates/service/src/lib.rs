@@ -5,6 +5,7 @@
 pub mod editors;
 pub mod follow;
 mod hearing;
+pub mod install;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native;
 pub mod near;
@@ -124,7 +125,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask" | "/update") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -156,6 +157,8 @@ async fn take(mut body: Body, cap: u64, keep: bool) -> Upload {
 }
 
 async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
+    // Nothing new is put in until this is answered.
+    let being_asked = install::Asked::now(path);
     let (parts, body) = req.into_parts();
     let head = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
     let length = head("content-length").map(|n| n.trim().parse::<u64>());
@@ -194,6 +197,7 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
     let query = parts.uri.query().unwrap_or("").to_string();
     // Everything from here waits on another program: off the threads that answer requests.
     tokio::task::spawn_blocking(move || {
+        let _being_asked = being_asked;
         // A phone that was out of reach sends later what it kept, and may send it twice: it
         // never learns whether the first time arrived. With `once=`, the second does nothing.
         let once = sent_as(&query);
@@ -311,6 +315,8 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             Err(why) if why == editors::NONE => json(StatusCode::OK, serde_json::json!({"editor": null})),
             Err(why) => refuse(StatusCode::BAD_GATEWAY, &why),
         },
+        // Whether the writer has to fetch the new Erle themselves.
+        "/update" => json(StatusCode::OK, serde_json::json!({"stuck": install::stuck()})),
         // Whether one would do, before it is written in the settings.
         "/editor/ask" => {
             let asked: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();

@@ -1221,7 +1221,7 @@ async fn what_each_person_writes_is_in_their_own_folder_alone() {
 async fn only_the_owner_reaches_the_owners_computer() {
     let d = desk(Setup::default());
     d.people().add("Kari", "karis").unwrap();
-    let owners = ["/say", "/type", "/bobby", "/follow", "/follow/ask", "/follow/set", "/editor/ask"];
+    let owners = ["/say", "/type", "/bobby", "/follow", "/follow/ask", "/follow/set", "/editor/ask", "/update"];
     let all = every_path();
     assert!(all.len() > 30 && owners.iter().all(|o| all.iter().any(|a| a == o)));
     for path in &all {

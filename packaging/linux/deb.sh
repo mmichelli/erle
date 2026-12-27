@@ -33,4 +33,5 @@ Recommends: wtype | xdotool
 Description: Say it, and it is written in your words
  Speak into your phone or your computer, and write in a folder of Markdown notes.
 CONTROL
-dpkg-deb --root-owner-group --build "$OUT" target/erle.deb
+# Always packed this way: an Erle in ~/.local/bin takes the programs out of it by itself.
+dpkg-deb --root-owner-group -Zzstd --build "$OUT" target/erle.deb

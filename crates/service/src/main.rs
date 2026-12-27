@@ -3,7 +3,7 @@
 
 use erle_service::editors::{Chat, SignedIn};
 use erle_service::people::{self, key, Finds, People};
-use erle_service::{near, real, renewed, tidier, App, Editor, Log};
+use erle_service::{install, near, real, renewed, tidier, App, Editor, Log};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,6 +153,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // For an assistant, which starts it and speaks to it. It opens no port and needs no key.
         Some("mcp") => Some(erle_mcp::folder(&said[1..], of_the_service("FOLDER")).map(erle_mcp::serve)),
         Some(what @ ("add" | "remove" | "people")) => Some(guests(what, said[1..].to_vec())),
+        // An Erle that is here asks this of a new one, before it puts it in.
+        Some("try") => Some(install::trial(said.get(1).map_or("", String::as_str))),
         Some("help" | "--help" | "-h") => {
             println!("{HELP}");
             Some(Ok(()))
@@ -172,12 +174,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("ERLE_KEY is not set.\nThis types into your focused window, so it will not start without one.\n  export ERLE_KEY=$(erle key)");
         std::process::exit(NOT_SET_UP);
     };
+    let log: Log = Arc::new(|line| println!("{line}"));
+    // Whether this only shows that it works: then nothing is fetched.
+    let trial = on("TRIAL");
+    let updates = std::env::current_exe().ok().filter(|_| !trial).and_then(|program| install::Updates::of_this_computer(&program, on("ATTENDED"), setting, log.clone())).map(Arc::new);
     // The app starts its own service, and a new one with the new app.
     let started = renewed::Started::now().filter(|_| !on("ATTENDED")).map(Arc::new);
     // Started by the laptop app, which holds the other end: it ends when the app does.
     if on("ATTENDED") {
-        std::thread::spawn(|| {
+        let updates = updates.clone();
+        std::thread::spawn(move || {
             let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            if let Some(updates) = updates {
+                updates.closed();
+            }
             std::process::exit(0);
         });
     }
@@ -185,7 +195,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind = setting("BIND").unwrap_or_else(|| "127.0.0.1".to_string());
     let port: u16 = setting("PORT").and_then(|p| p.parse().ok()).unwrap_or(8439);
     let home = PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".to_string()));
-    let log: Log = Arc::new(|line| println!("{line}"));
     let asr = setting("ASR").unwrap_or_else(|| "http://127.0.0.1:8732/v1/audio/transcriptions".to_string());
     let ollama = setting("OLLAMA").unwrap_or_else(|| "http://127.0.0.1:11434/api/generate".to_string());
     let find_model = setting("FIND_MODEL").unwrap_or_else(|| "bge-m3".to_string());
@@ -208,8 +217,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cleaner = tidier::Tidier::new(&cache, log.clone());
     // What is typed on this computer is checked on it, also when it follows another.
     let typist = tidier::Model::typing(&cache, log.clone());
-    typist.begin();
-    if setting("SERVER").is_none() {
+    if !trial {
+        typist.begin();
+    }
+    if setting("SERVER").is_none() && !trial {
         cleaner.begin();
     }
     let app = Arc::new(App {
@@ -226,7 +237,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: asr.clone(), log: log.clone() }),
         cleaner: Arc::new(cleaner),
-        typist: Some(Arc::new(typist)),
+        typist: if trial { None } else { Some(Arc::new(typist)) },
         #[cfg(any(windows, target_os = "macos"))]
         keys: Arc::new(erle_service::native::NativeKeys { log: log.clone() }),
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -288,6 +299,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Not before it listens: one that cannot start leaves them to the one that is there.
     erle_service::go_on(app.clone());
+    if let Some(updates) = updates {
+        updates.begin();
+    }
     // What is being asked is answered before it ends.
     let is_new = Arc::new(AtomicBool::new(false));
     let (new, tell) = (started.clone(), is_new.clone());
