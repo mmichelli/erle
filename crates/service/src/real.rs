@@ -71,7 +71,7 @@ impl Cleaner for Ollama {
         let cleaned = || -> Result<String, String> {
             let mut answer = agent(60).post(&self.url).send_json(&ask).map_err(short)?;
             let answer: serde_json::Value = answer.body_mut().read_json().map_err(short)?;
-            Ok(answer.get("response").and_then(|t| t.as_str()).unwrap_or("").trim().to_string())
+            pipe::answered(&answer)
         };
         match cleaned() {
             Ok(text) => Some(text).filter(|t| !t.is_empty()),
