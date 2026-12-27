@@ -46,7 +46,7 @@ jobs:
           grep -q "has received it yet" "/tmp/vault/Board paper.md"
           # The editor: a model is chosen once, and from then on it suggests by itself. Here it is a
           # stand-in on this machine.
-          python3 scripts/ci-editor.py 8460 key-for-the-test /tmp/editor.log dropped=fell rained=poured &
+          python3 scripts/ci-editor.py 8460 key-for-the-test /tmp/editor.log dropped=fell rained=poured "change:A new paragraph. It poured.=It poured." "move:A new paragraph.=END" &
           osascript -e 'tell application "System Events"' -e 'keystroke "e" using {command down, shift down}' -e 'delay 2' -e 'keystroke "127.0.0.1:8460"' -e 'key code 48' -e 'delay 1' -e 'keystroke "stand-in"' -e 'key code 48' -e 'delay 1' -e 'keystroke "key-for-the-test"' -e 'delay 1' -e 'end tell'
           shot model; test ! -e /tmp/editor.log
           osascript -e 'tell application "System Events" to key code 36'
@@ -65,6 +65,19 @@ jobs:
           sleep 3; grep -q "^A new paragraph. It rained.$" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "z" using {command down, shift down}'
           sleep 3; grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
+          # The writer asks about a paragraph: other words for it, and then another place.
+          osascript -l JavaScript scripts/ci-type.js "A new paragraph. It poured."
+          sleep 1
+          osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 1' -e 'keystroke "i" using command down' -e 'delay 2' -e 'keystroke "shorter, and last"' -e 'delay 1' -e 'end tell'
+          shot asking
+          osascript -e 'tell application "System Events" to key code 36'
+          sleep 5; shot answered; tail -1 /tmp/editor.log | grep "Mark 1: .*A new paragraph. It poured.*shorter, and last"
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 3; shot moving; grep -q "^It poured.$" "/tmp/vault/Board paper.md"
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 3; shot moved; cat "/tmp/vault/Board paper.md"; test "$(grep . "/tmp/vault/Board paper.md" | tail -1)" = "It poured."
+          for n in 1 2; do osascript -e 'tell application "System Events" to keystroke "z" using command down'; sleep 3; done
+          grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"; test "$(grep . "/tmp/vault/Board paper.md" | tail -1)" != "It poured."
           # Loads of notes here, so it asks before they all go to another computer.
           mkdir -p "/tmp/vault/Old"; for n in $(seq 1 600); do printf "Old note $n.\n" > "/tmp/vault/Old/Note $n.md"; done
           # Another computer with Erle: this folder and that one become the same, both ways.
