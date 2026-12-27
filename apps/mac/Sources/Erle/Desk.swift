@@ -4,7 +4,7 @@ import AppKit
 import AVFoundation
 
 enum Act: String, CaseIterable, Identifiable {
-    case speak = "Document: Start or stop talking"
+    case speak = "Document: Start or stop speaking"
     case order = "Document: Start or stop reordering"
     case editor = "Document: Suggest changes"
     case ask = "Document: Ask for a change"

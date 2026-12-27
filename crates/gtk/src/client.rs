@@ -194,7 +194,7 @@ impl Service {
 #[derive(Clone)]
 pub struct Said {
     pub name: String,
-    after: Option<u32>,
+    pub after: Option<u32>,
     /// Made up once, so that one that is sent again is written once.
     once: String,
     wav: std::sync::Arc<Vec<u8>>,
@@ -208,8 +208,14 @@ impl Said {
     }
 }
 
+/// Where one goes that was still being read in while others landed: after what landed at its place.
+pub fn follows(landed: &[(String, Option<u32>, u32)], name: &str, after: Option<u32>) -> Option<u32> {
+    landed.iter().filter(|(of, _, _)| of == name).fold(after, |after, (_, at, new)| if *at == after { Some(*new) } else { after })
+}
+
 /// The oldest is answered for. What was said after it, at the same place, goes after its words.
-pub fn answered(waiting: &mut Vec<Said>, answer: &Result<Value, String>) {
+/// Gives back which part its words became.
+pub fn answered(waiting: &mut Vec<Said>, answer: &Result<Value, String>) -> Option<u32> {
     let done = waiting.remove(0);
     let blocks = answer.as_ref().ok().and_then(|doc| doc["blocks"].as_array());
     // The newest has the highest number.
@@ -217,6 +223,7 @@ pub fn answered(waiting: &mut Vec<Said>, answer: &Result<Value, String>) {
     for next in waiting.iter_mut().filter(|w| new.is_some() && w.name == done.name && w.after == done.after) {
         next.after = new;
     }
+    new
 }
 
 /// A name made safe to put after the `?`.
@@ -415,6 +422,15 @@ pub mod tests {
         answered(&mut waiting, &Ok(serde_json::json!({"later": true})));
         answered(&mut waiting, &Err("no".into()));
         assert_eq!(waiting.iter().map(|w| w.after).collect::<Vec<_>>(), [Some(1)]);
+    }
+
+    #[test]
+    fn what_landed_while_the_next_was_read_in_stands_before_it() {
+        let landed = [("A".to_string(), Some(1), 7), ("B".to_string(), Some(7), 3), ("A".to_string(), Some(7), 8)];
+        assert_eq!(follows(&landed, "A", Some(1)), Some(8));
+        assert_eq!(follows(&landed, "A", Some(2)), Some(2));
+        assert_eq!(follows(&landed, "B", Some(1)), Some(1));
+        assert_eq!(follows(&[], "A", None), None);
     }
 
     #[test]

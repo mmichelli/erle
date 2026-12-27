@@ -324,7 +324,12 @@ impl Ui {
         let (changed, doc) = now;
         self.seen.set(changed);
         let stands = doc.markdown();
+        // Text that comes in above the cursor takes it along. The writer has not moved it.
+        let still = self.said_at.get() == Some(self.sheet.cursor());
         let ends = self.join(&stands);
+        if still {
+            self.said_at.set(Some(self.sheet.cursor()));
+        }
         self.note.borrow_mut().doc = doc;
         self.save();
         self.edited();
@@ -400,12 +405,21 @@ impl Ui {
         places(&open.doc).into_iter().find(|(at, b)| (at - sign(b)..=at + long(&b.text)).contains(&cursor)).map(|(at, b)| (b.id, cursor.saturating_sub(at)))
     }
 
-    /// The last block that starts before the cursor: what is said goes after it.
+    /// The last block that starts before the cursor: what is said goes after it. While nobody has
+    /// put the cursor anywhere, that is the last one there is.
     pub fn before(self: &Rc<Self>) -> Option<BlockId> {
         self.save();
         let open = self.note.borrow();
-        let cursor = self.sheet.cursor() + long(&open.head);
+        let cursor = if self.sheet.unplaced() { usize::MAX } else { self.sheet.cursor() + long(&open.head) };
         places(&open.doc).into_iter().take_while(|(at, _)| *at <= cursor).last().map(|(_, b)| b.id)
+    }
+
+    /// The cursor to the end of a part, so that what is said next goes after it.
+    pub fn go_after(&self, id: BlockId) -> bool {
+        let long = self.note.borrow().doc.blocks().iter().find(|b| b.id == id).map(|b| long(&b.text));
+        let Some((at, long)) = self.place(id).zip(long) else { return false };
+        self.sheet.go(at + long);
+        true
     }
 
     /// The part a key is about: the one the cursor is in.
@@ -673,29 +687,34 @@ impl Ui {
     /// Whether a model is chosen, here or on the server that is followed. Nothing one said is
     /// shown once it is not.
     pub fn who_reads(self: &Rc<Self>) {
-        let Some(service) = self.server() else { return };
+        let Some(service) = service() else { return };
         let on = self.clone();
         glib::spawn_future_local(async move {
             let Ok(Ok(said)) = gtk::gio::spawn_blocking(move || service.ask("/editor", &serde_json::json!({}))).await else { return };
-            let now = !said["editor"].is_null();
-            if on.model.replace(now) == now {
-                return;
-            }
-            if now {
-                on.read_soon();
-            } else {
-                on.offering.borrow_mut().forget();
-                if on.open.borrow().is_some() {
-                    on.footer();
-                }
-            }
+            on.has_ai(!said["editor"].is_null());
         });
+    }
+
+    /// Whether there is an AI to ask. What needs one is shown only then.
+    pub fn has_ai(self: &Rc<Self>, now: bool) {
+        if self.model.replace(Some(now)) == Some(now) {
+            return;
+        }
+        self.editor.set_visible(now);
+        if now {
+            self.read_soon();
+        } else {
+            self.offering.borrow_mut().forget();
+            if self.open.borrow().is_some() {
+                self.footer();
+            }
+        }
     }
 
     /// What was written is read once the writing has paused, and not more than three times a
     /// minute.
     fn read_soon(self: &Rc<Self>) {
-        if !self.model.get() {
+        if self.model.get() != Some(true) {
             return;
         }
         let since = self.read_at.get().map_or(EVERY, |at| at.elapsed());
@@ -830,7 +849,7 @@ impl Ui {
                 return if asked { on.read(true) } else { on.read_soon() };
             }
             match answer {
-                Ok(Ok(answer)) if asked || on.model.get() => {
+                Ok(Ok(answer)) if asked || on.model.get() == Some(true) => {
                     let part = |id: BlockId| then.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone());
                     let all = client::suggestions(&answer).into_iter().filter_map(|s| Some(Edit::of(part(s.block)?, s))).collect();
                     on.offering.borrow_mut().suggested(all, asked);

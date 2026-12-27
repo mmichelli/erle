@@ -91,11 +91,11 @@ ink.
 
 ## The actions bar and the keyboard
 
-Everything Erle can do has a name, and the bar in the middle of the title bar finds it by any
-words of that name, as VS Code's does. Each action shows its keys beside it. The three
-steps of the phone, Speak, Order and Edit (here called Suggest, because the document itself is where one edits), are
-also buttons, in that order, in a bar that floats
-at the bottom of the page with Actions beside them, each showing its keys. What is found
+Everything Erle can do has a name, and the menu at the top right finds it by any
+words of that name, as VS Code's does. Each action shows its keys beside it. In a bar that
+floats at the bottom of the page Speak is a round button, and Suggest (the phone's Edit, for here the
+document itself is where one edits) stands beside it when an AI is set up. Order is there only while
+it is on. Documents are found from the top of the sidebar. What is found
 is offered on one line above that bar. The title bar holds the document's name. Settings, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
 Actions (Settings is also Ctrl+, · `g ,` · C-c ,).

@@ -84,7 +84,7 @@ struct Ui {
     next: Cell<From>,
     /// Whether a model is chosen; whether it is reading, and was asked to; when it last began, and
     /// the wait for a pause in the writing.
-    model: Cell<bool>,
+    model: Cell<Option<bool>>,
     reading: Cell<bool>,
     asked: Cell<bool>,
     /// What the writer is about to ask, while they write or say it.
@@ -95,6 +95,11 @@ struct Ui {
     recording: RefCell<Option<(Recording, tempfile::TempPath)>>,
     /// What was said into a document and nobody has answered for yet, and whether it is being sent.
     said: RefCell<Vec<client::Said>>,
+    /// Where the cursor was when the last of it was said. It goes along with the words only if
+    /// it is still there.
+    said_at: Cell<Option<usize>>,
+    /// What has been answered for: the document, what it was said after, and which part it became.
+    landed: RefCell<Vec<(String, Option<u32>, u32)>>,
     saying: Cell<bool>,
     speak: gtk::Button,
     split: adw::OverlaySplitView,
@@ -112,7 +117,7 @@ struct Ui {
     here: RefCell<String>,
     /// The headings of the open document: place, level and words.
     outlined: RefCell<Vec<(usize, u8, String)>>,
-    /// The actions bar in the middle of the title bar, which says its own keys.
+    /// The button in the title bar that opens the actions.
     bar: gtk::Button,
     habit: Cell<Habit>,
     /// The presses of a binding not yet finished: the `d` of `dd`.
@@ -120,8 +125,10 @@ struct Ui {
     /// What "Accept" and "Dismiss" would press now.
     offers: RefCell<Vec<gtk::Button>>,
     /// The notes that say how Erle behaves, under the documents, and which is which row.
-    /// The bar at the bottom: each thing it does, with the keys that do the same.
+    /// The bar at the bottom: what has words on it, with the keys that do the same.
     shown_keys: Vec<(gtk::Label, Act)>,
+    /// The buttons that show no keys. They are said when one is pointed at.
+    tips: Vec<(gtk::Button, &'static str, Act)>,
     /// The running service still has settings from before a change: a restart did not work.
     stale: Cell<bool>,
     /// The server this computer followed until just now, and its key.
@@ -182,8 +189,31 @@ fn why(trouble: Trouble) -> String {
 }
 
 impl Ui {
-    fn say(&self, text: &str) {
-        self.toasts.add_toast(adw::Toast::new(text));
+    fn say(self: &Rc<Self>, text: &str) {
+        let toast = adw::Toast::new(text);
+        // What is put right in Settings is one press from there.
+        if text.contains("Settings") || ["no editor", "no sign-in"].iter().any(|code| text == erle_core::words::say(code)) {
+            toast.set_button_label(Some("Open Settings"));
+            let on = Rc::downgrade(self);
+            toast.connect_button_clicked(move |_| if let Some(on) = on.upgrade() { on.run(Act::Setup) });
+        }
+        self.toasts.add_toast(toast);
+    }
+
+    /// The round button in the bar shows whether the microphone is open.
+    fn listens(&self, live: bool) {
+        self.speak.set_icon_name(if live { "media-playback-stop-symbolic" } else { "audio-input-microphone-symbolic" });
+        if live { self.speak.add_css_class("live") } else { self.speak.remove_css_class("live") }
+        self.speak_keys();
+    }
+
+    /// It has no words on it, so its name and its keys are said when it is pointed at, and to a
+    /// screen reader.
+    fn speak_keys(&self) {
+        let name = if self.speak.has_css_class("live") { "Stop" } else { "Speak" };
+        let keys = Act::Speak.shown(self.habit.get());
+        self.speak.set_tooltip_text(Some(&format!("{name} ({keys})")));
+        self.speak.update_property(&[gtk::accessible::Property::Label(name)]);
     }
 
     /// What has the focus is about to go. Left alone the focus lands on a row in the list, which
@@ -252,8 +282,7 @@ impl Ui {
             match Recording::start(&wav) {
                 Ok(recording) => {
                     self.recording.replace(Some((recording, wav)));
-                    named(&self.speak, "Stop");
-                    self.speak.add_css_class("live");
+                    self.listens(true);
                     // One that ends by itself is not shown as listening. What it heard is kept.
                     let on = Rc::downgrade(self);
                     glib::timeout_add_seconds_local(1, move || {
@@ -269,8 +298,7 @@ impl Ui {
             }
             return;
         };
-        named(&self.speak, "Speak");
-        self.speak.remove_css_class("live");
+        self.listens(false);
         recording.stop();
         let on = self.clone();
         if self.asking.borrow().is_some() {
@@ -292,11 +320,16 @@ impl Ui {
             return;
         }
         let after = self.before();
+        self.said_at.set(Some(self.sheet.cursor()));
+        let landed = self.landed.borrow().len();
         glib::spawn_future_local(async move {
             // The file is deleted here. What was said is held in memory until it is answered for.
             let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| client::Said::new(&name, after, &wav))).await;
             match said {
-                Ok(Ok(said)) => on.said.borrow_mut().push(said),
+                Ok(Ok(mut said)) => {
+                    said.after = client::follows(&on.landed.borrow()[landed..], &said.name, said.after);
+                    on.said.borrow_mut().push(said);
+                }
                 Ok(Err(why)) => return on.say(&why),
                 Err(_) => return on.say("Didn't catch that. Try again"),
             }
@@ -313,7 +346,7 @@ impl Ui {
         let mut told = false;
         loop {
             let Some(said) = self.said.borrow().first().cloned() else { break };
-            let name = said.name.clone();
+            let (name, after) = (said.name.clone(), said.after);
             let answer = gtk::gio::spawn_blocking(move || service()?.say(&said)).await.ok().flatten();
             let Some(answer) = answer else {
                 if !told {
@@ -324,14 +357,23 @@ impl Ui {
                 continue;
             };
             told = false;
-            client::answered(&mut self.said.borrow_mut(), &answer);
+            let new = client::answered(&mut self.said.borrow_mut(), &answer);
+            if let Some(new) = new {
+                self.landed.borrow_mut().push((name.clone(), after, new));
+            }
             match answer {
                 Ok(said) if said["later"] == true => self.say(LATER),
                 Ok(_) => {}
                 Err(why) => self.say(&why),
             }
             if self.open.borrow().as_deref() == Some(name.as_str()) {
-                if let Some(ends) = self.follow() {
+                // The words may have been shown already, by the clock.
+                let before = self.before();
+                let stayed = self.said_at.get() == Some(self.sheet.cursor()) && !self.sheet.composing() && (before == after || before == new);
+                let ends = self.follow();
+                if stayed && new.is_some_and(|id| self.go_after(id)) {
+                    self.said_at.set(Some(self.sheet.cursor()));
+                } else if let Some(ends) = ends {
                     self.sheet.show(ends);
                 }
             }
@@ -451,13 +493,20 @@ impl Ui {
         let kept = config().join("erle").join("keys");
         let _ = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(kept, habit.name()));
         for (keys, act) in &self.shown_keys {
-            keys.set_label(&keys::ACTIONS.iter().find(|a| a.act == *act).expect("it is an action").shown(habit));
+            keys.set_label(&act.shown(habit));
+        }
+        self.speak_keys();
+        for (button, name, act) in &self.tips {
+            let keys = act.shown(habit);
+            button.set_tooltip_text(Some(&format!("{name} ({keys})")));
         }
     }
 
     /// Do one thing, whether it was asked for by a key, in the actions bar or with a button.
     fn run(self: &Rc<Self>, act: Act) {
         match act {
+            // Its keys can still be pressed.
+            act if act.asks_ai() && self.model.get() == Some(false) => self.say(&erle_core::words::say("no editor")),
             Act::Actions => self.actions(),
             Act::Speak => self.speak(),
             Act::Editor => self.read(true),
@@ -467,6 +516,8 @@ impl Ui {
                 // was, and everything that can be typed or done on the page can be done here.
                 let lines = !self.order.has_css_class("on");
                 if lines { self.order.add_css_class("on") } else { self.order.remove_css_class("on") }
+                // It is asked for in the actions. The bar shows it for as long as it is on, to be ended.
+                self.order.set_visible(lines);
                 self.sheet.view.set_wrap_mode(if lines { gtk::WrapMode::None } else { gtk::WrapMode::WordChar });
                 self.sheet.view.grab_focus();
             }
@@ -531,6 +582,7 @@ impl Ui {
     /// The actions bar, open: type a few words of what you want, Enter does the first.
     fn actions(self: &Rc<Self>) {
         let palette = files::Palette::new("What do you want to do?", "actions");
+        let ai = self.model.get() == Some(true);
         let shown: Rc<RefCell<Vec<Pick>>> = Rc::default();
         let habit = self.habit.get();
         let kinds = self.vault.borrow().as_ref().map(Vault::templates).unwrap_or_default();
@@ -551,7 +603,7 @@ impl Ui {
                     found.append(&row);
                     shown.borrow_mut().push(pick);
                 };
-                for action in keys::matching(typed) {
+                for action in keys::matching(typed, ai) {
                     add(action.name, &action.shown(habit), Pick::Act(action.act));
                     if action.act == Act::NewDocument {
                         // One for each kind of document the folder has a template for.
@@ -652,6 +704,13 @@ fn build(app: &adw::Application) {
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
     let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side.add_css_class("sidebar");
+    // Looks like the field it opens: finding a document, or naming a new one.
+    let inside = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
+    inside.append(&gtk::Image::from_icon_name("system-search-symbolic"));
+    inside.append(&gtk::Label::builder().label("Find or create").xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+    let files = gtk::Button::builder().child(&inside).build();
+    files.add_css_class("find");
+    side.append(&files);
     let side_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     side.append(&side_scroll);
     let side_bar = adw::ToolbarView::new();
@@ -669,7 +728,8 @@ fn build(app: &adw::Application) {
     foot.add_css_class("floatbar");
     foot.set_halign(gtk::Align::Center);
     foot.set_visible(false);
-    // The bar: the three steps and everything else, each with its keys. It floats over the page.
+    // The bar: speaking, which is round, and the few other things done all the time, each with its
+    // keys. It floats over the page.
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
     tools.set_sensitive(false);
     let float = gtk::Box::new(gtk::Orientation::Horizontal, system::JOINED);
@@ -687,12 +747,17 @@ fn build(app: &adw::Application) {
         shown_keys.push((keys, act));
         button
     };
-    let files = tool(&float, "Files", Act::Files);
-    let speak = tool(&tools, "Speak", Act::Speak);
+    let speak = gtk::Button::from_icon_name("audio-input-microphone-symbolic");
+    speak.add_css_class("round");
+    tools.append(&speak);
     let order = tool(&tools, "Order", Act::Order);
+    order.set_visible(false);
     let editor = tool(&tools, "Suggest", Act::Editor);
+    // Until it is known that there is an AI to ask.
+    editor.set_visible(false);
     float.append(&tools);
-    let bar = tool(&float, "Actions", Act::Actions);
+    let bar = gtk::Button::builder().icon_name("open-menu-symbolic").build();
+    bar.update_property(&[gtk::accessible::Property::Label("Actions")]);
     let low = gtk::Box::new(gtk::Orientation::Vertical, system::CLOSE);
     low.set_valign(gtk::Align::End);
     low.set_halign(gtk::Align::Center);
@@ -711,6 +776,7 @@ fn build(app: &adw::Application) {
     body.add_overlay(&low);
     let name = gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::End).build();
     let head = adw::HeaderBar::builder().title_widget(&name).build();
+    head.pack_end(&bar);
     let main = adw::ToolbarView::new();
     main.add_top_bar(&head);
     main.set_content(Some(&body));
@@ -754,7 +820,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -863,9 +929,14 @@ fn build(app: &adw::Application) {
         }
     });
     let on = Rc::downgrade(&ui);
-    glib::timeout_add_seconds_local(30, move || match on.upgrade() {
+    let beat = Cell::new(0);
+    glib::timeout_add_seconds_local(3, move || match on.upgrade() {
         Some(on) => {
-            on.who_reads();
+            // Often until it is known, for the service may still be starting. Then now and then.
+            beat.set((beat.get() + 1) % 10);
+            if beat.get() == 0 || on.model.get().is_none() {
+                on.who_reads();
+            }
             glib::ControlFlow::Continue
         }
         None => glib::ControlFlow::Break,

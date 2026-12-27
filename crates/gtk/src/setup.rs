@@ -299,6 +299,7 @@ impl Ui {
     /// The model that reads for this computer, and for those that follow it.
     async fn reads(self: &Rc<Self>, group: &gtk::Box, service: Service) {
         let Ok(now) = ask(&service, "/editor", json!({})).await else { return };
+        self.has_ai(!now["editor"].is_null());
         if group.root().is_none() {
             return;
         }
@@ -357,6 +358,7 @@ impl Ui {
         let state = row(group, server, "Connecting", Some(&stop));
         let reads = row(group, "AI editor", "Checking", None);
         let asked = service.clone();
+        let on = self.clone();
         glib::spawn_future_local(async move {
             while state.root().is_some() {
                 let says = match ask(&asked, "/follow", json!({})).await {
@@ -371,7 +373,8 @@ impl Ui {
             while reads.root().is_some() {
                 let now = ask(&service, "/editor", json!({})).await;
                 reads.set_label(&now.as_ref().map_or_else(Clone::clone, editor));
-                if now.is_ok() {
+                if let Ok(now) = now {
+                    on.has_ai(!now["editor"].is_null());
                     break;
                 }
                 glib::timeout_future_seconds(5).await;
@@ -469,7 +472,7 @@ impl Ui {
     }
 
     /// Make the service's settings and start it: no key to copy, nothing to type.
-    fn begin(&self) -> bool {
+    fn begin(self: &Rc<Self>) -> bool {
         let root = self.vault.borrow().as_ref().map(|v| v.root.display().to_string());
         if let Err(why) = first_settings(&env_file(), root.as_deref()) {
             self.say(&why);
@@ -483,7 +486,7 @@ impl Ui {
     }
 
     /// Where the app keeps the service itself, have it run for this folder.
-    pub fn attend(&self, root: &std::path::Path) {
+    pub fn attend(self: &Rc<Self>, root: &std::path::Path) {
         let root = root.display().to_string();
         let env = std::fs::read_to_string(env_file()).unwrap_or_default();
         if client::service(&env).is_none() {

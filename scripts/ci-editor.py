@@ -1,7 +1,7 @@
 # For CI: a model on this machine that suggests what it was told to. It writes down what
 # it was asked, so the test can see what was sent and when.
 #   python3 scripts/ci-editor.py PORT KEY LOG WAS=OFFER...
-# It hears too: any recording says what SAID is. change:WAS=OFFER and move:WAS=BEFORE are said only when the writer asks something.
+# It hears too: any recording says what the file SAID holds. change:WAS=OFFER and move:WAS=BEFORE are said only when the writer asks something.
 import http.server, json, os, sys
 port, key, log, pairs = int(sys.argv[1]), sys.argv[2], sys.argv[3], [p.split("=") for p in sys.argv[4:]]
 
@@ -9,7 +9,7 @@ class Editor(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path.endswith("/transcriptions"):
-            return self.answer(200, {"text": os.environ.get("SAID", "")})
+            return self.answer(200, {"text": open(os.environ["SAID"]).read().strip()})
         asked = json.loads(sent)
         text = asked["messages"][-1]["content"]
         known = self.headers.get("Authorization") == "Bearer " + key
