@@ -84,6 +84,7 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 
 .pairshots { display: grid; grid-template-columns: 1fr 1fr; gap: var(--part); margin: var(--section) 0 var(--section); }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--group); }
+.four { grid-template-columns: repeat(2, 1fr); }
 .three b { font: var(--heading); display: block; margin-bottom: var(--close); } .three p { margin: 0; color: var(--soft); font: var(--meta); }
 code { font: .875em ui-monospace, monospace; }
 footer { border-top: var(--hair) solid var(--line); padding: var(--part) 0 var(--section); color: var(--soft); font: var(--meta); display: flex; flex-wrap: wrap; gap: var(--close) var(--group); justify-content: space-between; }
