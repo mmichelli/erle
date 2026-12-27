@@ -25,6 +25,7 @@ jobs:
           packaging/linux/deb.sh
           sudo apt-get install -y ./target/erle.deb
           erle help | grep -q "erle add"
+          ERLE_DEB="$PWD/target/erle.deb" cargo test -p erle-service --lib the_package_of_a_release -- --ignored
           systemd-analyze verify --user /usr/lib/systemd/user/erle.service
           if ldd /usr/bin/erle /usr/bin/erle-app | grep "not found"; then exit 1; fi
           mkdir -p /tmp/vault && echo "Hello." > /tmp/vault/Note.md
