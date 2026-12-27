@@ -9,6 +9,7 @@ use erle_core::typing::Landed;
 use erle_service::{router, App, Assistant, Decoder};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use sha2::Digest;
 use tower::ServiceExt;
 
 const SAID: &str = "um i met ingred in march";
@@ -682,6 +683,19 @@ async fn what_a_phone_wrote_while_away_is_brought_together_with_what_changed() {
     desk.ask("/doc/write", write("One.\n", "Phone.\n")).await;
     let now = std::fs::read_to_string(&note).unwrap();
     assert!(now.contains("Desk.") && now.contains("Phone."), "{now}");
+}
+
+#[tokio::test]
+async fn a_suggestion_accepted_on_the_phone_is_the_editors_and_the_rest_is_not() {
+    let desk = desk(Setup::default());
+    let whose = async || desk.ask("/doc", serde_json::json!({"name": "Plan"})).await.1["blocks"].as_array().unwrap().iter().map(|b| b["kind"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    desk.ask("/doc/write", serde_json::json!({"name": "Plan", "was": "", "now": "One.\n\nTwo big.\n", "together": true})).await;
+    desk.ask("/doc/write", serde_json::json!({"name": "Plan", "was": "One.\n\nTwo big.\n", "now": "One.\n\nTwo wide.\n", "together": true, "edited": true})).await;
+    assert_eq!(whose().await, ["by hand", "edited"]);
+    // And as the change alone, as a long note is sent.
+    let of: String = sha2::Sha256::digest("One.\n\nTwo wide.\n").iter().map(|b| format!("{b:02x}")).collect();
+    let (code, _) = desk.ask("/doc/write", serde_json::json!({"name": "Plan", "patch": {"of": of, "at": 0, "cut": 3, "put": "Won"}, "edited": true})).await;
+    assert_eq!((code, whose().await), (StatusCode::OK, vec!["edited".to_string(), "edited".to_string()]));
 }
 
 #[tokio::test]

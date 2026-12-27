@@ -15,6 +15,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
 use erle_core::find::Looking;
+use erle_core::spine::Kind;
 use erle_core::{check, editor};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
@@ -497,7 +498,7 @@ fn short(text: &str) -> String {
 /// A change to a long note, sent as the change alone: from character `at`, `cut` characters are
 /// `put` instead. `of` names the text it was made in. If the note does not read so, whoever sent
 /// it is asked for both texts whole, and those are brought together.
-fn patch(app: &App, folder: &vault::Vault, name: &str, patch: &serde_json::Value) -> Response {
+fn patch(app: &App, folder: &vault::Vault, name: &str, patch: &serde_json::Value, kind: Kind) -> Response {
     let place = |key: &str| patch.get(key).and_then(|n| n.as_u64()).and_then(|n| usize::try_from(n).ok());
     let text = |key: &str| patch.get(key).and_then(|t| t.as_str());
     let (Some(at), Some(cut), Some(put), Some(of)) = (place("at"), place("cut"), text("put"), text("of")) else {
@@ -513,7 +514,7 @@ fn patch(app: &App, folder: &vault::Vault, name: &str, patch: &serde_json::Value
     let mut now: String = rest.by_ref().take(at).collect();
     now.push_str(put);
     now.extend(rest.skip(cut));
-    match folder.write_together(name, &was, &now, &(app.now)()) {
+    match folder.write_together(kind, name, &was, &now, &(app.now)()) {
         Ok(doc) if doc.markdown() == now => json(StatusCode::OK, serde_json::json!({"name": name, "same": true, "stamp": folder.stamp(name)})),
         done => answer(app, "write", name, done),
     }
@@ -570,6 +571,8 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
             Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "folder"),
         };
     }
+    // What was written is by hand, unless it is a suggestion of the editor's that was accepted.
+    let kind = if asked.get("edited").and_then(|e| e.as_bool()) == Some(true) { Kind::Edited } else { Kind::Hand };
     let done = match path {
         "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),
         "/doc" if asked.get("brief").and_then(|b| b.as_bool()) == Some(true) => {
@@ -580,14 +583,14 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
             };
         }
         "/doc" => folder.open(name),
-        "/doc/write" if asked.get("patch").is_some() => return patch(app, &folder, name, &asked["patch"]),
+        "/doc/write" if asked.get("patch").is_some() => return patch(app, &folder, name, &asked["patch"], kind),
         "/doc/write" => {
             let text = |key: &str| asked.get(key).and_then(|t| t.as_str());
             let (Some(was), Some(now)) = (text("was"), text("now")) else {
                 return refuse(StatusCode::BAD_REQUEST, "was and now");
             };
             if asked.get("together").and_then(|t| t.as_bool()) == Some(true) {
-                return answer(app, "write", name, folder.write_together(name, was, now, &(app.now)()));
+                return answer(app, "write", name, folder.write_together(kind, name, was, now, &(app.now)()));
             }
             match folder.write(name, was, now, &(app.now)()) {
                 Ok(vault::Written::Changed(stands)) => return json(StatusCode::OK, serde_json::json!({"name": name, "changed": stands})),

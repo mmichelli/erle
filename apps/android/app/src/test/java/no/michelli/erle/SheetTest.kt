@@ -88,4 +88,15 @@ class SheetTest {
     @Test fun `a change does not go through the middle of a character`() {
         assertEquals(Triple(1, 3, "\uD83D\uDE01"), Sheet.change("a\uD83D\uDE00b", "a\uD83D\uDE01b"))
     }
+
+    @Test fun `an accepted suggestion is the editor's until something is typed with it`() {
+        val one = sheet.accepted("Won.")
+        assertTrue(one.sending("a").sentEdited)
+        assertTrue("two in a row", one.accepted("Won!").sending("a").sentEdited)
+        assertFalse(one.typed("Won. Two.").sending("a").sentEdited)
+        assertFalse(sheet.typed("One. Two.").accepted("Won. Two.").sending("a").sentEdited)
+        val on = sheet.typed("One. Two.").sending("a").accepted("Won. Two.")
+        assertFalse("what is on its way was typed", on.sentEdited)
+        assertTrue(on.landed(null).sending("b").sentEdited)
+    }
 }

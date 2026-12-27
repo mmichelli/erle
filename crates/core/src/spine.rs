@@ -343,12 +343,22 @@ impl Spine {
     /// it was; the rest is by hand. A run of typing is one line in the journal, however often it is
     /// written down.
     pub fn typed(&self, markdown: &str) -> Spine {
-        const LINE: &str = "by hand";
+        self.written(markdown, Kind::Hand)
+    }
+
+    /// The same, for words that are of this `kind`: typed, or offered by the editor and accepted.
+    pub fn written(&self, markdown: &str, kind: Kind) -> Spine {
+        let line = if kind == Kind::Hand { "by hand".to_string() } else { format!("{}, accepted", kind.name()) };
         let mut next = apply(self, &Op::Absorb { markdown: markdown.into() }).unwrap_or_else(|_| self.clone());
         if next.journal.len() > self.journal.len() {
             next.journal.pop();
-            if next.journal.last().is_none_or(|e| e.line != LINE) {
-                next.journal.push(Entry { line: LINE.into(), before: None, again: None });
+            if next.journal.last().is_none_or(|e| e.line != line) {
+                next.journal.push(Entry { line, before: None, again: None });
+            }
+            for block in &mut next.blocks {
+                if !self.blocks.iter().any(|was| was.id == block.id && was.text == block.text) {
+                    block.kind = kind;
+                }
             }
         }
         next

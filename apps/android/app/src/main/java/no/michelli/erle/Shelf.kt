@@ -65,7 +65,7 @@ object Shelf {
     /** The document as this phone has it, or null if it has never been read. */
     @Synchronized fun sheet(c: Context, name: String): Sheet? = sheets[name] ?: json(file(c, name))?.let { told ->
         fun text(key: String) = if (told.has(key)) told.getString(key) else null
-        Sheet(name, text("base") ?: "", text("now") ?: "", text("sent"), text("once"), told.optBoolean("windows")).also { sheets[name] = it }
+        Sheet(name, text("base") ?: "", text("now") ?: "", text("sent"), text("once"), told.optBoolean("windows"), told.optBoolean("edited"), told.optBoolean("sentEdited")).also { sheets[name] = it }
     }
 
     @Synchronized private fun keep(c: Context, sheet: Sheet) {
@@ -89,17 +89,20 @@ object Shelf {
 
     private fun write(c: Context, sheet: Sheet) {
         put(file(c, sheet.name), JSONObject().put("name", sheet.name).put("base", sheet.base).put("now", sheet.now)
-            .put("sent", sheet.sent).put("once", sheet.once).put("windows", sheet.windows).toString().toByteArray())
+            .put("sent", sheet.sent).put("once", sheet.once).put("windows", sheet.windows)
+            .put("edited", sheet.edited).put("sentEdited", sheet.sentEdited).toString().toByteArray())
     }
 
     /**
      * The page read [was] and now reads [text]. What came from the laptop may be here already
-     * and not on the page yet; typing does not take it away again.
+     * and not on the page yet; typing does not take it away again. [accepted] says that what is new
+     * is a suggestion of the editor's.
      */
-    @Synchronized fun typed(c: Context, name: String, was: String, text: String) {
+    @Synchronized fun typed(c: Context, name: String, was: String, text: String, accepted: Boolean = false) {
         val sheet = sheet(c, name) ?: Sheet(name, "", "")
         val shown = sheet.page
-        keep(c, sheet.typed(if (was.trimEnd('\n') == shown) text else Sheet.both(was.trimEnd('\n'), text.trimEnd('\n'), shown)))
+        val now = if (was.trimEnd('\n') == shown) text else Sheet.both(was.trimEnd('\n'), text.trimEnd('\n'), shown)
+        keep(c, if (accepted) sheet.accepted(now) else sheet.typed(now))
     }
 
     private var names: MutableSet<String>? = null
@@ -256,9 +259,10 @@ object Shelf {
         val was = going.there(going.base)
         val now = going.there(going.sent!!)
         val path = "/doc/write?once=${going.once}"
-        val whole = { ask(c, path, JSONObject().put("name", name).put("was", was).put("now", now).put("together", true)) }
+        val about = { JSONObject().put("name", name).put("edited", going.sentEdited) }
+        val whole = { ask(c, path, about().put("was", was).put("now", now).put("together", true)) }
         val change = if (was.length > SHORT) Sheet.change(was, now) else null
-        var reply = if (change == null) whole() else ask(c, path, JSONObject().put("name", name).put("patch", patch(was, change)))
+        var reply = if (change == null) whole() else ask(c, path, about().put("patch", patch(was, change)))
         if (change != null && reply is Laptop.Reply.Failed && reply.error == "whole") reply = whole()
         if (reply is Laptop.Reply.Body) {
             val told = JSONObject(reply.text)

@@ -477,19 +477,13 @@ class Bubble : Service() {
         if (state != Halo.Mood.WAITING && state != Halo.Mood.GONE || now.text.isBlank()) return
         paint(Halo.Mood.WORKING)
         Thread {
-            val reply = Laptop.ask(Config.host(this), "/edit", Config.key(this), now.text.toByteArray(), "text/plain; charset=utf-8", 90_000)
-            val said = (reply as? Laptop.Reply.Body)?.let { try { Finds.edits(now.text, it.text) } catch (e: Exception) { null } }
+            val read = Desk.suggests(this, now.text)
             ui.post {
                 val same = field?.id == now.id
-                if (same && said != null) { edits = Finds.still(now.text, field!!.text, said); fixing = edits.isNotEmpty() }
-                word = when {
-                    said != null -> if (said.isEmpty()) "Nothing to change" else null
-                    reply is Laptop.Reply.Failed && reply.error == "no editor" -> "The editor is off on the laptop"
-                    reply is Laptop.Reply.Failed && reply.error.isEmpty() -> reply.why
-                    else -> "The editor did not answer"
-                }
+                if (same && read.finds != null) { edits = Finds.still(now.text, field!!.text, read.finds); fixing = edits.isNotEmpty() }
+                word = read.why
                 if (word != null) briefly()
-                paint(if (reply is Laptop.Reply.Failed && !reply.reached) Halo.Mood.GONE else Halo.Mood.WAITING)
+                paint(if (read.reached) Halo.Mood.WAITING else Halo.Mood.GONE)
             }
         }.start()
     }

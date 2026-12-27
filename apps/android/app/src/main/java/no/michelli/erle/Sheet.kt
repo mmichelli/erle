@@ -12,13 +12,15 @@ package no.michelli.erle
  * and [there] writes them so.
  */
 data class Sheet(val name: String, val base: String, val now: String,
-                 val sent: String? = null, val once: String? = null, val windows: Boolean = false) {
+                 val sent: String? = null, val once: String? = null, val windows: Boolean = false,
+                 /** What is written here and not sent is the editor's, and was accepted. The same of what was sent. */
+                 val edited: Boolean = false, val sentEdited: Boolean = false) {
 
     /** Whether something written here is not known to be on the laptop. */
     val waiting get() = sent != null || now != base
 
     /** What to send: what is already on its way, or what is written now. */
-    fun sending(id: String) = if (sent != null) this else copy(sent = now, once = id)
+    fun sending(id: String) = if (sent != null) this else copy(sent = now, once = id, sentEdited = edited)
 
     /**
      * It is on the laptop. [note] is how the note stands there, or null if that is not known.
@@ -26,7 +28,7 @@ data class Sheet(val name: String, val base: String, val now: String,
      */
     fun landed(note: String?): Sheet {
         val sent = sent ?: return this
-        val landed = copy(base = sent, sent = null, once = null)
+        val landed = copy(base = sent, sent = null, once = null, sentEdited = false)
         return if (note != null) landed.read(note) else landed
     }
 
@@ -51,7 +53,13 @@ data class Sheet(val name: String, val base: String, val now: String,
         val words = text.trimEnd('\n')
         if (words == page) return this
         val end = if (page.isEmpty()) "\n" else tail
-        return copy(now = if (words.isEmpty()) head else head + words + end)
+        return copy(now = if (words.isEmpty()) head else head + words + end, edited = false)
+    }
+
+    /** The page reads [text] since a suggestion was accepted. With typing in between, all of it is the writer's. */
+    fun accepted(text: String): Sheet {
+        val alone = edited || now == (sent ?: base)
+        return typed(text).copy(edited = alone)
     }
 
     /** The lines on the page that are not on the laptop, as places in [text]. */

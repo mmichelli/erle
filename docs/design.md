@@ -198,6 +198,10 @@ Not there: finding in several documents and changing them all, and replacing.
 - **The field finds the way Files does.** Names come from the phone itself, what is inside from the
   laptop. With the laptop out of reach it looks in the words the phone has. What was found opens at
   the place, marked until you type.
+- **Suggest reads the page.** The pen beside the ring sends it to the laptop's editor, and it can be
+  written on meanwhile. The suggestions are answered one at a time where a slip is, with the
+  editor's reason above. An accepted one is sent by itself, so that it is marked `edited` and what
+  you type is not.
 - **A document opened for the first time is asked for when it is tapped**, not when its page is up.
 
 ## The editor, as built

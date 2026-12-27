@@ -28,7 +28,7 @@ Needs `ERLE_FOLDER`. Without it: 503 `no folder`.
 | `/doc` | `{"name"}` | the document |
 | `/doc/new` | `{"name", "template"?}` | the new document; 409 `taken` if the name is |
 | `/doc/change` | `{"name", "change"}` | the document after the change; 409 and why if refused |
-| `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was`. With `"together": true`, for a phone that was away, what was written and what stands are brought together instead, and the answer is always the document |
+| `/doc/write` | `{"name", "was", "now"}` | what was typed: the note read `was` and is to read `now`. The document; or `{"name", "changed"}` with the note as it stands, and nothing written, if it no longer read `was`. With `"together": true`, for a phone that was away, what was written and what stands are brought together instead, and the answer is always the document. With `"edited": true` as well, what changed is a suggestion that was accepted, and is marked `edited` |
 
 A document in a folder is named with it: `Work/Board paper`. `/doc/new` makes the folder. Hidden
 folders, `Templates`, `Walks` and links are never documents.

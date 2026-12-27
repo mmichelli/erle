@@ -27,6 +27,7 @@ class Page : AppCompatActivity() {
         private const val LINE = "line"
         private const val LOOK = 2500L
         private const val SETTLED = 800L
+        private const val WORD = 4000L
 
         /** [find] is what was looked for, and [line] what was shown of the page: it opens there. */
         fun of(c: Context, name: String, find: String? = null, line: String? = null) = Intent(c, Page::class.java)
@@ -40,11 +41,21 @@ class Page : AppCompatActivity() {
     private lateinit var ring: Halo
     private lateinit var line: TextView
     private lateinit var undo: View
+    private lateinit var suggest: View
     private lateinit var strip: LinearLayout
 
     /** What is offered now, and where to look for the next one after an answer. */
     private var offered: Find? = null
     private var after = -1
+
+    /** What the editor suggests and the writer has not answered, where it stands now. */
+    private var edits: List<Find> = emptyList()
+    private var reading = false
+    private var accepting = false
+
+    /** Something to say above the ring for a moment. */
+    private var word: String? = null
+    private val quiet = Runnable { word = null; show() }
 
     /** How it read before each stretch of typing, for Undo. */
     private val before = ArrayDeque<Pair<String, Int>>()
@@ -127,7 +138,7 @@ class Page : AppCompatActivity() {
         line.text = when {
             Shelf.trouble != null && unheard > 0 -> "$unheard to send"
             sheet == null -> Shelf.trouble ?: ""
-            else -> ""
+            else -> word ?: offered?.why.orEmpty()
         }
         back()
         slips()
@@ -159,15 +170,17 @@ class Page : AppCompatActivity() {
     private fun slips() {
         val text = paper.text.toString()
         val cursor = if (paper.hasFocus()) paper.selectionStart else -1
-        val all = Finds.on(text, Shelf.found(text), Shelf.kept(this, name), if (settled) -1 else cursor)
-        val next = if (after >= 0) all.firstOrNull { it.start >= after } else Finds.near(text, all, cursor).takeIf { cursor >= 0 }
+        val slips = Finds.on(text, Shelf.found(text), Shelf.kept(this, name), if (settled) -1 else cursor)
+        val all = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
+        val next = edits.firstOrNull() ?: if (after >= 0) all.firstOrNull { it.start >= after } else Finds.near(text, all, cursor).takeIf { cursor >= 0 }
         paper.mark(all, next)
         if (next == offered) return
         val same = next != null && next.was == offered?.was && next.offers == offered?.offers
         offered = next
+        if (word == null && unheard == 0) line.text = next?.why.orEmpty()
         if (same) return
         strip.removeAllViews()
-        for (offer in next?.offers.orEmpty().take(3)) strip.addView(Look.answer(this, offer, Look.ink(this)) { take(offer) })
+        for (offer in next?.offers.orEmpty().take(3)) strip.addView(Look.answer(this, offer, Look.ink(this)) { take(offer) }.apply { maxWidth = Look.dp(context, 280f); gravity = Gravity.CENTER_VERTICAL })
         if (next != null) strip.addView(Look.answer(this, "Keep mine", Look.faint(this)) { keep() })
         (strip.parent as View).visibility = if (next == null) View.GONE else View.VISIBLE
     }
@@ -183,16 +196,54 @@ class Page : AppCompatActivity() {
         // An answer is a step of its own for Undo.
         settled = true
         after = now.start + offer.length
+        val edited = now in edits
+        accepting = edited
         paper.text!!.replace(now.start, now.end, offer)
+        accepting = false
         Shelf.check(this, paper.text.toString())
-        slips()
+        // Sent by itself, before anything is typed: it is the editor's, and the rest is not.
+        if (edited) { ui.removeCallbacks(send); send.run() } else slips()
+        bring(edits.firstOrNull())
     }
 
     private fun keep() {
         val now = offered ?: return
-        Shelf.keepWord(this, name, now.was)
         after = now.end
+        if (now in edits) edits = edits - now else Shelf.keepWord(this, name, now.was)
         slips()
+        bring(edits.firstOrNull())
+    }
+
+    /** The laptop's editor reads the page. It can be written on meanwhile. */
+    private fun suggest() {
+        val text = paper.text.toString()
+        if (reading || text.isBlank()) return
+        reading = true
+        draw()
+        Thread {
+            val read = Desk.suggests(this, text)
+            ui.post {
+                reading = false
+                val now = paper.text.toString()
+                if (read.finds != null) edits = Finds.prose(now, Finds.still(text, now, read.finds))
+                word = read.why ?: if (edits.isEmpty()) "Nothing to change" else null
+                ui.removeCallbacks(quiet)
+                if (word != null) ui.postDelayed(quiet, WORD)
+                draw()
+                show()
+                bring(edits.firstOrNull())
+            }
+        }.start()
+    }
+
+    private fun draw() { suggest.isEnabled = !reading; suggest.alpha = if (reading) .3f else 1f }
+
+    /** The suggestion that is offered is on the screen, wherever the page was. */
+    private fun bring(at: Find?) = paper.post {
+        val layout = paper.layout ?: return@post
+        if (at == null || at.end > paper.length()) return@post
+        val top = layout.getLineTop(layout.getLineForOffset(at.start)) + paper.totalPaddingTop
+        if (top < scroll.scrollY || top > scroll.scrollY + scroll.height * 3 / 4) scroll.smoothScrollTo(0, top - scroll.height / 3)
     }
 
     /** Change the page without it counting as typing. */
@@ -205,11 +256,12 @@ class Page : AppCompatActivity() {
     private fun back() { undo.isEnabled = before.isNotEmpty(); undo.alpha = if (undo.isEnabled) 1f else .3f }
 
     private fun typed(text: String, was: String, at: Int) {
+        if (edits.isNotEmpty()) edits = Finds.still(was, text, edits)
         if (showing) return
         if (settled) { before.addLast(was to at); if (before.size > 100) before.removeFirst() }
         settled = false
         back()
-        Shelf.typed(this, name, shown, text)
+        Shelf.typed(this, name, shown, text, accepting)
         shown = text
         soon()
         ui.removeCallbacks(send)
@@ -264,11 +316,12 @@ class Page : AppCompatActivity() {
             })
         }
         paper.moved = { after = -1; if (!showing) soon() }
-        strip = LinearLayout(this)
+        strip = LinearLayout(this).apply { isBaselineAligned = false }     // an offer of two lines is not pushed down
         ring = Halo(this).apply { isClickable = true; isFocusable = true; setOnClickListener { press() } }
-        line = Look.label(TextView(this), 14f, Look.faint(this)).apply { gravity = Gravity.CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(24f), 0, dp(24f), 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val list = Look.sign(this, R.drawable.ic_docs, "Documents") { finish() }
         undo = Look.sign(this, R.drawable.ic_undo, "Undo") { undo() }
+        suggest = Look.sign(this, R.drawable.ic_suggest, "Suggest") { suggest() }
         scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = true
@@ -283,6 +336,7 @@ class Page : AppCompatActivity() {
         scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> paper.scrolled() }
         val reach = FrameLayout(this).apply {
             addView(undo, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(suggest, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END or Gravity.CENTER_VERTICAL))
             addView(ring, FrameLayout.LayoutParams(dp(88f), dp(88f), Gravity.CENTER))
             setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
         }
@@ -291,13 +345,13 @@ class Page : AppCompatActivity() {
             setBackgroundColor(Look.page(this@Page))
             addView(list, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(12f) })
             addView(sheet, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
                 visibility = View.GONE
                 setPadding(dp(12f), 0, dp(12f), 0)
                 addView(strip)
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(reach, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             Look.clear(this)
         }

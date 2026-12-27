@@ -347,6 +347,10 @@ impl Vault {
     /// began. If it reads so no longer, somebody else has written in it since: nothing is
     /// written, and what stands there now is given back to be brought together with what was typed.
     pub fn write(&self, name: &str, was: &str, now: &str, when: &str) -> Result<Written, Trouble> {
+        self.write_as(Kind::Hand, name, was, now, when)
+    }
+
+    fn write_as(&self, kind: Kind, name: &str, was: &str, now: &str, when: &str) -> Result<Written, Trouble> {
         let name = placed(name)?;
         let path = self.note(name);
         match read(&self.root, &path) {
@@ -356,7 +360,7 @@ impl Vault {
         }
         let kept = self.kept(name);
         let before = apply(&kept, &Op::Absorb { markdown: was.into() }).map_err(Trouble::Refused)?;
-        let typed = before.typed(now);
+        let typed = before.written(now, kind);
         // The journal says it once for a run of typing, not each time it is written down.
         if typed.journal().len() > kept.journal().len() {
             self.save(name, kept.journal().len(), &typed, when)?;
@@ -367,11 +371,12 @@ impl Vault {
     }
 
     /// The same, from somebody who was away while the note changed, as a phone is: what they
-    /// wrote and what stands there now are brought together, and that is written.
-    pub fn write_together(&self, name: &str, was: &str, now: &str, when: &str) -> Result<Spine, Trouble> {
+    /// wrote and what stands there now are brought together, and that is written. `kind` is whose
+    /// words they are: typed there, or the editor's and accepted there.
+    pub fn write_together(&self, kind: Kind, name: &str, was: &str, now: &str, when: &str) -> Result<Spine, Trouble> {
         let (mut was, mut now) = (was.to_string(), now.to_string());
         for again in 0..5 {
-            match self.write(name, &was, &now, when)? {
+            match self.write_as(kind, name, &was, &now, when)? {
                 Written::Down(doc) => return Ok(doc),
                 // Some programs empty a note and then write it. Emptied is looked at twice.
                 Written::Changed(stands) if stands.is_empty() && again == 0 => std::thread::sleep(std::time::Duration::from_millis(50)),

@@ -53,4 +53,10 @@ class FindsTest {
         val told = """{"suggestions": [{"sort": "query", "start": 2, "end": 5, "why": "Which?", "offers": []}]}"""
         assertEquals(listOf(Find(3, 6, "cat", emptyList(), "Which?")), Finds.edits("\uD83D\uDE00 cat", told))
     }
+
+    @Test fun `the editor suggests about running text only`() {
+        val text = "# A big plan\n\nA big river.\n\n- a big list\n\n> a big quote\n\n```\na big code\n```"
+        val all = Regex("big").findAll(text).map { Find(it.range.first, it.range.last + 1, "big", listOf("wide")) }.toList()
+        assertEquals(listOf("A big river.", "- a big list"), Finds.prose(text, all).map { f -> Marks.rows(text).first { f.start in it.start..it.end }.text })
+    }
 }

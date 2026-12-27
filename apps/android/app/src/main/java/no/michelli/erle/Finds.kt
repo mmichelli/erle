@@ -60,6 +60,12 @@ object Finds {
         }.sortedBy { it.start }
     }
 
+    /** Those of [finds] that are about running text: a heading is the writer's plan, and code and quotes are not theirs to polish. */
+    fun prose(text: String, finds: List<Find>): List<Find> {
+        val rows = Marks.rows(text).filter { it.line == Marks.Line.TEXT || it.line == Marks.Line.ITEM }
+        return finds.filter { find -> rows.any { find.start >= it.start + it.sign && find.end <= it.end } }
+    }
+
     /** Those of [finds] that still stand when [from] has become [to], where they stand now. */
     fun still(from: String, to: String, finds: List<Find>): List<Find> {
         val (start, end, put) = Sheet.change(from, to) ?: return finds
