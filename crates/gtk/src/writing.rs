@@ -1,6 +1,7 @@
 //! Writing in the open document: it is on the page as it stands in the folder, what is typed is
 //! written down on its own, and what is written elsewhere is brought in around the cursor.
 use super::*;
+use crate::offering::long;
 use erle_core::merge;
 use erle_vault::Written;
 use std::collections::VecDeque;
@@ -15,30 +16,12 @@ const TURN: Duration = Duration::from_millis(6);
 const SHOWN: Duration = Duration::from_millis(400);
 /// How long until a note that could not be written is tried again.
 const AGAIN: u64 = 5000;
+/// The editor reads what was written once the writing has paused for so long, and not more often
+/// than this.
+const PAUSED: Duration = Duration::from_secs(4);
+const EVERY: Duration = Duration::from_secs(20);
 /// How long a program that is writing a note leaves it empty, at most.
 const EMPTIED: Duration = Duration::from_millis(50);
-
-/// Something that could stand in place of some words on the page.
-#[derive(Clone, PartialEq)]
-pub struct Offer {
-    start: usize,
-    end: usize,
-    /// The words it is about.
-    was: String,
-    why: String,
-    offers: Vec<String>,
-    /// Whose words they are if the writer takes them.
-    kind: Kind,
-}
-
-/// Which finding is offered on first.
-#[derive(Clone, Copy)]
-pub enum From {
-    /// The one nearest to the cursor.
-    Cursor,
-    /// One was just answered here: the next one after it.
-    After(usize),
-}
 
 /// The open document, as the window knows it.
 #[derive(Default)]
@@ -60,10 +43,6 @@ impl Open {
         self.tail = if body.is_empty() { "\n".into() } else { tail.into() };
         body
     }
-}
-
-fn long(text: &str) -> usize {
-    text.chars().count()
 }
 
 /// How many characters open a block in the note before its words: the signs of a heading.
@@ -99,14 +78,6 @@ fn once(offers: &[String]) -> Vec<String> {
     out
 }
 
-/// The finding to offer on: the one nearest to the cursor, or the next one after a place.
-fn first(all: &[Offer], from: From, cursor: usize) -> Option<&Offer> {
-    match from {
-        From::After(place) => all.iter().find(|o| o.start >= place).or(all.first()),
-        From::Cursor => all.iter().min_by_key(|o| if cursor < o.start { o.start - cursor } else { cursor.saturating_sub(o.end) }),
-    }
-}
-
 impl Ui {
     /// The note as the page has it now.
     fn whole(&self) -> String {
@@ -122,6 +93,7 @@ impl Ui {
         if self.open.borrow().as_deref() != Some(name) && !self.leave() {
             return;
         }
+        let other = self.open.borrow().as_deref() != Some(name);
         let opened = self.vault.borrow().as_ref().map(|v| v.open(name));
         self.clear();
         self.empty();
@@ -135,6 +107,9 @@ impl Ui {
         let mut open = Open { was: note.clone(), doc, ..Open::default() };
         let body = open.around(&note);
         self.sheet.open(body);
+        if other {
+            self.offering.borrow_mut().open(&parts(body));
+        }
         self.note.replace(open);
         self.outline();
         let at = select.and_then(|id| self.place(id));
@@ -145,7 +120,7 @@ impl Ui {
         if let Some(at) = at {
             self.sheet.go(at);
         }
-        self.next.set(From::Cursor);
+        self.looks(From::Cursor);
         self.soon();
     }
 
@@ -160,9 +135,10 @@ impl Ui {
     /// The writer typed something.
     pub fn typed(self: &Rc<Self>) {
         self.typing.set(true);
-        self.next.set(From::Cursor);
+        self.looks(From::Cursor);
         self.soon();
         self.save_in(WRITTEN);
+        self.read_soon();
     }
 
     fn save_in(self: &Rc<Self>, wait: u64) {
@@ -187,8 +163,14 @@ impl Ui {
     /// The cursor went somewhere else.
     pub fn moved(self: &Rc<Self>) {
         self.typing.set(false);
-        self.next.set(From::Cursor);
+        self.looks(From::Cursor);
         self.soon();
+    }
+
+    /// The writer is somewhere else, and what is there is offered first.
+    fn looks(&self, from: From) {
+        self.next.set(from);
+        self.offering.borrow_mut().go();
     }
 
     /// Check the words when the writer stops for a moment.
@@ -310,6 +292,7 @@ impl Ui {
         self.save();
         self.edited();
         self.soon();
+        self.read_soon();
         ends
     }
 
@@ -332,6 +315,7 @@ impl Ui {
                 self.note.borrow_mut().doc = doc;
                 self.edited();
                 self.check();
+                self.read_soon();
                 true
             }
             Some(Err(why)) => {
@@ -410,12 +394,12 @@ impl Ui {
             waiting.extend(parts[here..].iter().chain(&parts[..here]).map(|(_, text)| text).filter(|text| !checked.contains_key(*text)).cloned());
             for (at, text) in &parts {
                 let Some(found) = checked.get(text) else { continue };
-                let kept = self.kept.borrow();
+                let offering = self.offering.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
                     start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand,
                 })
                 // The word being typed is not finished yet.
-                .filter(|o| !kept.contains(&o.was) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
+                .filter(|o| !offering.mine(&o.was) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
                     && !(self.sheet.opens_item(o.start) && o.offers.iter().any(|offer| offer.to_lowercase() == o.was.to_lowercase()))).collect();
                 let spans: Vec<(usize, usize)> = found.iter().map(|o| (o.start, o.end)).collect();
                 self.sheet.found(*at, at + long(text), &spans);
@@ -476,16 +460,10 @@ impl Ui {
     /// What is offered now, on the line above the bar: the words, what could stand there, and
     /// "Keep mine". One at a time. Nothing found, and the line is not there.
     pub fn footer(self: &Rc<Self>) {
-        let suggested = self.suggested();
-        let now = suggested.or_else(|| first(&self.findings.borrow(), self.next.get(), self.sheet.cursor()).cloned());
+        let now = self.offering.borrow_mut().settle(&parts(&self.sheet.text()), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
         self.sheet.offered(now.as_ref().map(|o| (o.start, o.end)));
-        let same = |a: &Option<Offer>, b: &Option<Offer>| match (a, b) {
-            (Some(a), Some(b)) => (&a.was, &a.why, &a.offers) == (&b.was, &b.why, &b.offers),
-            (None, None) => true,
-            _ => false,
-        };
         let was = self.offered.replace(now.clone());
-        if same(&was, &now) {
+        if was.is_none() && now.is_none() || was.zip(now.as_ref()).is_some_and(|(a, b)| a.same(b)) {
             return;
         }
         self.bare();
@@ -529,39 +507,21 @@ impl Ui {
                     Op::Rework { id: b.id, text, kind: Kind::Edited }
                 })
             };
-            self.answered(offer);
+            self.offering.borrow_mut().take(offer);
             if let Some(rework) = rework {
                 self.change(&rework);
             }
         } else {
+            self.offering.borrow_mut().take(offer);
             self.sheet.swap(now.start, now.end, offer);
         }
         self.on_to(next);
     }
 
-    /// The first suggestion is taken. The others about the same part are about it as it reads now.
-    fn answered(&self, offer: &str) {
-        let mut editing = self.editing.borrow_mut();
-        let (part, taken) = editing.remove(0);
-        let now = view::cut(&part, 0, taken.start) + offer + &view::cut(&part, taken.end, usize::MAX);
-        let by = |place: usize| place + long(offer) + taken.start - taken.end;
-        editing.retain(|(of, s)| *of != part || s.end <= taken.start || s.start >= taken.end);
-        for (of, s) in editing.iter_mut().filter(|(of, _)| *of == part) {
-            of.clone_from(&now);
-            if s.start >= taken.end {
-                (s.start, s.end) = (by(s.start), by(s.end));
-            }
-        }
-    }
-
     /// The writer keeps the words as they are.
     fn keep(self: &Rc<Self>) {
         let Some(now) = self.standing() else { return };
-        if now.kind == Kind::Edited {
-            self.editing.borrow_mut().remove(0);
-        } else {
-            self.kept.borrow_mut().insert(now.was);
-        }
+        self.offering.borrow_mut().keep();
         self.on_to(now.end);
     }
 
@@ -586,64 +546,108 @@ impl Ui {
             }
         }
         self.check();
+        self.in_view();
+    }
+
+    /// Bring what is offered into view.
+    fn in_view(&self) {
         let now = self.offered.borrow().as_ref().map(|o| o.start);
         if let Some(start) = now.filter(|at| !self.sheet.in_view(*at)) {
             self.sheet.show(start);
         }
     }
 
-    /// The first of the editor's suggestions whose words still stand, where they stand now.
-    fn suggested(&self) -> Option<Offer> {
-        let text = self.sheet.text();
-        let mut editing = self.editing.borrow_mut();
-        while let Some((part, first)) = editing.first() {
-            // The part as it was read, or as it reads after the suggestions before this one.
-            let at = parts(&text).into_iter().find(|(_, now)| now == part).map(|(at, _)| at);
-            if let Some(at) = at {
-                return Some(Offer {
-                    start: at + first.start, end: at + first.end, was: view::cut(part, first.start, first.end), why: first.why.clone(), offers: first.offers.clone(), kind: Kind::Edited,
-                });
+    /// Whether a model is chosen, here or on the server that is followed. Nothing one said is
+    /// shown once it is not.
+    pub fn who_reads(self: &Rc<Self>) {
+        let Some(service) = self.server() else { return };
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let Ok(Ok(said)) = gtk::gio::spawn_blocking(move || service.ask("/editor", &serde_json::json!({}))).await else { return };
+            let now = !said["editor"].is_null();
+            if on.model.replace(now) == now {
+                return;
             }
-            editing.remove(0);
-        }
-        None
+            if now {
+                on.read_soon();
+            } else {
+                on.offering.borrow_mut().forget();
+                if on.open.borrow().is_some() {
+                    on.footer();
+                }
+            }
+        });
     }
 
-    /// Ask the editor to read the open document.
-    pub fn read(self: &Rc<Self>) {
+    /// What was written is read once the writing has paused, and not more than three times a
+    /// minute.
+    fn read_soon(self: &Rc<Self>) {
+        if !self.model.get() {
+            return;
+        }
+        let since = self.read_at.get().map_or(EVERY, |at| at.elapsed());
+        let on = self.clone();
+        self.later(&self.pausing, PAUSED.max(EVERY.saturating_sub(since)).as_millis() as u64, move || {
+            if on.open.borrow().is_some() && on.offering.borrow().unread(&parts(&on.sheet.text())) {
+                on.read(false);
+            }
+        });
+    }
+
+    /// Have the editor read the open document. By itself it says nothing when it has nothing to
+    /// say, and nothing when it cannot be reached.
+    pub fn read(self: &Rc<Self>, asked: bool) {
         let Some(name) = self.open.borrow().clone() else { return };
-        let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
+        let service = if asked { service() } else { self.server() };
+        let Some(service) = service else {
+            if asked {
+                self.say("Erle's service is not set up on this laptop");
+            }
+            return;
+        };
         if !self.save() {
             return;
         }
-        let asked = self.note.borrow().doc.clone();
-        if self.editor.has_css_class("on") {
-            return; // it is reading already
+        if asked {
+            named(&self.editor, "Reading");
+            self.editor.add_css_class("on");
+            self.asked.set(true);
         }
-        named(&self.editor, "Reading");
-        self.editor.add_css_class("on");
+        if self.reading.replace(true) {
+            return; // what it is reading already is what was asked for
+        }
+        self.read_at.set(Some(Instant::now()));
+        let then = self.note.borrow().doc.clone();
+        self.offering.borrow_mut().sent(parts(&self.sheet.text()).iter().map(|(_, text)| text.as_str()));
         let on = self.clone();
         glib::spawn_future_local(async move {
             let of = name.clone();
             let answer = gtk::gio::spawn_blocking(move || service.ask("/doc/edit", &serde_json::json!({"name": of}))).await;
+            on.reading.set(false);
+            let asked = on.asked.replace(false);
             named(&on.editor, "Suggest");
             on.editor.remove_css_class("on");
-            match answer {
-                Ok(Ok(answer)) => {
-                    if on.open.borrow().as_deref() != Some(name.as_str()) {
-                        return;
-                    }
-                    let part = |id: BlockId| asked.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone());
-                    let all: Vec<(String, Suggestion)> = client::suggestions(&answer).into_iter().filter_map(|s| Some((part(s.block)?, s))).collect();
-                    if all.is_empty() {
-                        on.say("The editor has nothing to suggest");
-                    }
-                    on.editing.replace(all);
-                    on.check();
-                }
-                Ok(Err(why)) => on.say(&why),
-                Err(_) => on.say("The editor did not answer"),
+            if on.open.borrow().as_deref() != Some(name.as_str()) {
+                // Another document is open by now. It may have been asked for that one.
+                return if asked { on.read(true) } else { on.read_soon() };
             }
+            match answer {
+                Ok(Ok(answer)) if asked || on.model.get() => {
+                    let part = |id: BlockId| then.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone());
+                    let all = client::suggestions(&answer).into_iter().filter_map(|s| Some((part(s.block)?, s))).collect();
+                    on.offering.borrow_mut().suggested(all, asked);
+                    on.check();
+                    if asked && !on.offering.borrow().any() {
+                        on.say("Nothing to suggest");
+                    } else if asked {
+                        on.in_view();
+                    }
+                }
+                Ok(Err(why)) if asked => on.say(&why),
+                Err(_) if asked => on.say("The editor did not answer"),
+                _ => {}
+            }
+            on.read_soon();
         });
     }
 }
@@ -652,19 +656,6 @@ impl Ui {
 mod tests {
     use super::*;
     use erle_core::spine::apply;
-
-    fn offer(start: usize, end: usize) -> Offer {
-        Offer { start, end, was: String::new(), why: String::new(), offers: Vec::new(), kind: Kind::Hand }
-    }
-
-    #[test]
-    fn what_is_offered_first_is_what_is_nearest_and_then_the_next() {
-        let all = [offer(5, 9), offer(20, 24), offer(40, 44)];
-        let at = |from, cursor| first(&all, from, cursor).map(|o| o.start);
-        assert_eq!([0, 7, 12, 17, 22, 90].map(|c| at(From::Cursor, c)), [5, 5, 5, 20, 20, 40].map(Some));
-        assert_eq!([0, 9, 24, 44].map(|p| at(From::After(p), 0)), [5, 20, 40, 5].map(Some));
-        assert_eq!(first(&[], From::Cursor, 3).map(|o| o.start), None);
-    }
 
     #[test]
     fn every_part_is_found_where_it_stands_in_the_note() {

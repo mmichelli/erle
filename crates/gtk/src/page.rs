@@ -661,32 +661,37 @@ impl Page {
     /// one that is on offer. No fill, and no colour of its own.
     fn waves(&self, snapshot: &gtk::Snapshot, seen: gdk::Rectangle) {
         let c = self.colours.get();
-        let (found, offered) = (&self.tags.found, &self.tags.offered);
-        let mut at = self.view.line_at_y(seen.y()).0;
-        let mut last = self.view.line_at_y(seen.y() + seen.height()).0;
-        last.forward_to_line_end();
-        while at <= last {
-            if !at.has_tag(found) && !at.forward_to_tag_toggle(Some(found)) {
-                break;
-            }
-            let mut end = at;
-            end.forward_to_tag_toggle(Some(found));
-            let (colour, thick) = if at.has_tag(offered) { (c.ink, 1.25) } else { (c.soft, 1.0) };
-            // A word broken over two lines has its mark on both.
-            let mut from = at;
-            while from < end {
-                let mut to = from;
-                if !self.view.forward_display_line_end(&mut to) || to > end || to <= from {
-                    to = end;
+        for (tag, colour, thick) in [(&self.tags.found, c.soft, 1.0), (&self.tags.offered, c.ink, 1.25)] {
+            let mut at = self.view.line_at_y(seen.y()).0;
+            let mut last = self.view.line_at_y(seen.y() + seen.height()).0;
+            last.forward_to_line_end();
+            while at <= last {
+                if !at.has_tag(tag) && !at.forward_to_tag_toggle(Some(tag)) {
+                    break;
                 }
-                let (a, b) = (self.view.iter_location(&from), self.view.iter_location(&to));
-                wave(snapshot, a.x() as f32, b.x() as f32, (a.y() + a.height()) as f32 - a.height() as f32 * LOW, &rgba(colour), thick);
-                from = to;
-                if from < end {
-                    from.forward_char();
+                let mut end = at;
+                end.forward_to_tag_toggle(Some(tag));
+                if *tag == self.tags.offered || !at.has_tag(&self.tags.offered) {
+                    self.under(snapshot, at, end, colour, thick);
                 }
+                at = end;
             }
-            at = end;
+        }
+    }
+
+    /// The mark under some words. Broken over two lines, they have it on both.
+    fn under(&self, snapshot: &gtk::Snapshot, mut from: gtk::TextIter, end: gtk::TextIter, colour: &str, thick: f32) {
+        while from < end {
+            let mut to = from;
+            if !self.view.forward_display_line_end(&mut to) || to > end || to <= from {
+                to = end;
+            }
+            let (a, b) = (self.view.iter_location(&from), self.view.iter_location(&to));
+            wave(snapshot, a.x() as f32, b.x() as f32, (a.y() + a.height()) as f32 - a.height() as f32 * LOW, &rgba(colour), thick);
+            from = to;
+            if from < end {
+                from.forward_char();
+            }
         }
     }
 

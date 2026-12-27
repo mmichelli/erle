@@ -1,9 +1,6 @@
 name: Mac
 # The Mac app, built and driven on a real Mac on each push.
 on: [push]
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   mac:
     runs-on: macos-latest
@@ -59,14 +56,15 @@ jobs:
           osascript -l JavaScript scripts/ci-type.js "A new paragraph."
           sleep 1; osascript -e 'tell application "System Events" to keystroke " It rained."'
           sleep 28; shot seamless; grep -q "It rained" /tmp/editor.log
+          # What was offered first still is. The new one comes after it.
           osascript -e 'tell application "System Events" to keystroke "." using command down'
-          sleep 3; grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"
+          sleep 3; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"; grep -q "^A new paragraph. It rained.$" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "." using command down'
-          sleep 3; shot taken; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
+          sleep 3; shot taken; grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "z" using command down'
-          sleep 3; grep -q "The lira dropped twenty" "/tmp/vault/Board paper.md"
+          sleep 3; grep -q "^A new paragraph. It rained.$" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "z" using {command down, shift down}'
-          sleep 3; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
+          sleep 3; grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
           # Loads of notes here, so it asks before they all go to another computer.
           mkdir -p "/tmp/vault/Old"; for n in $(seq 1 600); do printf "Old note $n.\n" > "/tmp/vault/Old/Note $n.md"; done
           # Another computer with Erle: this folder and that one become the same, both ways.

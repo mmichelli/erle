@@ -128,6 +128,10 @@ async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
     for into in ["after=0&later=1", "after=0&later=1", "later=1"] {
         assert_eq!(say(&laptop, &format!("/doc/say?name=Plan&{into}"), &[1; 4000]).await, (200, json!({"later": true}).to_string()));
     }
+    // Into another one, which is then deleted.
+    std::fs::write(here.join("Gone.md"), "Old.\n").unwrap();
+    assert_eq!(say(&laptop, "/doc/say?name=Gone&later=1", &[1; 4000]).await.0, 200);
+    std::fs::remove_file(here.join("Gone.md")).unwrap();
     // Only when it is asked for: a phone keeps it itself.
     assert_eq!(say(&laptop, "/doc/say?name=Plan", &[1; 4000]).await.0, 503);
     assert!(!format!("{:?}", files(&here)).contains("wav"), "{:?}", files(&here));
@@ -153,7 +157,15 @@ async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
     assert_eq!(note(), wanted);
     // The caret is where it was, and what is said now goes after what landed there.
     assert_eq!(say(&laptop, "/doc/say?name=Plan&after=0&later=1", &[1; 4000]).await.0, 200);
-    assert_eq!(note(), wanted.replace("Said 2.", "Said 2.\n\nSaid 4."));
+    let after = note();
+    assert!(after.starts_with("First.\n\nSaid 1.\n\nSaid 2.\n\nSaid "), "{after}");
+    for _ in 0..60 {
+        if here.join("Gone.md").exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert!(std::fs::read_to_string(here.join("Gone.md")).unwrap().starts_with("Said "));
 }
 
 fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

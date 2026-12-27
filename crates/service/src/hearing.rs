@@ -3,6 +3,7 @@
 //! computer tries its own, if it has them.
 
 use crate::follow::{self, Http};
+use crate::vault::{Trouble, Vault};
 use crate::{asked, json, refuse, say_into, App};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -86,7 +87,7 @@ pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
         Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "after"),
         Some(Ok(id)) => Some(id),
         // The end is where the document ends as this is said, not when it is heard.
-        None => app.folder.as_ref().and_then(|root| crate::vault::Vault { root: root.clone() }.open(&name).ok()?.blocks().last().map(|b| b.id)),
+        None => app.folder.as_ref().and_then(|root| Vault { root: root.clone() }.open(&name).ok()?.blocks().last().map(|b| b.id)),
     };
     match say_into(app, query, after, &raw, false) {
         Ok(done) => crate::answer(app, "say", &name, done),
@@ -105,6 +106,12 @@ pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
     }
 }
 
+/// The document it was said into, made again.
+fn anew(app: &App, query: &str) -> Result<(), Trouble> {
+    let root = app.folder.clone().ok_or(Trouble::NotThere)?;
+    Vault { root }.create(&asked(query, "name").unwrap_or_default(), None, &(app.now)()).map(|_| ())
+}
+
 /// The oldest first, until none is left.
 fn until_heard() {
     const SOON: Duration = Duration::from_secs(2);
@@ -113,8 +120,22 @@ fn until_heard() {
         std::thread::sleep(pause);
         let first = WAITING.lock().unwrap_or_else(PoisonError::into_inner).first().cloned();
         let Some(Waiting { app, query, after, raw }) = first else { return };
-        if say_into(&app, &query, after, &raw, true).is_err_and(|why| why.status() == StatusCode::SERVICE_UNAVAILABLE) {
-            pause = (pause * 2).min(SOON * 15);
+        let wait = match say_into(&app, &query, after, &raw, true) {
+            Err(why) => why.status() == StatusCode::SERVICE_UNAVAILABLE,
+            Ok(Err(Trouble::Folder(_))) => true,
+            // Deleted since, or called something else. What was said is not lost with it.
+            Ok(Err(Trouble::NotThere)) => {
+                let made = anew(&app, &query);
+                if made.is_ok() {
+                    pause = Duration::ZERO;
+                    continue;
+                }
+                matches!(made, Err(Trouble::Folder(_)))
+            }
+            Ok(_) => false,
+        };
+        if wait {
+            pause = (pause * 2).clamp(SOON, SOON * 15);
             continue;
         }
         pause = Duration::ZERO;

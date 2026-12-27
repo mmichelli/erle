@@ -267,7 +267,6 @@ impl Ui {
             unfolded.len() != before
         };
         if self.open.borrow().as_deref() != Some(name) {
-            self.editing.borrow_mut().clear();
             self.show(name, None);
             let mut been = self.been.borrow_mut();
             been.retain(|b| b != name);

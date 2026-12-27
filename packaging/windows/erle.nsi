@@ -66,6 +66,8 @@ Section
     WriteUninstaller "$INSTDIR\Remove Erle.exe"
     SetOutPath "$INSTDIR\bin"
     CreateShortcut "$SMPROGRAMS\Erle.lnk" "$INSTDIR\bin\Erle.exe" "" "$INSTDIR\erle.ico"
+    ; Pressed in any program: once to talk, and once more to have it typed there.
+    CreateShortcut "$SMPROGRAMS\Speak with Erle.lnk" "$INSTDIR\bin\Erle.exe" "say" "$INSTDIR\erle.ico" 0 SW_SHOWNORMAL CONTROL|ALT|F8
     WriteRegStr HKCU "${ENTRY}" "DisplayName" "Erle"
     WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "$INSTDIR\erle.ico"
@@ -93,5 +95,6 @@ Section "Uninstall"
     Delete "$INSTDIR\Remove Erle.exe"
     RMDir "$INSTDIR"
     Delete "$SMPROGRAMS\Erle.lnk"
+    Delete "$SMPROGRAMS\Speak with Erle.lnk"
     DeleteRegKey HKCU "${ENTRY}"
 SectionEnd
