@@ -7,7 +7,7 @@
    end. When its words are there at once, the window puts the caret in them.
 
      SaidOnce     a recording is held or its words are in the document, and not both, until it
-                  is cut
+                  is cut. A document that was deleted meanwhile is made anew for it
      InOrder      what was said without going anywhere in between stands in the order it was said,
                   whichever way it came there
      InPlace      what was said after a part stands after it, for as long as that part is there

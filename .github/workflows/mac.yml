@@ -1,9 +1,6 @@
 name: Mac
 # The Mac app, built and driven on a real Mac on each push.
 on: [push]
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   mac:
     runs-on: macos-latest
