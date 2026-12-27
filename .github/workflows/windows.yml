@@ -79,10 +79,12 @@ jobs:
           entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Erle'
           taskkill //F //IM erle-service.exe || true
           MSYS2_ARG_CONV_EXCL='*' ./target/Erle-setup.exe /S
-          test -f "$home/bin/Erle.exe"; test -f "$menu"; du -sh "$home"; ls -la target/Erle-setup.exe
+          test -f "$home/bin/Erle.exe"; test -f "$menu"; test -f "${menu%/*}/Speak with Erle.lnk"; du -sh "$home"; ls -la target/Erle-setup.exe
           MSYS2_ARG_CONV_EXCL='*' reg query "$entry"
           PATH="/c/Windows/System32:/c/Windows" "$home/bin/Erle.exe" & sleep 15
           tasklist | grep -i "erle-service.exe"
+          # There is no microphone on this machine: it says so and ends, and does not wait for one.
+          if PATH="/c/Windows/System32:/c/Windows" timeout 20 "$home/bin/Erle.exe" say; then exit 1; else test $? -eq 1; fi
           # One that is open is closed first, and its service with it.
           touch "$home/bin/left from before.dll"
           MSYS2_ARG_CONV_EXCL='*' ./target/Erle-setup.exe /S
@@ -90,7 +92,7 @@ jobs:
           test ! -e "$home/bin/left from before.dll"; test -f "$home/bin/Erle.exe"
           # Removed: the program is gone, and what is the writer's own is not.
           MSYS2_ARG_CONV_EXCL='*' "$home/Remove Erle.exe" /S; sleep 10
-          test ! -e "$home"; test ! -e "$menu"
+          test ! -e "$home"; test ! -e "$menu"; test ! -e "${menu%/*}/Speak with Erle.lnk"
           if MSYS2_ARG_CONV_EXCL='*' reg query "$entry"; then exit 1; fi
           test -f "$settings"; test -f "/tmp/vault/Board paper.md"
       - uses: actions/upload-artifact@v4

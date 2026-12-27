@@ -135,7 +135,8 @@ Bind a keyboard shortcut of your desktop to:
 erle-app say
 ```
 
-Press it and talk. Press it again and what you said is typed where the cursor is.
+Press it and talk. Press it again and what you said is typed where the cursor is. On Windows it
+is there already: Ctrl+Alt+F8.
 
 ## Letting an assistant adjust it
 

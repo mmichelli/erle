@@ -840,27 +840,32 @@ fn first_settings(file: &std::path::Path, folder: Option<&str>) -> Result<(), St
     options.open(file).and_then(|mut f| f.write_all(env.as_bytes())).map_err(|_| "The settings could not be written".to_string())
 }
 
-/// `erle-app say`, for a keyboard shortcut of the desktop's: the first press starts listening,
-/// the second stops and has what was said typed where the cursor is. No window.
+/// `erle-app say`, for a keyboard shortcut of the desktop's: the first press listens, the second
+/// has it stop, and what was said is typed where the cursor is. No window.
 fn say() -> Result<(), String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let (wav, pid) = (runtime.join("erle-say.wav"), runtime.join("erle-say.pid"));
-    if let Ok(running) = std::fs::read_to_string(&pid) {
-        let _ = std::fs::remove_file(&pid);
-        let stopped = std::process::Command::new("kill").args(["-INT", running.trim()]).status().is_ok_and(|s| s.success());
-        if stopped {
-            // The recorder writes the end of the file as it stops.
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let service = service().ok_or("Erle's service is not set up on this laptop")?;
-            let typed = service.type_it(&wav).map(|_| ());
-            let _ = std::fs::remove_file(&wav);
-            return typed;
-        }
-        // It was not running any more: this press starts anew.
+    const SHUT: &str = "Nothing could be recorded";
+    let place = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let (wav, stop) = (place.join(format!("erle-say-{}.wav", std::process::id())), place.join("erle-say.stop"));
+    // Held for as long as somebody listens, and let go of however that ends.
+    let one = std::fs::File::create(place.join("erle-say.lock")).map_err(|_| SHUT)?;
+    if one.try_lock().is_err() {
+        return std::fs::write(&stop, "").map_err(|_| SHUT.into());
     }
-    let (program, args) = client::recorder(client::have, &wav).ok_or("No recorder was found: install pipewire, alsa-utils or ffmpeg")?;
-    let child = std::process::Command::new(program).args(args).spawn().map_err(|_| "The microphone could not be opened".to_string())?;
-    std::fs::write(&pid, child.id().to_string()).map_err(|_| "Nothing could be recorded".to_string())
+    let _ = std::fs::remove_file(&stop);
+    let mut listening = Recording::start(&wav)?;
+    let began = std::time::Instant::now();
+    // A microphone that was forgotten is closed.
+    while !stop.exists() && began.elapsed().as_secs() < 30 * 60 {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    let _ = std::fs::remove_file(&stop);
+    listening.stop();
+    let heard = listening.finish(&wav);
+    // The next one may begin while this one is heard.
+    drop(one);
+    let typed = heard.and_then(|()| service().ok_or("Erle's service is not set up on this laptop")?.type_it(&wav).map(|_| ()));
+    let _ = std::fs::remove_file(&wav);
+    typed
 }
 
 /// On Windows the faces travel with the program, in `fonts` beside its `bin`: nobody has
