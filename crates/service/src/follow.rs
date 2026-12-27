@@ -993,6 +993,10 @@ mod tests {
         fresh: u32,
         typed: BTreeSet<String>,
         gone: BTreeSet<String>,
+        /// Cut after the two agreed, and not while it could not be known that they had.
+        cut: BTreeSet<String>,
+        /// What the server was last sent and has not answered, as far as the follower knows.
+        sent: Option<String>,
         /// Taken away while the other side read as was agreed, and not written in since.
         stays: bool,
         unsure: bool,
@@ -1016,6 +1020,9 @@ mod tests {
             let sent = std::fs::read_to_string(self.here.root.join(".erle/sent/Plan.md")).ok();
             // Written there before the follower knew that its own had arrived: it cannot find out.
             self.unsure = (self.unsure && sent.is_some()) || (!at_here && sent.is_some() && sent == stands);
+            if self.unsure {
+                self.cut.clear();
+            }
             let mut parts: Vec<String> = words(stands.as_deref());
             let what = self.roll(10);
             let place = self.roll(parts.len() as u64 + 1) as usize;
@@ -1038,10 +1045,15 @@ mod tests {
             } else if parts.is_empty() {
                 return;
             } else if what < 9 {
-                self.gone.insert(parts.remove(place.min(parts.len() - 1)));
+                let word = parts.remove(place.min(parts.len() - 1));
+                if agreed.is_some() && !self.unsure {
+                    self.cut.insert(word.clone());
+                }
+                self.gone.insert(word);
                 self.stays = false;
             } else {
                 self.gone.extend(parts);
+                self.cut.clear();
                 self.stays = !self.unsure && if across.is_none() { self.stays } else { agreed.is_some() && (across == agreed || (at_here && across.is_some() && across == sent)) };
                 std::fs::remove_file(&path).unwrap();
                 self.trace.push(format!("{} away", if at_here { "here" } else { "there" }));
@@ -1070,7 +1082,8 @@ mod tests {
     fn words(text: Option<&str>) -> Vec<String> {
         text.unwrap_or("").split_whitespace().map(String::from).collect()
     }
-    /// The server, with writers who may do something before any answer, and a line that drops.
+    /// The server, with writers who may do something before any answer, and a line that drops. Some of
+    /// what it is sent it refuses.
     struct Busy(std::cell::RefCell<Writers>, There);
     impl Busy {
         fn meanwhile(&self) -> Result<(), String> {
@@ -1093,12 +1106,34 @@ mod tests {
         }
         fn text(&self, name: &str) -> Result<Option<Note>, String> {
             self.meanwhile()?;
-            self.1.text(name)
+            let note = self.1.text(name);
+            // It reads as was sent: that is agreed, and nothing waits for an answer.
+            let mut writers = self.0.borrow_mut();
+            if note.as_ref().is_ok_and(|n| n.as_ref().is_some_and(|n| Some(&n.text) == writers.sent.as_ref())) {
+                writers.sent = None;
+            }
+            note
         }
         fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
+            {
+                // Something else is sent, and the follower will not learn that the one before arrived.
+                let mut writers = self.0.borrow_mut();
+                let stands = writers.there.whole("Plan").unwrap();
+                if writers.sent.is_some() && stands == writers.sent && writers.sent.as_deref() != Some(now) {
+                    (writers.unsure, writers.stays) = (true, false);
+                    writers.cut.clear();
+                }
+                writers.sent = Some(now.into());
+            }
             self.meanwhile()?;
+            if self.0.borrow_mut().roll(8) == 0 {
+                return Err(format!("{name}: the server answered 500"));
+            }
             let wrote = self.1.write(name, was, now, marks);
             self.heard()?;
+            if wrote.is_ok() {
+                self.0.borrow_mut().sent = None;
+            }
             wrote
         }
         fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
@@ -1111,26 +1146,33 @@ mod tests {
 
     #[test]
     fn whatever_the_writers_do_the_code_keeps_what_the_spec_promises() {
+        let (mut cut, mut refused) = (0, 0);
         for seed in 1..=300u64 {
             let (here, there, mut follow, server) = pair();
             let vault = |dir: &tempfile::TempDir| Vault { root: dir.path().to_path_buf() };
-            let writers = Writers { here: vault(&here), there: vault(&there), dice: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), fresh: 0, typed: BTreeSet::new(), gone: BTreeSet::new(), stays: false, unsure: false, whose: BTreeMap::new(), trace: vec![format!("seed {seed}")] };
+            let writers = Writers { here: vault(&here), there: vault(&there), dice: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), fresh: 0, typed: BTreeSet::new(), gone: BTreeSet::new(), cut: BTreeSet::new(), sent: None, stays: false, unsure: false, whose: BTreeMap::new(), trace: vec![format!("seed {seed}")] };
             let busy = Busy(writers.into(), server);
             for _ in 0..40 {
                 if busy.0.borrow_mut().roll(2) == 0 {
                     busy.0.borrow_mut().act();
                 } else {
                     let round = follow.round(&busy);
+                    refused += round.as_ref().map_or(0, |round| round.why.len());
                     busy.0.borrow_mut().trace.push(format!("round {round:?}"));
                 }
                 busy.0.borrow().promises();
             }
-            // The writing stops: the two come to read the same.
+            // The writing stops, and the server refuses nothing: the two come to read the same.
+            follow.refused.clear();
             settle(&mut follow, &busy.1, &here, &there);
             let writers = busy.0.borrow();
             writers.promises();
             writers.count();
+            let back: Vec<_> = words(writers.here.whole("Plan").unwrap().as_deref()).into_iter().filter(|w| writers.cut.contains(w)).collect();
+            cut += writers.cut.len();
+            assert!(back.is_empty(), "cut, and back again: {back:?}\n{:#?}", writers.trace);
             assert!(!writers.stays || follow.here.every().is_empty(), "it came back\n{:#?}", writers.trace);
         }
+        assert!(cut > 100 && refused > 100, "it hardly did anything: {cut} {refused}");
     }
 }
