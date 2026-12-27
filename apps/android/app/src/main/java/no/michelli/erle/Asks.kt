@@ -44,7 +44,8 @@ data class Request(
 
     /** The answer to it is here. What was suggested before and is not about the same words stays too. */
     fun answered(new: List<Find>): Request {
-        // Of the two texts, that of the older suggestions is the later: it follows the page.
+        // Of the two texts, that of the older suggestions is the later: it was the page when this
+        // was asked, and follows what is written since.
         val now = if (finds.isEmpty()) text else of
         val come = Finds.carried(text, now, new)
         val old = finds.filterNot { f -> come.any { it.start < f.end && f.start < it.end } }
