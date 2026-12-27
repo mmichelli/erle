@@ -4,6 +4,7 @@
 
 pub mod editors;
 pub mod follow;
+mod hearing;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native;
 pub mod near;
@@ -106,7 +107,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/editor" | "/editor/ask") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -210,7 +211,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         // The documents in the folder, and one of them, and changes to it.
         "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
-        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" => follow::asked(app, path, &raw),
+        "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
@@ -281,9 +282,9 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             let names = Table::load(&app.names);
             let typing = path == "/say";
             let said = if typing {
-                pipe::say(&*app.ears, &*app.cleaner, &*app.keys, &names, wav.path()).map(|(words, _)| words)
+                pipe::say(&*hearing::ears(app), &*hearing::cleaner(app), &*app.keys, &names, wav.path()).map(|(words, _)| words)
             } else {
-                pipe::read(&*app.ears, &*app.cleaner, &names, wav.path())
+                pipe::read(&*hearing::ears(app), &*hearing::cleaner(app), &names, wav.path())
             };
             drop(wav);
             let said = said.unwrap_or_default();
@@ -351,13 +352,13 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
             return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
         }
     };
-    let heard = app.ears.hear(wav.path());
+    let heard = hearing::ears(app).hear(wav.path());
     drop(wav);
     // Not the same as silence: whoever sent it must not throw it away for this.
     let Some(heard) = heard else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
     };
-    let Some((heard, written)) = pipe::tidy(&heard, &*app.cleaner, &Table::load(&app.names)) else {
+    let Some((heard, written)) = pipe::tidy(&heard, &*hearing::cleaner(app), &Table::load(&app.names)) else {
         return refuse(StatusCode::BAD_REQUEST, "nothing said");
     };
     let kind = if written == heard { Kind::Said } else { Kind::Repaired };

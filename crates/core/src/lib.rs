@@ -11,4 +11,5 @@ pub mod names;
 pub mod pipe;
 pub mod spine;
 pub mod typing;
+pub mod wav;
 pub mod yours;

@@ -314,6 +314,16 @@ impl Http {
         self.ask_for(path, body, QUICK)
     }
 
+    /// Send this as it is, a recording for one. A server that is not there is not waited for.
+    pub(crate) fn send(&self, path: &str, body: &[u8], patience: Duration) -> Result<(u16, serde_json::Value), String> {
+        if !may_go_to(&self.address) {
+            return Err("the server's address needs https".into());
+        }
+        let asked = self.agent.post(format!("{}{path}", self.address)).config().timeout_global(Some(patience)).timeout_connect(Some(Duration::from_secs(3))).build();
+        let mut answer = asked.header("X-Erle-Key", &self.key).send(body).map_err(|_| "out of reach".to_string())?;
+        Ok((answer.status().as_u16(), answer.body_mut().read_json::<serde_json::Value>().unwrap_or_default()))
+    }
+
     /// Ask, and wait this long for the answer.
     pub(crate) fn ask_for(&self, path: &str, body: serde_json::Value, patience: Duration) -> Result<(u16, serde_json::Value), String> {
         if !may_go_to(&self.address) {
@@ -488,6 +498,22 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
             match crate::reads(app, app.editor.as_deref(), text) {
                 Ok(said) => crate::json(StatusCode::OK, serde_json::json!(crate::editors::Reading::from(said))),
                 Err(refused) => refused,
+            }
+        }
+        // The same for hearing: a recording from a computer that follows this one, and what was
+        // heard, tidied. Its names and what is said into which document are its own business.
+        "/follow/hear" => {
+            let heard = app.decoder.decode(raw).ok().and_then(|wav| app.ears.hear(wav.path()));
+            match heard {
+                Some(heard) => crate::json(StatusCode::OK, serde_json::json!({"heard": heard})),
+                None => crate::refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"),
+            }
+        }
+        "/follow/clean" => {
+            let Some(text) = named("text") else { return crate::refuse(StatusCode::BAD_REQUEST, "text") };
+            match app.cleaner.clean(text) {
+                Some(text) => crate::json(StatusCode::OK, serde_json::json!({"text": text})),
+                None => crate::refuse(StatusCode::SERVICE_UNAVAILABLE, "not tidied"),
             }
         }
         "/follow/set" => {

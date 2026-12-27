@@ -5,6 +5,7 @@ use crate::near::Meaning;
 use crate::{Assistant, Decoder, Log};
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use erle_core::typing::{self, Landed};
+use erle_core::wav;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -177,11 +178,17 @@ impl Keys for ProcessKeys {
     }
 }
 
-/// ffmpeg, between two files only this user can read, both gone when they are dropped.
+/// ffmpeg, between two files only this user can read, both gone when they are dropped. A
+/// recording that is as it should be already, as the apps on a computer make them, needs none.
 pub struct Ffmpeg;
 
 impl Decoder for Ffmpeg {
     fn decode(&self, raw: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+        if let Some(voice) = wav::samples(raw) {
+            let mut out = tempfile::Builder::new().suffix(".16k.wav").tempfile().map_err(short)?;
+            out.write_all(&wav::file(voice)).and_then(|()| out.flush()).map_err(short)?;
+            return Ok(out);
+        }
         let mut src = tempfile::Builder::new().suffix(".webm").tempfile().map_err(short)?;
         src.write_all(raw).map_err(short)?;
         src.flush().map_err(short)?;

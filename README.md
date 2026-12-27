@@ -2,8 +2,8 @@
 
 Talk into your phone, and the words are typed on your laptop, into whatever window has focus.
 
-Everything runs on your own machines. The audio goes from the phone to the laptop over your own
-network and no further, and nothing is written down at either end.
+Everything runs on your own machines. The audio goes from the phone, or from a computer that follows
+the laptop, to the laptop over your own network and no further, and is not kept at either end.
 
 Erle is the rewrite, in Rust, of two projects that had become one: saydesk (dictation from the
 phone to the laptop) and Cairn (working on one Markdown article by voice, while walking). Erle is
@@ -26,6 +26,9 @@ On the laptop, none of it from this project: a speech recogniser with the OpenAI
 `/v1/audio/transcriptions` shape, an [ollama](https://ollama.com) model that turns speech into
 prose (the default is s1-mini), `ffmpeg`, and on Linux one of `wtype` (Wayland), `xdotool`
 (X11) or `ydotool`. A Mac asks once whether Erle may type.
+
+A second computer that follows the laptop needs none of it. It hears with the laptop's recogniser
+and reads with its editor.
 
 ## Running it
 

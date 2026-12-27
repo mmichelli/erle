@@ -106,8 +106,12 @@ can be written in while the server is out of reach. Its own service does it: sta
 | `/follow/away` | `{"name", "was"}` | moved to `.trash` if the note still reads `was`; if not, `{"changed": <what stands>}` and nothing is moved |
 | `/follow/editor` | `{}` | `{"model", "at"}`: this computer's own editor. 503 `no editor` |
 | `/follow/read` | `{"text"}` | `{"suggestions": [{"sort", "was", "offers", "why"}]}`: what it said, for the following computer to let through or not |
+| `/follow/hear` | a WAV, 16 kHz, one channel, 16 bits | `{"heard"}`: what this computer's recogniser heard. 503 `not heard` |
+| `/follow/clean` | `{"text"}` | `{"text"}`: tidied by this computer's cleaner. 503 `not tidied` |
 
-The last six are what the following computer asks of the server.
+The last eight are what the following computer asks of the server. It hears with the server's
+recogniser and reads with its editor, so those are set up once. It hears with its own, if it has
+one, when the server is out of reach.
 
 Every few seconds each note that changed on either side is brought together with the other:
 what each changed since they last agreed is kept, and where both changed the same words both
