@@ -657,7 +657,11 @@ final class Desk: ObservableObject {
             guard let heard = try? Data(contentsOf: wav) else { return tell("Nothing was heard") }
             let after = selected.map { "&after=\($0)" } ?? ""
             do {
-                open = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc/say?name=\(Service.percent(name))\(after)", recording: heard))
+                struct Later: Decodable { let later: Bool }
+                let said = try await service.ask("/doc/say?name=\(Service.percent(name))\(after)&later=1", recording: heard)
+                if (try? JSONDecoder().decode(Later.self, from: said)) != nil { return tell("Not heard yet") }
+                let doc = try JSONDecoder().decode(Doc.self, from: said)
+                if open?.name == name { open = doc }
             } catch {
                 tell((error as? Trouble)?.why ?? "Nothing was heard")
             }

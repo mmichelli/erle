@@ -10,6 +10,9 @@ use erle_service::{follow, real, router, App};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
+/// Which server is followed is one thing here, so one test at a time.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 type Heard = Arc<Mutex<Vec<Bytes>>>;
 
 async fn serve(app: Router) -> String {
@@ -70,6 +73,7 @@ async fn say(at: &str, into: &str, voice: &[u8]) -> (u16, String) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_computer_that_follows_hears_with_the_server_and_by_itself_when_it_is_away() {
     const INTO: &str = "/doc/say?name=Plan";
+    let _one = ONE.lock().await;
     let disk = tempfile::tempdir().unwrap();
     let voice: Vec<u8> = (0..8000u16).flat_map(u16::to_le_bytes).collect();
     let (theirs, heard) = ears("um the lira fell", "The lira fell.").await;
@@ -105,4 +109,47 @@ async fn a_computer_that_follows_hears_with_the_server_and_by_itself_when_it_is_
     follow::set(Some(("127.0.0.1:1".into(), "right".into())));
     assert_eq!(say(&other, "/transcribe", &voice).await.1, json!({"text": "By myself."}).to_string());
     follow::set(None);
+}
+
+/// Said is not lost: with nothing to hear it, it is held, and lands where it was said to, in the
+/// order it was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_nothing_can_hear_yet_is_held_and_lands_when_something_can() {
+    let _one = ONE.lock().await;
+    let disk = tempfile::tempdir().unwrap();
+    // A place for ears, with nobody there yet.
+    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = free.local_addr().unwrap();
+    drop(free);
+    let here = disk.path().join("alone");
+    let laptop = serve(router(computer(&here, &at.to_string()))).await;
+    std::fs::write(here.join("Plan.md"), "First.\n\nLast.\n").unwrap();
+    // Said twice after the first part, and once at the end.
+    for into in ["after=0&later=1", "after=0&later=1", "later=1"] {
+        assert_eq!(say(&laptop, &format!("/doc/say?name=Plan&{into}"), &[1; 4000]).await, (200, json!({"later": true}).to_string()));
+    }
+    // Only when it is asked for: a phone keeps it itself.
+    assert_eq!(say(&laptop, "/doc/say?name=Plan", &[1; 4000]).await.0, 503);
+    assert!(!format!("{:?}", files(&here)).contains("wav"), "{:?}", files(&here));
+
+    let turn = Arc::new(Mutex::new(0));
+    let listens = post(move |_: Bytes| async move {
+        let mut turn = turn.lock().unwrap();
+        *turn += 1;
+        json!({"text": format!("Said {turn}.")}).to_string()
+    });
+    let ears = tokio::net::TcpListener::bind(at).await.unwrap();
+    tokio::spawn(async move { axum::serve(ears, Router::new().route("/hear", listens)).await.unwrap() });
+    let wanted = "First.\n\nSaid 1.\n\nSaid 2.\n\nLast.\n\nSaid 3.\n";
+    for _ in 0..60 {
+        if std::fs::read_to_string(here.join("Plan.md")).unwrap() == wanted {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("{}", std::fs::read_to_string(here.join("Plan.md")).unwrap());
+}
+
+fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(dir).unwrap().flatten().flat_map(|f| if f.path().is_dir() { files(&f.path()) } else { vec![f.path()] }).collect()
 }

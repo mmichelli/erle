@@ -184,7 +184,7 @@ impl Service {
     pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
         let after = after.map_or(String::new(), |id| format!("&after={id}"));
-        self.send(&format!("/doc/say?name={}{after}", percent(name)), "audio/wav", &bytes, 120)
+        self.send(&format!("/doc/say?name={}{after}&later=1", percent(name)), "audio/wav", &bytes, 120)
     }
 }
 
@@ -338,7 +338,7 @@ mod tests {
         let (service, seen) = fake(200, r#"{"name":"Board paper","blocks":[]}"#);
         assert!(service.say("Board paper & more", Some(4), &wav).is_ok());
         let asked = seen.join().unwrap();
-        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4 HTTP/1.1"), "{asked}");
+        assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4&later=1 HTTP/1.1"), "{asked}");
         assert!(asked.ends_with("RIFF-some-sound"));
         assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("Nothing was recorded".into()));
     }

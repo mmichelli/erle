@@ -176,7 +176,7 @@ async fn post(app: Arc<App>, path: &str, req: Request) -> Response {
                 return json(StatusCode::OK, serde_json::json!({"already": true}));
             }
         }
-        let answer = if path == "/doc/say" { say_into(&app, &query, raw) } else { act(&app, &path, raw) };
+        let answer = if path == "/doc/say" { hearing::say(&app, &query, raw) } else { act(&app, &path, raw) };
         if let (Some(id), Some(done), true) = (&once, &done, answer.status() == StatusCode::OK) {
             use std::io::Write;
             let _ = std::fs::create_dir_all(done.parent().expect("it is in a folder"));
@@ -336,37 +336,37 @@ fn asked(query: &str, key: &str) -> Option<String> {
 }
 
 /// A recording, said into a document: heard, tidied if every word of the tidying was said, and
-/// added as a block after `after`, or at the end. Nothing is typed.
-fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
+/// added as a block after `after`, or at the end. Nothing is typed. The document as it is now, or
+/// the answer that says why nothing was added.
+fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8]) -> Result<Result<erle_core::spine::Spine, vault::Trouble>, Response> {
     use erle_core::spine::{Kind, Op};
     let (Some(root), Some(name)) = (&app.folder, asked(query, "name")) else {
-        return refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" });
+        return Err(refuse(if app.folder.is_some() { StatusCode::BAD_REQUEST } else { StatusCode::SERVICE_UNAVAILABLE }, if app.folder.is_some() { "name" } else { "no folder" }));
     };
     if raw.len() < 2000 {
-        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+        return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     }
-    let wav = match app.decoder.decode(&raw) {
+    let wav = match app.decoder.decode(raw) {
         Ok(wav) => wav,
         Err(why) => {
             (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
-            return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
+            return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
         }
     };
     let heard = hearing::ears(app).hear(wav.path());
     drop(wav);
     // Not the same as silence: whoever sent it must not throw it away for this.
     let Some(heard) = heard else {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard");
+        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
     };
     let Some((heard, written)) = pipe::tidy(&heard, &*hearing::cleaner(app), &Table::load(&app.names)) else {
-        return refuse(StatusCode::BAD_REQUEST, "nothing said");
+        return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     };
     let kind = if written == heard { Kind::Said } else { Kind::Repaired };
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = vault::Vault { root: root.clone() };
-    let after = match asked(query, "after").map(|a| a.parse::<u32>()) {
-        Some(Ok(id)) => Some(id),
-        Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "after"),
+    let after = match after {
+        Some(id) => Some(id),
         None => match folder.open(&name) {
             Ok(doc) => doc.blocks().last().map(|b| b.id),
             Err(_) => None, // the change below says what is wrong
@@ -376,7 +376,7 @@ fn say_into(app: &App, query: &str, raw: Vec<u8>) -> Response {
         (app.log)(format!("  folder   {}", why.chars().take(140).collect::<String>()));
     }
     (app.log)(format!("  said     {} into a document, {}", told(app, &written), kind.name()));
-    answer(app, "say", &name, folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
+    Ok(folder.change(&name, &Op::Add { after, level: 0, text: written, kind }, &(app.now)()))
 }
 
 /// The server's editor for a computer that follows one: it is set up there, once. Else its own.

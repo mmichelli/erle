@@ -126,6 +126,13 @@ side learns what the other knows about it; undo does not travel. Hidden folders 
 `GET /erle.apk` is the app, for a phone to install. There are no pages: the service is spoken
 to by apps.
 
+## Said now, heard later
+
+`/doc/say?...&later=1`: if nothing can hear the recording now, the answer is `{"later": true}`, and
+the service holds it in memory and tries again until its words are in the document, in the order
+they were said. It is never on the disk, so it is gone if the service ends first. An app that
+keeps its own recordings, as the phone does, leaves `later` out.
+
 ## Sent later, landed once
 
 The phone keeps what was said while the laptop was out of reach, and sends it when it can. It
