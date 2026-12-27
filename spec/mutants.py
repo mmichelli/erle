@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break Erle.tla, Document.tla, Together.tla, Phone.tla and Follow.tla in one deliberate way at a time, and see that TLC notices.
+"""Break each spec here in one deliberate way at a time, and see that TLC notices.
 
 A promise is only worth trusting when breaking it is caught.
 
@@ -26,14 +26,18 @@ MUTANTS = [
   "IF env.clip THEN \"clipboard\" ELSE IF CanType THEN \"typed\" ELSE \"nowhere\"", {"ClipboardLast"}),
  ("a recording that cannot be decoded stays on disk", "DecodeFails(r) ==\n    /\\ stage[r] = \"decoding\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
   "DecodeFails(r) ==\n    /\\ stage[r] = \"decoding\"\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
- ("a recording nobody could hear stays on disk", "HearNothing(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
-  "HearNothing(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
+ ("a recording with nothing said in it stays on disk", "HearNothing(r) ==\n    /\\ stage[r] = \"listening\" /\\ req[r].quiet\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
+  "HearNothing(r) ==\n    /\\ stage[r] = \"listening\" /\\ req[r].quiet\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
+ ("a recording nobody could hear stays on disk", "NotHeard(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage'",
+  "NotHeard(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = disk /\\ stage'", {"NothingKept"}),
  ("a recording stays on disk after it is typed", "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ disk' = [disk EXCEPT ![r] = FALSE]",
   "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ disk' = disk", {"NothingKept"}),
  ("what was typed is logged with logging off", "/\\ logged' = [logged EXCEPT ![r] = env.logText]\n    /\\ stage'", "/\\ logged' = [logged EXCEPT ![r] = TRUE]\n    /\\ stage'", {"NothingWrittenDown"}),
  ("a question for the assistant is logged with logging off", "env.assistant /\\ env.logText]", "env.assistant]", {"NothingWrittenDown"}),
  ("a name the cleaner rewrote is left as it wrote it", "IF used /\\ rewrote THEN Fix(\"raw\") ELSE @", "IF used /\\ rewrote THEN \"raw\" ELSE @", {"NamesHisWay"}),
  ("a word the cleaner made up is typed", "/\\ own' = [own EXCEPT ![r] = FALSE]", "/\\ own' = [own EXCEPT ![r] = answered /\\ invented]", {"YourWords"}),
+ ("a recording that was not heard is answered as silence", "NotHeard(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage' = [stage EXCEPT ![r] = \"done\"]\n    /\\ told' = [told EXCEPT ![r] = \"not heard\"]",
+  "NotHeard(r) ==\n    /\\ stage[r] = \"listening\"\n    /\\ disk' = [disk EXCEPT ![r] = FALSE] /\\ stage' = [stage EXCEPT ![r] = \"done\"]\n    /\\ told' = [told EXCEPT ![r] = \"silence\"]", {"NotHeardIsNotSilence"}),
 ]
 
 DOCUMENT = [
@@ -98,10 +102,18 @@ FOLLOW = [
  ("a note is taken away though it was written in since", "    /\\ IF base.known /\\ look.m = base.text\n", "    /\\ IF base.known\n", {"NothingLost"}),
  ("a note nobody agreed on is taken for one taken away", "    /\\ IF base.known /\\ look.o = base.text\n", "    /\\ IF TRUE\n", {"NothingLost"}),
  ("it is taken away over what was typed since the look", "THEN /\\ IF there = look.o THEN there' = Away /\\ base' = None ELSE UNCHANGED <<there, base>>", "THEN /\\ there' = Away /\\ base' = None", {"NothingLost"}),
- ("what was sent and not answered is not remembered", "    /\\ sent' = Agreed(text)\n    /\\ UNCHANGED <<here, base, look, typed, gone, cut, fresh, cuts, taken, stays, unsure>>",
-  "    /\\ UNCHANGED <<here, base, look, typed, gone, cut, fresh, cuts, taken, stays, unsure, sent>>", {"CutStaysCut", "TakenStays"}),
+ ("what was sent and not answered is not remembered", "    /\\ Remembers(Agreed(text))", "    /\\ UNCHANGED <<sent, cut, unsure, stays>>", {"CutStaysCut", "TakenStays"}),
  ("what was sent is taken as agreed though it did not arrive", "base' = (IF Pending THEN sent ELSE base) /\\ sent' = (IF Pending THEN None ELSE sent)",
   "base' = (IF sent.known THEN sent ELSE base) /\\ sent' = None", {"NothingLost", "CutStaysCut"}),
+ ("what was refused is taken as agreed", "    /\\ refuses /\\ pc' = \"idle\" /\\ Remembers(text)\n    /\\ UNCHANGED <<here, there, base,", "    /\\ refuses /\\ pc' = \"idle\" /\\ Remembers(text) /\\ base' = text\n    /\\ UNCHANGED <<here, there,", {"NothingLost"}),
+ ("where both changed, a mark that nobody typed is left between the two", "       THEN here' = Merge(look.was, look.m, look.o) /\\", "       THEN here' = Merge(look.was, look.m, look.o) \\cup {MaxTyped} /\\", {"OnlyTyped"}),
+]
+
+ROUND = [
+ ("the first note that is refused ends the round, every time", "THEN /\\ todo' = todo \\ {n} /\\ resting' = resting \\cup {n}", "THEN /\\ todo' = {} /\\ resting' = resting", {"OthersGoOn", "AnsweredInTheEnd", "Told"}),
+ ("a note that was refused is sent again every round", "ELSE IF n \\in resting THEN", "ELSE IF n \\in resting /\\ n \\notin refuses THEN", {"LeftAlone"}),
+ ("a note that was refused is never tried again", " /\\ \\A n \\in All : WF_vars(Rest(n))", "", {"OthersGoOn", "AnsweredInTheEnd"}),
+ ("a note that is left alone is not told of", "todo' = todo \\ {n} /\\ stuck' = stuck \\cup {n} /\\ UNCHANGED", "todo' = todo \\ {n} /\\ stuck' = stuck /\\ UNCHANGED", {"Told"}),
 ]
 
 WHOSE = [
@@ -134,6 +146,7 @@ HELD = [
  ("the last one held lands first", "one == Head(held)  after", "one == held[Len(held)]  after", {"SaidOnce", "InOrder"}),
  ("the end is where the document ends when it lands", "ELSE IF doc = <<>> THEN First ELSE doc[Len(doc)]", "ELSE End", {"InOrder"}),
  ("the caret stays before what was said", "caret' = (IF caret = End THEN End ELSE n')", "caret' = caret", {"InOrder"}),
+ ("it lands before the part it was said after", "IF In(d, after) THEN After(d, At(d, after), x)", "IF In(d, after) THEN After(d, At(d, after) - 1, x)", {"InPlace"}),
 ]
 
 PEOPLE = [
@@ -169,7 +182,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Round", ROUND), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

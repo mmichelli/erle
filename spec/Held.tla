@@ -11,7 +11,10 @@
      InOrder      what was said without going anywhere in between stands in the order it was said,
                   whichever way it came there
      InPlace      what was said after a part stands after it, for as long as that part is there
-     InTheEnd     when something can hear for long enough, nothing is held any more *)
+     InTheEnd     when something can hear for long enough, nothing is held any more
+
+   It is held in memory, so none of this is promised once the service ends: what is held then is
+   lost, though the writer was told that it was kept. *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS MaxSaid, MaxCuts, MaxChanges, MaxGoes
