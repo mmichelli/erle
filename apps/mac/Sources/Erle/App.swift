@@ -167,22 +167,29 @@ struct Page: View {
     }
 
     var body: some View {
+        let blocks = desk.unsent.shown(doc)
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(doc.name).font(Sys.display(29)).foregroundStyle(Sys.ink).padding(.bottom, Sys.close)
                     if desk.fresh == -1 { Fresh(at: -1) }
-                    ForEach(doc.blocks) { block in
-                        Part(name: doc.name, block: block).id(block.id)
-                            .overlay(alignment: goes == block.id ? .top : .bottom) {
-                                // Where a part on offer would go to.
-                                if goes == block.id || goes == -1 && block.id == doc.blocks.last?.id { Rectangle().fill(Sys.ink).frame(height: 1) }
-                            }
+                    ForEach(blocks) { block in
+                        if block.id < -1 {
+                            // A new paragraph that waits to be written. It can be read until then.
+                            Text(block.text).font(Sys.text).foregroundStyle(Sys.ink).lineSpacing(6)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, Sys.close).padding(.vertical, Sys.joined)
+                        } else {
+                            Part(name: doc.name, block: block).id(block.id)
+                                .overlay(alignment: goes == block.id ? .top : .bottom) {
+                                    // Where a part on offer would go to.
+                                    if goes == block.id || goes == -1 && block.id == doc.blocks.last?.id { Rectangle().fill(Sys.ink).frame(height: 1) }
+                                }
+                        }
                         if desk.fresh == block.id { Fresh(at: block.id) }
                     }
                     // Below the text the page is still the page: a click puts the caret there.
                     Color.clear.frame(maxWidth: .infinity, minHeight: 240).contentShape(Rectangle())
-                        .onTapGesture { desk.fresh = doc.blocks.last?.id ?? -1 }
+                        .onTapGesture { desk.fresh = blocks.last?.id ?? -1 }
                 }
                 .frame(maxWidth: Sys.column, alignment: .leading)
                 .padding(.horizontal, Sys.side + Sys.margin).padding(.top, Sys.part).padding(.bottom, 140)
@@ -259,7 +266,10 @@ struct Part: View {
         .onAppear { text = block.text }
         .onChange(of: block.text) { old, now in
             // A fix taken while the caret is here shows here; what is being typed is left alone.
-            if !writing || text.trimmingCharacters(in: .whitespacesAndNewlines) == old { text = now }
+            if !writing || text.trimmingCharacters(in: .whitespacesAndNewlines) == old {
+                text = now
+                if writing { desk.enter(block, now, in: name) }
+            }
         }
         .onChange(of: text) { _, now in
             guard writing else { return }
@@ -275,9 +285,11 @@ struct Part: View {
             if now {
                 desk.writing = block.id
                 desk.selected = block.id
+                desk.enter(block, block.text, in: name)
             } else {
                 if desk.writing == block.id { desk.writing = nil }
                 desk.rewrite(block, text, in: name)
+                if let now = desk.leave(block, in: name), now != text { text = now }
             }
         }
     }

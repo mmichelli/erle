@@ -68,6 +68,8 @@ struct Answer: Decodable, Equatable {
 
 struct Trouble: Error {
     let why: String
+    /// The service answered, and this is what it said. If not, it may be asked again.
+    var answered = true
 }
 
 struct Service {
@@ -103,7 +105,7 @@ struct Service {
         do {
             answered = try await URLSession.shared.data(for: request)
         } catch {
-            throw Trouble(why: "Erle isn't running on this computer")
+            throw Trouble(why: "Erle isn't running on this computer", answered: false)
         }
         let status = (answered.1 as? HTTPURLResponse)?.statusCode ?? 0
         if status == 200 {

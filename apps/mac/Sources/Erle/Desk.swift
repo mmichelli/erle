@@ -157,9 +157,11 @@ final class Desk: ObservableObject {
     @Published var showing: Int?
     /// What is being typed in a part and is not yet kept: the document, the part, the words.
     var typed: (name: String, block: Block, text: String)?
-    /// What was last sent for a part and is not yet answered. One is sent at a time.
-    private var sent: [Int: String] = [:]
+    /// What was typed and is not yet written. One is sent at a time.
+    @Published private(set) var unsent = Unsent()
     private var sending: Task<Void, Never>?
+    /// The service did not answer the last time, and the writer has been told.
+    private var away = false
     @Published var adding = ""
     /// Where a new paragraph is being typed: after this part, or -1 for the top of an empty page.
     @Published var fresh: Int?
@@ -210,6 +212,12 @@ final class Desk: ObservableObject {
         }
         Task {
             await flush(leaving: true)
+            // What waits belongs in the folder it was typed in.
+            guard unsent.next == nil || chosen.path == folder?.path else {
+                tell("Erle isn't running on this computer")
+                return
+            }
+            if chosen.path != folder?.path { unsent = Unsent() }
             UserDefaults.standard.set(chosen.path, forKey: "folder")
             folder = chosen
             open = nil
@@ -326,11 +334,13 @@ final class Desk: ObservableObject {
         // The server may have been given a model, or another one, since.
         looks += 1
         if looks % 15 == 0 { Task { await whoReads() } }
-        guard writing == nil, fresh == nil, let listing = await listing() else { return }
+        await deliver()
+        guard writing == nil, fresh == nil, unsent.next == nil, let listing = await listing() else { return }
         took(listing)
         guard let name = open?.name else { return }
         guard let now = listing.changed?[name] else {
-            open = nil
+            // Words that are only here stay on the page.
+            if !unsent.holds(name) { open = nil }
             return
         }
         if now != seen { await show(name, keep: true) }
@@ -340,7 +350,7 @@ final class Desk: ObservableObject {
         guard let service else { return }
         if !keep { await flush(leaving: true) }
         do {
-            let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
+            let doc = try await fetch(name, service)
             if doc != open { open = doc }
             if !keep { selected = nil; fresh = doc.blocks.isEmpty ? -1 : nil; unfold(name) }
             seen = await listing()?.changed?[name]
@@ -349,10 +359,69 @@ final class Desk: ObservableObject {
         }
     }
 
-    /// One change, asked of the service. `was` is what the part read when it was seen here,
-    /// so that nothing changed elsewhere is written over.
-    func change(_ change: [String: Any], in document: String? = nil, was: String? = nil, then: Int? = nil) async {
-        guard let service, let name = document ?? open?.name else { return }
+    /// Send what was typed, the oldest first, until all of it is written or the service is away.
+    private func deliver() async {
+        if sending == nil { sending = Task { await sendAll() } }
+        await sending?.value
+    }
+
+    private func sendAll() async {
+        while !between, let service, let one = unsent.next {
+            guard await send(one, to: service) else { break }
+        }
+        sending = nil
+    }
+
+    /// The caret is after a paragraph that waits, with something typed. The field would be another
+    /// one once that is written, so it waits until the caret leaves.
+    private var between: Bool { (fresh ?? 0) < -1 && !adding.isEmpty }
+
+    /// Send one. False if it did not arrive, or nobody knows whether it did.
+    private func send(_ one: Unsent.Change, to service: Service) async -> Bool {
+        do {
+            let said = try await service.ask("/doc/change?once=\(one.once)", unsent.body(one))
+            // With no document in it, it was written before, and only the answer was lost.
+            let answer = try? JSONDecoder().decode(Doc.self, from: said)
+            let doc: Doc
+            if let answer { doc = answer } else { doc = try await fetch(one.name, service) }
+            away = false
+            let here = open?.name == one.name
+            unsent.landed(one, doc.blocks)
+            if let at = fresh, let now = unsent.stands[at] { fresh = now }
+            // Another document may have been opened meanwhile. This one is written all the same.
+            guard here else { return true }
+            open = doc
+            if doc.beside == true, doc.blocks.count > 1 { tell("That part had changed, so both versions are there") }
+            seen = await listing()?.changed?[one.name]
+        } catch {
+            if let trouble = error as? Trouble, !trouble.answered {
+                if !away { tell(trouble.why) }
+                away = true
+                return false
+            }
+            away = false
+            let now = try? await fetch(one.name, service)
+            // Deleted since, or called something else. What was typed is not lost with it: the
+            // document is made anew, as it is for what is said.
+            if now == nil, !one.text.isEmpty, (try? await service.ask("/doc/new", ["name": one.name])) != nil { return true }
+            if unsent.refused(one, now?.blocks) { return true }
+            if let now, open?.name == one.name { open = now }
+            tell((error as? Trouble)?.why ?? "Couldn't save that change")
+        }
+        return true
+    }
+
+    private func fetch(_ name: String, _ service: Service) async throws -> Doc {
+        try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc", ["name": name]))
+    }
+
+    /// One change, asked of the service, after all that was typed. `was` is what the part read when
+    /// it was seen here, so that nothing changed elsewhere is written over.
+    func change(_ change: [String: Any], was: String? = nil, then: Int? = nil) async {
+        guard let name = open?.name else { return }
+        await deliver()
+        guard let service, open?.name == name else { return }
+        guard unsent.next == nil else { return tell("Erle isn't running on this computer") }
         var body: [String: Any] = ["name": name, "change": change]
         if let was { body["was"] = was }
         do {
@@ -403,6 +472,8 @@ final class Desk: ObservableObject {
 
     /// What to mark in a part: what was found, and the editor's suggestion while it is offered.
     func marks(_ block: Block) -> [Found] {
+        // What waits has not been checked.
+        guard unsent.all.isEmpty || open?.blocks.contains(block) == true else { return [] }
         let all = found[block.id] ?? []
         guard let offer, offer.edited, let one = offered(block) else { return all }
         let apart = all.filter { $0.end <= one.start || $0.start >= one.end }
@@ -600,21 +671,21 @@ final class Desk: ObservableObject {
     }
 
     /// The page is the field: what was typed in a part is kept when the typing pauses or the
-    /// caret leaves it, in the document it was typed in. One at a time, in order: words typed
-    /// before the last ones are answered are about those, and not about what stood before them.
+    /// caret leaves it, in the document it was typed in.
     func rewrite(_ block: Block, _ words: String, in name: String) {
         typed = nil
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let was = sent[block.id] ?? block.text
-        guard text != was else { return }
-        sent[block.id] = text
-        let change: [String: Any] = text.isEmpty ? ["cut": ["id": block.id]] : ["rework": ["id": block.id, "text": text, "kind": "by hand"]]
-        let before = sending
-        sending = Task {
-            await before?.value
-            await self.change(change, in: name, was: was)
-            if self.sent[block.id] == text { self.sent[block.id] = nil }
-        }
+        if unsent.rewrite(block.id, block.text, text, in: name) { Task { await deliver() } }
+    }
+
+    /// The caret is in a part, and its field reads so.
+    func enter(_ block: Block, _ text: String, in name: String) { unsent.enter(block.id, text, in: name) }
+
+    /// The caret has left a part. Gives back how it reads: what was typed in it may stand beside it.
+    func leave(_ block: Block, in name: String) -> String? {
+        unsent.leave(block.id, in: name)
+        guard let open, open.name == name else { return nil }
+        return unsent.shown(open).first { $0.id == block.id }?.text
     }
 
     /// Keep what is being typed before something else is done. An emptied part is cut only when
@@ -623,20 +694,19 @@ final class Desk: ObservableObject {
         if let typed, leaving || !typed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             rewrite(typed.block, typed.text, in: typed.name)
         }
-        await sending?.value
         let new = adding.trimmingCharacters(in: .whitespacesAndNewlines)
-        if leaving, !landing, let at = fresh, !new.isEmpty {
+        if leaving, !landing, let at = fresh, let name = open?.name, !new.isEmpty {
             adding = ""
             fresh = nil
-            let after: Any = at >= 0 ? at : NSNull()
-            await change(["add": ["after": after, "level": 0, "text": new, "kind": "by hand"]])
+            _ = unsent.add(new, after: at, in: name)
         }
+        await deliver()
     }
 
     /// Keep the new paragraph. `stay`: Return was pressed, so the caret goes on to the next one.
     func add(from: Int, stay: Bool) {
         // A field that has been left behind by the caret has no say any more.
-        guard !landing, let at = fresh, at == from else { return }
+        guard !landing, let at = fresh, at == from, let name = open?.name else { return }
         let text = adding.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             if open?.blocks.isEmpty != true { fresh = nil }
@@ -644,13 +714,12 @@ final class Desk: ObservableObject {
         }
         adding = ""
         landing = true
-        let after: Any = at >= 0 ? at : NSNull()
+        let new = unsent.add(text, after: at, in: name)
         Task {
-            await change(["add": ["after": after, "level": 0, "text": text, "kind": "by hand"]])
-            let blocks = open?.blocks ?? []
-            let made = blocks.firstIndex { $0.id == at }.map { $0 + 1 } ?? 0
-            fresh = stay && made < blocks.count ? blocks[made].id : nil
+            await deliver()
             landing = false
+            guard open?.name == name else { return }
+            fresh = stay ? unsent.stands[new] ?? new : nil
         }
     }
 
