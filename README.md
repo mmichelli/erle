@@ -27,8 +27,8 @@ On the laptop, none of it from this project: a speech recogniser with the OpenAI
 (X11) or `ydotool`. A Mac asks once whether Erle may type.
 
 The "um"s, false starts and "Tuesday, no, Wednesday"s are taken out by a small model that Erle
-fetches once (27 MB, from GitHub) and runs itself. It can only leave words out
-([`crates/tidy`](crates/tidy)).
+fetches once (27 MB, from GitHub) and runs itself. It can only leave words out,
+and it leaves a sentence that is not English alone ([`crates/tidy`](crates/tidy)).
 
 A second computer that follows the laptop needs none of it. It hears with the laptop's recogniser
 and reads with its editor.

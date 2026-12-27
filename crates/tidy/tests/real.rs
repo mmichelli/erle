@@ -23,6 +23,16 @@ fn said_and_written() {
         ("She had had enough.", "She had had enough."),
         ("It's kind of a mess but it's my mess.", "It's kind of a mess but it's my mess."),
         ("Not March, not April.", "Not March, not April."),
+        ("Please scratch that itch for me.", "Please scratch that itch for me."),
+        ("I mean every word of it.", "I mean every word of it."),
+        ("We want a big big change.", "We want a big big change."),
+        ("That that he said was wrong.", "That that he said was wrong."),
+        ("Let's meet at nine actually make it ten.", "Let's meet at nine actually make it ten."),
+        ("Um, twenty people came.", "Twenty people came."),
+        ("I was going, um, to say it.", "I was going to say it."),
+        // Another language is not touched.
+        ("er du hjemme i morgen", "er du hjemme i morgen"),
+        ("Det er er litt rart. Um, but I like it.", "Det er er litt rart. But I like it."),
         ("", ""),
         ("Um.", "Um."),
     ] {

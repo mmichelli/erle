@@ -44,7 +44,7 @@ fn may(from: usize, to: usize) -> bool {
 
 impl Path {
     /// `keeping` is what it costs to stop keeping words.
-    pub fn new(w: Weights, keeping: f64) -> Result<Path, String> {
+    pub fn new(w: &Weights, keeping: f64) -> Result<Path, String> {
         if w.start.len() != N || w.end.len() != N || w.trans.len() != N || w.trans.iter().any(|r| r.len() != N) {
             return Err("the numbers for the path are of another size".into());
         }
@@ -134,7 +134,7 @@ mod tests {
     use super::*;
 
     fn path(keeping: f64) -> Path {
-        Path::new(Weights { start: vec![0.0; N], end: vec![0.0; N], trans: vec![vec![0.0; N]; N] }, keeping).unwrap()
+        Path::new(&Weights { start: vec![0.0; N], end: vec![0.0; N], trans: vec![vec![0.0; N]; N] }, keeping).unwrap()
     }
     fn says(list: &[(usize, f32)]) -> Vec<Vec<f32>> {
         list.iter().map(|&(j, by)| (0..N).map(|k| if k == j { by } else { 0.0 }).collect()).collect()

@@ -3,7 +3,7 @@
 use crate::{bare, ends, Said};
 use serde::Deserialize;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Weights {
     weight: Vec<Vec<f32>>,
     bias: Vec<f32>,
@@ -29,12 +29,21 @@ impl Marks {
         Ok(Marks { weights, mark, case })
     }
 
-    pub fn write(&self, words: &[&str], said: &[Said], out: &[bool]) -> String {
+    /// `all`: marks may come between any two words, and not only where some went.
+    pub fn write(&self, words: &[&str], said: &[Said], out: &[bool], english: &[bool], all: bool) -> String {
         let kept: Vec<usize> = (0..words.len()).filter(|&i| !out[i]).collect();
         let mut text = String::new();
         let (mut new, mut ours, mut last) = (true, false, None);
         for (n, &at) in kept.iter().enumerate() {
             let next = kept.get(n + 1).copied();
+            if n > 0 {
+                text.push(' ');
+            }
+            if !english[at] {
+                text.push_str(words[at]);
+                (new, ours, last) = (ends(words[at]), false, Some(at));
+                continue;
+            }
             let between = at + 1..next.unwrap_or(words.len());
             let mut word = self.capital(words[at], &said[at], new);
             // A capital that stood on a word that went belongs to the word that now begins. And
@@ -43,22 +52,21 @@ impl Marks {
             if new && (ours || gone.any(|g| words[g].starts_with(char::is_uppercase))) && !odd(&word) {
                 word = first(&word, true);
             }
-            let mark = self.mark(words, said, at, next, &between);
+            let mark = if all || !between.is_empty() { self.mark(words, said, at, next, &between) } else { None };
             let bald = word.trim_end_matches([',', '.', '?', '!', ';', ':']).len();
-            if let Some(mark) = mark {
-                word.replace_range(bald.., mark);
-            } else if next.is_none() && bald == word.len() {
-                // The mark that ended the text went with the word it stood on.
-                if let Some(end) = words[between].iter().rev().find(|w| ends(w)).and_then(|w| w.chars().last()) {
+            // The mark that ended the text went with the word it stood on.
+            let end = words[between].iter().rev().find(|w| next.is_none() && ends(w)).and_then(|w| w.trim_end_matches(|c| !matches!(c, '.' | '?' | '!')).chars().last());
+            match (mark, end) {
+                (None | Some("" | ","), Some(end)) if !ends(&word) => {
+                    word.truncate(bald);
                     word.push(end);
                 }
+                (Some(mark), _) => word.replace_range(bald.., mark),
+                _ => {}
             }
             new = ends(&word);
             ours = new && mark.is_some();
             last = Some(at);
-            if n > 0 {
-                text.push(' ');
-            }
             text.push_str(&word);
         }
         text

@@ -24,7 +24,10 @@ pub fn hold(words: &[&str], path: &[usize]) -> Vec<bool> {
                 fillers(before, these, next.first().copied(), &mut out[from..to]);
                 false
             }
-            2 => !again(these, &next) && matters(these) || pointing(before, these) || on_and_on(before, these, next.first().copied()),
+            2 => {
+                let again = again(these, &next);
+                !again && (matters(these) || !taken_up(these, &next)) || again && !these.iter().any(|w| slips(w)) || pointing(before, these) || on_and_on(before, these, next.first().copied())
+            }
             _ => {
                 let wrong = (from..to).take_while(|&i| WRONG.contains(&path[i])).count();
                 !replaced(&these[..wrong], &next) || answered(&these[..wrong], &these[wrong..])
@@ -64,6 +67,29 @@ fn again(words: &[&str], next: &[&str]) -> bool {
     (1..=words.len()).any(|n| words.len().is_multiple_of(n) && n <= next.len() && !lone(n) && words.chunks(n).all(|c| same(c, &next[..n])))
 }
 
+/// A word somebody says twice while they look for the next one. "A big big change" is no slip, and
+/// neither is "that that he said".
+fn slips(word: &str) -> bool {
+    let word = bare(word);
+    matches!(
+        word.split('\'').next().unwrap_or(""),
+        "the" | "a" | "an" | "i" | "you" | "he" | "she" | "it" | "we" | "they" | "me" | "him" | "her" | "us" | "them" | "my" | "your" | "his" | "its" | "our" | "their" | "this" | "these" | "those"
+            | "there" | "here" | "who" | "what" | "which" | "when" | "where" | "why" | "how" | "if" | "and" | "or" | "but" | "so" | "because" | "than" | "as" | "of" | "to" | "in" | "on" | "at" | "by"
+            | "for" | "with" | "from" | "into" | "about" | "is" | "are" | "was" | "were" | "be" | "am" | "have" | "has" | "do" | "does" | "did" | "will" | "would" | "can" | "could" | "should" | "let"
+    )
+}
+
+/// Whether what comes next starts over from these: it has one of their
+/// words, as in "you, you've", or the end of one, as in "mo-, more". If not, they were on their way.
+fn taken_up(words: &[&str], next: &[&str]) -> bool {
+    let root = |w: &str| w.split('\'').next().unwrap_or("").to_string();
+    let near: Vec<String> = next.iter().take(words.len() + 2).map(|w| bare(w)).collect();
+    words.iter().any(|raw| {
+        let w = bare(raw);
+        !w.is_empty() && near.iter().any(|n| root(n) == root(&w) || raw.contains('-') && n.starts_with(&w))
+    })
+}
+
 /// "for years and years", "over and over".
 fn on_and_on(before: Option<&str>, words: &[&str], next: Option<&str>) -> bool {
     let same = |a: Option<&str>, b: &str| a.is_some_and(|a| bare(a) == bare(b));
@@ -95,9 +121,8 @@ fn fillers(before: Option<&str>, words: &[&str], next: Option<&str>, out: &mut [
         let meant = match &said[at][..] {
             // "I mean what I say", "you know the one".
             "i" | "you" if two => {
-                !(paused && pauses)
-                    && (matches!(&was[..], "when" | "whenever" | "what" | "whatever" | "if" | "as" | "do" | "did" | "that")
-                        || matches!(&comes[..], "what" | "how" | "why" | "who" | "where" | "when" | "which" | "that" | "if" | "the" | "this" | "it" | "him" | "her" | "them"))
+                // It is only a filler when a pause comes after it.
+                !pauses || matches!(&was[..], "when" | "whenever" | "what" | "whatever" | "if" | "as" | "do" | "did" | "that") && !paused
             }
             // "hard work, like digging", "we really like it". It has to stand all alone to be nothing.
             "like" => !(paused && pauses),
@@ -113,17 +138,37 @@ fn fillers(before: Option<&str>, words: &[&str], next: Option<&str>, out: &mut [
     }
 }
 
-/// "I'd say no, listen": that "no" takes nothing back.
+/// "I'd say no, listen", "scratch that itch": these take nothing back.
 fn answered(wrong: &[&str], back: &[&str]) -> bool {
+    if matches!(&back.iter().map(|w| bare(w)).collect::<Vec<_>>()[..], [.., a, b] if matches!(&a[..], "scratch" | "strike") && b == "that") && !back.last().is_some_and(|w| w.ends_with([',', '.'])) {
+        return true;
+    }
     let said = wrong.last().is_some_and(|w| matches!(&bare(w)[..], "say" | "says" | "said" | "saying" | "oh" | "like"));
     said && back.iter().all(|w| no(w))
 }
 
-/// "not March, sorry, April" loses its "not" unless what comes instead has one, and a figure is
-/// only given up for a figure.
+/// "not March, sorry, April" loses its "not" unless what comes instead has one. And a number is
+/// only given up for a number, a day for a day: "at nine, actually make it ten" stays.
 fn replaced(wrong: &[&str], next: &[&str]) -> bool {
     let near = &next[..next.len().min(wrong.len() + 1)];
-    !near.is_empty() && (!wrong.iter().any(|w| no(w)) || near.iter().any(|w| no(w))) && (!wrong.iter().any(|w| figure(w)) || near.iter().any(|w| figure(w)))
+    let kept = |is: fn(&str) -> bool| !wrong.iter().any(|w| is(w)) || near.iter().any(|w| is(w));
+    !near.is_empty() && kept(no) && kept(number) && kept(day)
+}
+
+fn number(word: &str) -> bool {
+    figure(word)
+        || bare(word).split('-').any(|w| {
+            matches!(
+                w,
+                "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen"
+                    | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "half"
+            )
+        })
+}
+
+/// "may" and "march" are other words too, so they are not in it.
+fn day(word: &str) -> bool {
+    matches!(&bare(word)[..], "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "today" | "tomorrow" | "tonight" | "yesterday")
 }
 
 #[cfg(test)]
@@ -179,6 +224,17 @@ mod tests {
         assert_eq!(held("for years/r and/r years"), "for years and years");
         assert_eq!(held("for years and/r years/r now"), "for years and years now");
         assert_eq!(held("and/r um/f and years"), "and years");
+        assert_eq!(held("a big/r big change"), "a big big change");
+        assert_eq!(held("That/r that he said"), "That that he said");
+        assert_eq!(held("the/r the lira"), "the lira");
+        assert_eq!(held("Please/w scratch/c that/c itch"), "Please scratch that itch");
+        assert_eq!(held("I/r was/r going,/r um,/f to say it"), "I was going, to say it");
+        assert_eq!(held("you,/r you've known"), "you've known");
+        assert_eq!(held("mo-,/r more of it"), "more of it");
+        assert_eq!(held("on/w Friday/w scratch/c that,/c on Monday"), "on Monday");
+        assert_eq!(held("at nine/w actually/c make it ten"), "at nine actually make it ten");
+        assert_eq!(held("I/f mean/f every word"), "I mean every word");
+        assert_eq!(held("I/f mean,/f it's hard"), "it's hard");
         assert_eq!(held("drop it,/r it works"), "drop it, it works");
     }
 

@@ -7,6 +7,7 @@
 //! The model is Hex's, and `NOTICE.md` says whose the ideas are. Hex also turns "eighteen thirty"
 //! into "18:30" and the like; that is writing, so it is left out here.
 
+mod english;
 mod hold;
 mod marks;
 mod model;
@@ -26,16 +27,23 @@ const NUMBERS: &str = "runtime.json";
 const AT_ONCE: usize = 256;
 const SHARED: usize = 16;
 
-/// Which recogniser the words come from: the model was taught each one's habits.
-const EARS: &str = "parakeet";
+/// The model was taught the habits of three recognisers and two ways of writing. This is the one
+/// that decides which words go: a recogniser that puts marks in itself, and somebody talking.
+const CUTS: Ears = Ears { name: "qwen3", style: "casual" };
+/// And this one puts marks in, for a recogniser that puts in none.
+const MARKS: Ears = Ears { name: "parakeet", style: "prose" };
+
+pub struct Ears {
+    pub name: &'static str,
+    pub style: &'static str,
+}
 
 pub struct Tidy {
     model: model::Model,
     pieces: pieces::Pieces,
-    before: Vec<u32>,
-    path: path::Path,
-    marks: marks::Marks,
-    sure: f64,
+    cuts: (Vec<u32>, path::Path, f64),
+    marks: (Vec<u32>, marks::Marks),
+    near: marks::Marks,
 }
 
 /// What the model says about one word.
@@ -67,20 +75,28 @@ struct Sure {
 
 impl Tidy {
     pub fn open(folder: &Path) -> Result<Tidy, String> {
+        Tidy::with(folder, CUTS, MARKS)
+    }
+
+    /// With other habits than the ones chosen here, to try them against each other.
+    #[doc(hidden)]
+    pub fn with(folder: &Path, cuts: Ears, bald: Ears) -> Result<Tidy, String> {
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).map_err(|e| format!("{name}: {e}"));
         let numbers: Numbers = serde_json::from_str(&read(NUMBERS)?).map_err(|e| format!("{NUMBERS}: {e}"))?;
         if numbers.schema_version != 3 {
             return Err(format!("{NUMBERS}: version {}, and this reads 3", numbers.schema_version));
         }
-        let sure = numbers.decode_by_asr.get(EARS).ok_or_else(|| format!("{NUMBERS}: nothing about {EARS}"))?;
+        let sure = |ears: &Ears| numbers.decode_by_asr.get(ears.name).ok_or_else(|| format!("{NUMBERS}: nothing about {}", ears.name));
         let pieces = pieces::Pieces::read(&read(WORDS)?).map_err(|e| format!("{WORDS}: {e}"))?;
-        let before = ["[CLS]", &format!("<asr:{EARS}>"), "<style:prose>"].iter().map(|t| pieces.special(t)).collect::<Result<_, _>>()?;
+        let before = |ears: &Ears| -> Result<Vec<u32>, String> {
+            ["[CLS]", &format!("<asr:{}>", ears.name), &format!("<style:{}>", ears.style)].iter().map(|t| pieces.special(t)).collect()
+        };
+        let marks = |ears: &Ears| sure(ears).and_then(|s| marks::Marks::new(numbers.punct_pair.clone(), s.min_punct_edit_prob, s.min_case_edit_prob));
         Ok(Tidy {
             model: model::Model::open(&folder.join(MODEL), numbers.expected_folded_matmuls)?,
-            path: path::Path::new(numbers.action_crf, sure.keep_bias)?,
-            marks: marks::Marks::new(numbers.punct_pair, sure.min_punct_edit_prob, sure.min_case_edit_prob)?,
-            sure: sure.min_span_prob,
-            before,
+            cuts: (before(&cuts)?, path::Path::new(&numbers.action_crf, sure(&cuts)?.keep_bias)?, sure(&cuts)?.min_span_prob),
+            near: marks(&cuts)?,
+            marks: (before(&bald)?, marks(&bald)?),
             pieces,
         })
     }
@@ -91,17 +107,26 @@ impl Tidy {
         if words.is_empty() {
             return Ok(String::new());
         }
-        let said = self.read(&words)?;
+        let (before, path, sure) = &self.cuts;
+        let said = self.read(&words, before)?;
         let acts: Vec<&[f32]> = said.iter().map(|s| &s.act[..]).collect();
-        let out = hold::hold(&words, &self.path.best(&acts, self.sure));
-        Ok(self.marks.write(&words, &said, &out))
+        let english = english::english(&words);
+        let mut path = path.best(&acts, *sure);
+        path.iter_mut().zip(&english).filter(|(_, e)| !**e).for_each(|(p, _)| *p = path::KEEP);
+        let out = hold::hold(&words, &path);
+        // Where the recogniser put marks in, they stand, and only the places words went from are seen to.
+        if words.iter().any(|w| ends(w) || w.ends_with(',')) {
+            return Ok(self.near.write(&words, &said, &out, &english, false));
+        }
+        let (before, marks) = &self.marks;
+        Ok(marks.write(&words, &self.read(&words, before)?, &out, &english, true))
     }
 
     /// Long speech is read in parts that overlap. A word is judged where it stands furthest from
     /// the edge of what was read with it.
-    fn read(&self, words: &[&str]) -> Result<Vec<Said>, String> {
+    fn read(&self, words: &[&str], before: &[u32]) -> Result<Vec<Said>, String> {
         let after = self.pieces.special("[SEP]")?;
-        let room = AT_ONCE - self.before.len() - 1;
+        let room = AT_ONCE - before.len() - 1;
         let cut: Vec<Vec<u32>> = words
             .iter()
             .map(|w| {
@@ -113,7 +138,7 @@ impl Tidy {
         let mut said: Vec<Option<(usize, Said)>> = vec![None; words.len()];
         let mut from = 0;
         while from < words.len() {
-            let (mut ids, mut first, mut to) = (self.before.clone(), Vec::new(), from);
+            let (mut ids, mut first, mut to) = (before.to_vec(), Vec::new(), from);
             while to < words.len() && ids.len() + cut[to].len() < AT_ONCE {
                 first.push(ids.len());
                 ids.extend(&cut[to]);
