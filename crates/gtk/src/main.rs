@@ -270,7 +270,8 @@ impl Ui {
             // It is about the page, and not in it.
             glib::spawn_future_local(async move {
                 let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| service.words(&wav))).await;
-                match (said, on.asking.borrow().as_ref().map(|a| a.field.clone())) {
+                let field = on.asking.borrow().as_ref().map(|a| a.field.clone());
+                match (said, field) {
                     (Ok(Ok(said)), Some(field)) if !said.is_empty() => {
                         field.set_text(format!("{} {said}", field.text()).trim());
                         on.send();

@@ -1,6 +1,10 @@
 name: Mac
 # The Mac app, built and driven on a real Mac on each push.
 on: [push]
+# Every commit on main is built. On a branch only the newest is.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     runs-on: macos-latest
