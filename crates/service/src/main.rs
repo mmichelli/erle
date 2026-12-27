@@ -43,15 +43,15 @@ fn editor() -> Result<Option<Arc<dyn Editor>>, String> {
 
 const HELP: &str = "\
 erle                    start the service
-erle add                a code for one more of your own devices
-erle add Kari           a code for one of Kari's: their own key and folder on this computer
-erle add Kari --svg     the same, as a picture on standard output
-erle people             who has a key
-erle remove Kari        their keys open nothing from now on, and their notes stay
-erle key                a new key, for ERLE_KEY
+erle add                show a code for another of your own devices
+erle add Kari           show a code for Kari, who gets a folder of their own here
+erle add Kari --svg     the same, but print the code as an SVG picture
+erle people             list who you've added
+erle remove Kari        lock out all of Kari's devices, but keep their notes
+erle key                make a new key for ERLE_KEY
 
-A code is an invitation, erle://address/key. Point a phone's camera at it, or paste the link
-where Erle asks for the server's address. None of this needs the service to be restarted.";
+Scan the code with a phone, or paste the link under it where Erle asks for a web address.
+Run it again for each device. You don't need to restart anything.";
 
 /// A setting, from the service's own settings file when nothing else says it: whoever adds
 /// somebody is at a prompt, where the service's settings are not.
@@ -66,15 +66,15 @@ fn of_the_service(name: &str) -> Option<String> {
 /// Where another device reaches the service, or what to do about it.
 fn reached() -> Result<String, String> {
     if let Some(url) = of_the_service("URL") {
-        return people::named_at(&url).ok_or_else(|| format!("ERLE_URL is {url}, and has to be like https://erle.example, with nothing after the name."));
+        return people::named_at(&url).ok_or_else(|| format!("ERLE_URL is {url}. It has to look like https://erle.example, with nothing after the name."));
     }
     let bind = of_the_service("BIND").unwrap_or_else(|| "127.0.0.1".into());
     let port = of_the_service("PORT").unwrap_or_else(|| "8439".into());
     people::reached(&format!("{bind}:{port}")).ok_or_else(|| {
         let file = people::settings().map_or("the settings".into(), |dir| dir.join("env").display().to_string());
         match people::on_a_vpn() {
-            Some(ip) => format!("Only this computer reaches the service. Put ERLE_BIND={ip} in {file} and restart it."),
-            None => "Only this computer reaches the service, and it is on no VPN. Tailscale is one.".into(),
+            Some(ip) => format!("Other devices can't reach Erle yet. Put ERLE_BIND={ip} in {file} and restart it."),
+            None => "Other devices can't reach Erle yet, and this computer isn't on a VPN. Tailscale is one you could use.".into(),
         }
     })
 }
@@ -98,11 +98,11 @@ fn drawn(code: &[String]) -> String {
 
 /// `erle add`, `erle remove` and `erle people`.
 fn guests(what: &str, mut said: Vec<String>) -> Result<(), String> {
-    let people = People::of_this_computer(None).ok_or("There is no home folder to keep them in.")?;
+    let people = People::of_this_computer(None).ok_or("Couldn't find your home folder.")?;
     let picture = said.iter().any(|word| word == "--svg");
     said.retain(|word| word != "--svg");
     if let Some(odd) = said.iter().find(|word| word.starts_with('-')) {
-        return Err(format!("{odd} means nothing here.\n\n{HELP}"));
+        return Err(format!("Erle doesn't know {odd}.\n\n{HELP}"));
     }
     let name = said.join(" ");
     match what {
@@ -110,11 +110,11 @@ fn guests(what: &str, mut said: Vec<String>) -> Result<(), String> {
             // Before anybody is given a key that leads nowhere.
             let address = reached()?;
             let (key, whose) = if name.is_empty() {
-                (of_the_service("KEY").ok_or("The service has no key yet: ERLE_KEY.")?, "For one of your own devices.".to_string())
+                (of_the_service("KEY").ok_or("There's no key yet. Set ERLE_KEY first.")?, "This is for one of your own devices.".to_string())
             } else {
                 let key = key();
                 let (name, folder) = people.add(&name, &key)?;
-                (key, format!("For one of {name}'s devices. It is not shown again.\nTheir notes: {}", folder.display()))
+                (key, format!("This is for one of {name}'s devices, and you won't see it again.\nTheir notes: {}", folder.display()))
             };
             let invitation = people::invitation(&address, &key);
             let code = people::code(&invitation);
@@ -131,7 +131,7 @@ fn guests(what: &str, mut said: Vec<String>) -> Result<(), String> {
         }
         "remove" => {
             let (name, folder) = people.remove(&name)?;
-            println!("{name}'s keys open nothing now.\nTheir notes are still here: {}", folder.display());
+            println!("{name} is locked out on all their devices.\nTheir notes are still here: {}", folder.display());
         }
         _ => people.names()?.iter().for_each(|name| println!("{name}")),
     }

@@ -75,20 +75,30 @@ pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
     lines.join("\n") + "\n"
 }
 
+/// Why another machine did not do it: what the service calls it, in words for the writer.
+pub fn plainly(why: &str) -> String {
+    match why {
+        "out of reach" => "Couldn't connect".into(),
+        "the key is not the server's" => "That key isn't right".into(),
+        "the server is an older Erle" => "The other computer needs a newer Erle".into(),
+        _ => crate::setup::capital(why),
+    }
+}
+
 /// What went wrong, in words for the writer.
 fn trouble(status: u16, body: &Value) -> String {
     match (status, body["error"].as_str().unwrap_or("")) {
-        (503, "no editor") => "Suggestions are off. Turn them on in Setup".into(),
-        (503, "no sign-in") => "The service is not signed in to its model".into(),
-        (503, "no folder") => "The service has not been told where your notes are".into(),
-        (502, "" | "editor") => "The editor did not answer".into(),
-        (502, why) => crate::setup::capital(why),
-        (403, _) => "The service did not take the key".into(),
-        (503, "not heard") => "Speech could not be read".into(),
-        (400, "nothing said") => "Nothing was heard".into(),
+        (503, "no editor") => "The AI editor is off. Turn it on in Settings".into(),
+        (503, "no sign-in") => "Erle isn't signed in to its AI".into(),
+        (503, "no folder") => "Erle doesn't know where your notes are yet".into(),
+        (502, "" | "editor") => "The editor didn't answer".into(),
+        (502, why) => plainly(why),
+        (403, _) => "Erle didn't accept the key".into(),
+        (503, "not heard") => "Couldn't turn that recording into text".into(),
+        (400, "nothing said") => "Didn't catch that. Try again".into(),
         (409, why) if !why.is_empty() => crate::setup::capital(why),
-        (404, _) => "It is not there any more".into(),
-        _ => format!("The service answered {status}"),
+        (404, _) => "It's no longer there".into(),
+        _ => format!("Something went wrong ({status})"),
     }
 }
 
@@ -97,7 +107,7 @@ const PATIENCE: u64 = 260;
 
 impl Service {
     fn send(&self, path: &str, kind: &str, body: &[u8], seconds: u64) -> Result<Value, String> {
-        let (status, body) = self.answer(path, kind, body, seconds).map_err(|_| "Erle's service is not running".to_string())?;
+        let (status, body) = self.answer(path, kind, body, seconds).map_err(|_| "Erle isn't running on this computer".to_string())?;
         if status == 200 { Ok(body) } else { Err(trouble(status, &body)) }
     }
 
@@ -119,7 +129,7 @@ impl Service {
         match self.answer(path, "application/json", body.to_string().as_bytes(), 3) {
             Ok((200, body)) => Some(Ok(body)),
             Ok((status, body)) => Some(Err(trouble(status, &body))),
-            Err(ureq::Error::Timeout(_)) => Some(Err("Erle's service did not answer".into())),
+            Err(ureq::Error::Timeout(_)) => Some(Err("Erle isn't answering".into())),
             Err(_) => None,
         }
     }
@@ -133,7 +143,7 @@ impl Service {
             Ok((200, body)) => Some(Ok(body["changed"].as_str().map(String::from))),
             Ok((404, _)) => None,
             Ok((status, body)) => Some(Err(trouble(status, &body))),
-            Err(ureq::Error::Timeout(_)) => Some(Err("Erle's service did not answer".into())),
+            Err(ureq::Error::Timeout(_)) => Some(Err("Erle isn't answering".into())),
             Err(_) => None,
         }
     }
@@ -157,9 +167,9 @@ impl Service {
     pub fn follow(&self, path: &str, body: &Value) -> Result<Value, String> {
         match self.answer(path, "application/json", body.to_string().as_bytes(), PATIENCE) {
             Ok((200, body)) => Ok(body),
-            Ok((502, body)) => Err(body["error"].as_str().map_or("That computer did not answer".into(), crate::setup::capital)),
+            Ok((502, body)) => Err(body["error"].as_str().map_or("That computer didn't answer".into(), plainly)),
             Ok((status, body)) => Err(trouble(status, &body)),
-            Err(_) => Err("Erle's service is not running".into()),
+            Err(_) => Err("Erle isn't running on this computer".into()),
         }
     }
 
@@ -176,19 +186,19 @@ impl Service {
 
     /// Send a recording to be typed where the cursor is, in whatever program has it.
     pub fn type_it(&self, recording: &Path) -> Result<Value, String> {
-        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        let bytes = std::fs::read(recording).map_err(|_| "That didn't record. Try again".to_string())?;
         self.send("/say", "audio/wav", &bytes, 120)
     }
 
     /// The words in a recording, and nothing done with them.
     pub fn words(&self, recording: &Path) -> Result<String, String> {
-        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        let bytes = std::fs::read(recording).map_err(|_| "That didn't record. Try again".to_string())?;
         self.send("/transcribe", "audio/wav", &bytes, 120).map(|said| said["text"].as_str().unwrap_or_default().to_string())
     }
 
     /// Send a recording to be added to a document, after a block or at the end.
     pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
-        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        let bytes = std::fs::read(recording).map_err(|_| "That didn't record. Try again".to_string())?;
         let after = after.map_or(String::new(), |id| format!("&after={id}"));
         self.send(&format!("/doc/say?name={}{after}&later=1", percent(name)), "audio/wav", &bytes, 120)
     }
@@ -357,24 +367,24 @@ mod tests {
         let asked = seen.join().unwrap();
         assert!(asked.starts_with("POST /doc/say?name=Board%20paper%20%26%20more&after=4&later=1 HTTP/1.1"), "{asked}");
         assert!(asked.ends_with("RIFF-some-sound"));
-        assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("Nothing was recorded".into()));
+        assert_eq!(service.say("x", None, &disk.path().join("none.wav")), Err("That didn't record. Try again".into()));
     }
 
     #[test]
     fn what_goes_wrong_is_said_in_words() {
         for (status, body, says) in [
-            (503, r#"{"error":"no editor"}"#, "Suggestions are off. Turn them on in Setup"),
+            (503, r#"{"error":"no editor"}"#, "The AI editor is off. Turn it on in Settings"),
             (409, r#"{"error":"you changed that by hand"}"#, "You changed that by hand"),
-            (403, "{}", "The service did not take the key"),
-            (400, r#"{"error":"nothing said"}"#, "Nothing was heard"),
-            (500, "not json", "The service answered 500"),
+            (403, "{}", "Erle didn't accept the key"),
+            (400, r#"{"error":"nothing said"}"#, "Didn't catch that. Try again"),
+            (500, "not json", "Something went wrong (500)"),
         ] {
             let (service, seen) = fake(status, body);
             assert_eq!(service.ask("/doc/edit", &serde_json::json!({})), Err(says.to_string()));
             seen.join().unwrap();
         }
         let nobody = Service { host: "127.0.0.1".into(), port: 1, key: "k".into() };
-        assert_eq!(nobody.ask("/doc/edit", &serde_json::json!({})), Err("Erle's service is not running".into()));
+        assert_eq!(nobody.ask("/doc/edit", &serde_json::json!({})), Err("Erle isn't running on this computer".into()));
     }
 
     #[test]

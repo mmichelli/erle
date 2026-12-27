@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 /// More notes than this on either side, and it is asked before the two folders become one.
 const LOADS: u64 = 500;
-const UNWRITTEN: &str = "The service's settings could not be written";
+const UNWRITTEN: &str = "Couldn't save your settings";
 
 /// What was typed or pasted in a field, on one line: it becomes a line of the settings file.
 fn line(typed: &str) -> String {
@@ -36,7 +36,20 @@ fn question(counts: &Value) -> Option<String> {
     let of = |side: &str| counts[side].as_u64().unwrap_or(0);
     let (here, there) = (of("here"), of("there"));
     let said = |n: u64| number(usize::try_from(n).unwrap_or(usize::MAX));
-    (here.max(there) > LOADS).then(|| format!("{} notes here, {} there", said(here), said(there)))
+    (here.max(there) > LOADS).then(|| match (here, there) {
+        (0, _) => format!("Copy {} notes to this computer?", said(there)),
+        (_, 0) => format!("Copy {} notes to the other computer?", said(here)),
+        _ => format!("Sync {} notes here with {} there?", said(here), said(there)),
+    })
+}
+
+/// How it is with the server, in words for the writer.
+fn standing(state: &str) -> String {
+    match state.strip_prefix("waiting: ") {
+        Some(why) => format!("Waiting. {}", client::plainly(why)),
+        None if state == "in step" => "Up to date".into(),
+        None => capital(state),
+    }
 }
 
 pub fn capital(text: &str) -> String {
@@ -70,7 +83,7 @@ fn write(changes: &[(&str, Option<&str>)]) -> bool {
 /// Ask the service without the window waiting for it.
 async fn ask(service: &Service, path: &'static str, body: Value) -> Result<Value, String> {
     let service = service.clone();
-    gtk::gio::spawn_blocking(move || service.follow(path, &body)).await.unwrap_or_else(|_| Err("The service did not answer".into()))
+    gtk::gio::spawn_blocking(move || service.follow(path, &body)).await.unwrap_or_else(|_| Err("Erle isn't answering".into()))
 }
 
 /// Nothing in Setup is for copying, and words that can be selected take the focus.
@@ -117,7 +130,7 @@ impl Form {
         button.add_css_class("fill");
         let mut fields: Vec<gtk::Editable> = Vec::new();
         for name in names {
-            let field: gtk::Editable = if *name == "Key" {
+            let field: gtk::Editable = if name.starts_with("Key") {
                 gtk::PasswordEntry::builder().placeholder_text(*name).show_peek_icon(true).build().upcast()
             } else {
                 gtk::Entry::builder().placeholder_text(*name).build().upcast()
@@ -177,7 +190,7 @@ impl Ui {
         self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
-        self.page.append(&label("Setup", "title"));
+        self.page.append(&label("Settings", "title"));
         let group = |name: &str| {
             self.page.append(&label(name, "part"));
             let group = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -195,15 +208,15 @@ impl Ui {
         change.connect_clicked(move |_| on.choose());
         let home = std::env::var("HOME").unwrap_or_default();
         let shown = |folder: &Option<String>, none: &str| folder.as_ref().map_or(none.to_string(), |f| short(f, &home));
-        row(&notes, "Folder", &shown(&root, "Not chosen"), Some(&change));
+        row(&notes, "Folder", &shown(&root, "None yet"), Some(&change));
         // The service may still have another folder, or none.
         let theirs = set("ERLE_FOLDER");
         let ours = env.is_none() || (root.is_some() && theirs == root);
         if let (Some(root), false) = (&root, ours) {
-            let same = offer("Use this one");
+            let same = offer("Use the folder above");
             let (on, root) = (self.clone(), root.clone());
             same.connect_clicked(move |_| if write(&[("ERLE_FOLDER", Some(&root))]) { on.restart() } else { on.say(UNWRITTEN) });
-            row(&notes, "From the phone", &shown(&theirs, "No folder"), Some(&same));
+            row(&notes, "Phone notes go to", &shown(&theirs, "Nowhere yet"), Some(&same));
         }
 
         let server = group("Server");
@@ -247,9 +260,9 @@ impl Ui {
     /// This computer is the server: whether its service runs, and which model reads for it.
     fn this_one(self: &Rc<Self>, group: &gtk::Box, times: u32) {
         let Some(service) = service() else {
-            let begin = client::have("erle").then(|| offer("Set it up"));
-            let stands = if begin.is_some() { "Not set up" } else { "Not installed" };
-            row(group, "Service", stands, begin.as_ref());
+            let begin = client::have("erle").then(|| offer("Set up"));
+            let stands = if begin.is_some() { "Not set up yet" } else { "Not installed" };
+            row(group, "Erle", stands, begin.as_ref());
             if let Some(begin) = begin {
                 let on = self.clone();
                 begin.connect_clicked(move |_| if on.begin() { on.setup_asking(10) });
@@ -259,7 +272,7 @@ impl Ui {
         let restart = offer("Restart");
         let on = self.clone();
         restart.connect_clicked(move |_| on.restart());
-        let state = row(group, "Service", "Asking", Some(&restart));
+        let state = row(group, "Erle", "Checking", Some(&restart));
         let (on, group) = (self.clone(), group.clone());
         glib::spawn_future_local(async move {
             let running = on.running(&service, &state, times).await;
@@ -276,10 +289,10 @@ impl Ui {
             let running = gtk::gio::spawn_blocking(move || asked.up()).await.unwrap_or(false);
             let old = running && self.stale.get();
             state.set_label(match (running, attempt < times) {
-                _ if old => "Running with the old settings",
+                _ if old => "Restart to use your new settings",
                 (true, _) => "Running",
                 (false, true) => "Starting",
-                (false, false) => "Not running",
+                (false, false) => "Stopped",
             });
             if running {
                 return true;
@@ -301,15 +314,15 @@ impl Ui {
         if !now["editor"].is_null() {
             let off = offer("Turn off");
             off.connect_clicked(move |_| on.read_by(None));
-            row(group, "Suggestions", &editor(&now), Some(&off));
+            row(group, "AI editor", &editor(&now), Some(&off));
             return;
         }
-        let choose = offer("Choose a model");
-        row(group, "Suggestions", &editor(&now), Some(&choose));
+        let choose = offer("Choose an AI");
+        row(group, "AI editor", &editor(&now), Some(&choose));
         let group = group.clone();
         choose.connect_clicked(move |choose| {
             choose.set_visible(false);
-            let form = Form::new(&group, &["Address", "Model", "Key"], 1, "Connect");
+            let form = Form::new(&group, &["Web address", "Model name", "Key, if it needs one"], 1, "Connect");
             form.fields[0].grab_focus();
             let (on, service) = (on.clone(), service.clone());
             form.done(move |typed| {
@@ -350,12 +363,12 @@ impl Ui {
         let on = self.clone();
         stop.connect_clicked(move |_| on.stop_following());
         let state = row(group, server, "Connecting", Some(&stop));
-        let reads = row(group, "Suggestions", "Asking", None);
+        let reads = row(group, "AI editor", "Checking", None);
         let asked = service.clone();
         glib::spawn_future_local(async move {
             while state.root().is_some() {
                 let says = match ask(&asked, "/follow", json!({})).await {
-                    Ok(now) => capital(now["state"].as_str().unwrap_or_default()),
+                    Ok(now) => standing(now["state"].as_str().unwrap_or_default()),
                     Err(why) => why,
                 };
                 state.set_label(if says.is_empty() { "Connecting" } else { &says });
@@ -456,7 +469,7 @@ impl Ui {
     async fn sure(&self, question: Option<String>) -> bool {
         let Some(question) = question else { return true };
         let dialog = adw::AlertDialog::new(Some(&question), None);
-        dialog.add_responses(&[("cancel", "Cancel"), ("sync", "Sync them")]);
+        dialog.add_responses(&[("cancel", "Cancel"), ("sync", "Sync")]);
         dialog.set_response_appearance("sync", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -472,7 +485,7 @@ impl Ui {
         }
         self.stale.set(false);
         if !crate::engine::start(&env_file()) {
-            self.say("The service could not be started from here");
+            self.say("Couldn't start Erle's service");
         }
         true
     }
@@ -485,7 +498,7 @@ impl Ui {
             self.begin();
         } else if client::setting(&env, "ERLE_FOLDER").as_ref() == Some(&root) {
             if !crate::engine::start(&env_file()) {
-                self.say("The service could not be started from here");
+                self.say("Couldn't start Erle's service");
             }
         } else if !write(&[("ERLE_FOLDER", Some(&root))]) || !crate::engine::restart(&env_file()) {
             self.say(UNWRITTEN);
@@ -497,7 +510,7 @@ impl Ui {
         let done = crate::engine::restart(&env_file());
         self.stale.set(!done);
         if !done {
-            self.say("The service could not be restarted from here");
+            self.say("Couldn't restart Erle's service");
         }
         self.setup_asking(if done { 10 } else { 1 });
     }
@@ -510,14 +523,16 @@ mod tests {
     #[test]
     fn it_asks_only_about_loads_of_notes() {
         assert_eq!(question(&json!({"here": 500, "there": 12})), None);
-        assert_eq!(question(&json!({"here": 1240, "there": 312})).as_deref(), Some("1,240 notes here, 312 there"));
-        assert_eq!(question(&json!({"here": 0, "there": 20002})).as_deref(), Some("0 notes here, 20,002 there"));
+        assert_eq!(question(&json!({"here": 1240, "there": 312})).as_deref(), Some("Sync 1,240 notes here with 312 there?"));
+        assert_eq!(question(&json!({"here": 0, "there": 20002})).as_deref(), Some("Copy 20,002 notes to this computer?"));
+        assert_eq!(question(&json!({"here": 1240, "there": 0})).as_deref(), Some("Copy 1,240 notes to the other computer?"));
     }
 
     #[test]
     fn what_is_pasted_is_one_line_of_the_settings() {
         assert_eq!(line("  laptop:8439\nERLE_EDITOR=1\n"), "laptop:8439ERLE_EDITOR=1");
-        assert_eq!(capital("waiting: out of reach"), "Waiting: out of reach");
+        assert_eq!(standing("waiting: out of reach"), "Waiting. Couldn't connect");
+        assert_eq!(standing("in step"), "Up to date");
     }
 
     #[test]

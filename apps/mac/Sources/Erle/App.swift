@@ -28,20 +28,20 @@ struct ErleApp: App {
             CommandMenu("Document") {
                 Button("Speak") { desk.run(.speak) }.keyboardShortcut(.space, modifiers: [.command, .shift])
                 Button("Order") { desk.run(.order) }.keyboardShortcut("o", modifiers: [.command, .shift])
-                Button("Suggest") { desk.run(.editor) }.keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Suggest Changes") { desk.run(.editor) }.keyboardShortcut("e", modifiers: [.command, .shift])
                 Button("Ask") { desk.run(.ask) }.keyboardShortcut("i", modifiers: .command)
                 Divider()
-                Button("Move Part Up") { desk.run(.moveUp) }.keyboardShortcut(.upArrow, modifiers: .option)
-                Button("Move Part Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
-                Button("Heading") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
-                Button("Cut Part") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
+                Button("Move Paragraph Up") { desk.run(.moveUp) }.keyboardShortcut(.upArrow, modifiers: .option)
+                Button("Move Paragraph Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
+                Button("Change Heading Level") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
+                Button("Cut Paragraph") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
                 Divider()
                 Button("Next Document") { desk.run(.next) }.keyboardShortcut("]", modifiers: [.command, .shift])
                 Button("Previous Document") { desk.run(.previous) }.keyboardShortcut("[", modifiers: [.command, .shift])
-                Button("Suggestions…") { desk.choosing = true }
-                Button("Follow Another Computer…") { desk.pairing = true }
+                Button("Choose an AI Editor…") { desk.choosing = true }
+                Button("Sync With Another Computer…") { desk.pairing = true }
                 Divider()
-                Button("Take the First Offer") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
+                Button("Accept Suggestion") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
                 Button("Keep Mine") { desk.run(.keepMine) }.keyboardShortcut(".", modifiers: [.command, .shift])
             }
         }
@@ -94,7 +94,7 @@ struct Welcome: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Sys.part) {
             Text("Where are your notes?").font(Sys.display(29)).foregroundStyle(Sys.ink)
-            Button("Choose the folder") { desk.choose() }.buttonStyle(Fill())
+            Button("Choose a folder") { desk.choose() }.buttonStyle(Fill())
         }
         .frame(maxWidth: Sys.column, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, Sys.part)
@@ -140,7 +140,7 @@ struct Sidebar: View {
                 }
                 .padding(Sys.close)
             }
-            TextField("New document", text: $desk.naming).textFieldStyle(.plain).font(Sys.aside)
+            TextField("Name your document", text: $desk.naming).textFieldStyle(.plain).font(Sys.aside)
                 .padding(.horizontal, Sys.close).frame(height: Sys.row)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Sys.line.opacity(0.6)))
                 .padding(Sys.close)
@@ -348,7 +348,7 @@ struct Offers: View {
                 Button("Move it") { desk.take("") }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
             }
             ForEach(Array(fixes), id: \.self) { fix in
-                Button(fix.isEmpty ? "Leave out" : fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
+                Button(fix.isEmpty ? "Remove" : fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
             }
             Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).fixedSize()
         }
@@ -367,7 +367,7 @@ struct Wish: View {
     var body: some View {
         HStack(spacing: Sys.apart) {
             TextField("", text: $desk.wish).textFieldStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).focused($typing)
-                .accessibilityLabel("What do you want there?")
+                .accessibilityLabel("What would you like changed?")
                 .onSubmit { Task { await desk.send() } }
                 .onExitCommand { desk.asking = nil }
             Button("Ask") { Task { await desk.send() } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
@@ -422,9 +422,9 @@ struct Pairing: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Sys.apart) {
             if let asking {
-                Text("\(asking.here.formatted()) notes here, \(asking.there.formatted()) there").font(Sys.display(21)).foregroundStyle(Sys.ink)
+                Text(question(asking.here, asking.there)).font(Sys.display(21)).foregroundStyle(Sys.ink)
                 HStack(spacing: Sys.apart) {
-                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill()).keyboardShortcut(.defaultAction)
+                    Button("Sync") { Task { await connect(sure: true) } }.buttonStyle(Fill()).keyboardShortcut(.defaultAction)
                     Button("Cancel") { desk.pairing = false }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                 }
             } else {
@@ -439,7 +439,7 @@ struct Pairing: View {
                 HStack(spacing: Sys.apart) {
                     Button("Connect") { Task { await connect(sure: false) } }.buttonStyle(Fill()).disabled(invitation == nil && (address.isEmpty || key.isEmpty))
                     if desk.server != nil {
-                        Button("Stop") { Task { await desk.follow(nil, nil); desk.pairing = false } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+                        Button("Disconnect") { Task { await desk.follow(nil, nil); desk.pairing = false } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                     }
                 }
             }
@@ -451,6 +451,12 @@ struct Pairing: View {
             typing = true
         }
         .onExitCommand { desk.pairing = false }
+    }
+
+    private func question(_ here: Int, _ there: Int) -> String {
+        if here == 0 { return "Copy \(there.formatted()) notes to this computer?" }
+        if there == 0 { return "Copy \(here.formatted()) notes to the other computer?" }
+        return "Sync \(here.formatted()) notes here with \(there.formatted()) there?"
     }
 
     private var invitation: (address: String, key: String)? { Service.invited(address) }
@@ -467,7 +473,7 @@ struct Pairing: View {
             await desk.follow(address, key)
             desk.pairing = false
         } catch {
-            said = (error as? Trouble)?.why ?? "That computer is out of reach"
+            said = (error as? Trouble)?.why ?? "Couldn't connect"
         }
     }
 }
@@ -485,20 +491,20 @@ struct Choosing: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Sys.apart) {
-            Text("Suggestions").font(Sys.display(21)).foregroundStyle(Sys.ink)
+            Text("AI editor").font(Sys.display(21)).foregroundStyle(Sys.ink)
             if desk.model != nil || desk.server != nil {
                 Text(desk.model ?? "Off").font(Sys.text).foregroundStyle(Sys.ink)
                 if let server = desk.server {
-                    Text("From \(server)").font(Sys.aside).foregroundStyle(Sys.soft)
+                    Text("Set on \(server)").font(Sys.aside).foregroundStyle(Sys.soft)
                 } else {
                     Button("Turn off") { Task { await desk.readBy(nil) } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                 }
             } else {
-                TextField("Address", text: $address).textFieldStyle(.plain).font(Sys.text).focused($typing).onSubmit(connect)
+                TextField("Web address", text: $address).textFieldStyle(.plain).font(Sys.text).focused($typing).onSubmit(connect)
                 Rectangle().fill(Sys.line).frame(height: 1)
-                TextField("Model", text: $model).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
+                TextField("Model name", text: $model).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
                 Rectangle().fill(Sys.line).frame(height: 1)
-                SecureField("Key", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
+                SecureField("Key, if it needs one", text: $key).textFieldStyle(.plain).font(Sys.text).onSubmit(connect)
                 Rectangle().fill(Sys.line).frame(height: 1)
                 if !said.isEmpty { Text(said).font(Sys.aside).foregroundStyle(Sys.soft) }
                 Button(busy ? "Connecting" : "Connect", action: connect).buttonStyle(Fill()).disabled(line(address).isEmpty || line(model).isEmpty)
@@ -520,7 +526,7 @@ struct Choosing: View {
         busy = true
         said = ""
         Task {
-            do { try await desk.use(line(address), line(model), line(key)) } catch { said = (error as? Trouble)?.why ?? "It did not answer" }
+            do { try await desk.use(line(address), line(model), line(key)) } catch { said = (error as? Trouble)?.why ?? "It didn't answer" }
             busy = false
         }
     }

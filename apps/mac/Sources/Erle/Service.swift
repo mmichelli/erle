@@ -101,7 +101,7 @@ struct Service {
         do {
             answered = try await URLSession.shared.data(for: request)
         } catch {
-            throw Trouble(why: "Erle's service is not running")
+            throw Trouble(why: "Erle isn't running on this computer")
         }
         let status = (answered.1 as? HTTPURLResponse)?.statusCode ?? 0
         if status == 200 {
@@ -121,17 +121,21 @@ struct Service {
     /// What went wrong, in words for the writer.
     static func words(_ error: String, _ status: Int) -> String {
         switch error {
-        case "out of reach": return "That computer is out of reach"
-        case "the key is not the server's": return "That is not its key"
-        case "the server is an older Erle": return "Erle on that computer is older than this one"
-        case "changed": return "That part has changed"
-        case "taken": return "There is one of that name already"
-        case "name": return "That name cannot be used"
-        case "not there": return "It is not there any more"
-        case "editor": return "The editor did not answer"
-        case "no editor": return "No model is chosen"
-        case "no folder": return "Choose the folder first"
-        case "": return "Erle's service answered \(status)"
+        case "out of reach": return "Couldn't connect"
+        case "the key is not the server's": return "That key isn't right"
+        case "the server is an older Erle": return "The other computer needs a newer Erle"
+        case "changed": return "That part has changed since. Take another look"
+        case "taken": return "That name's already taken"
+        case "name": return "That name won't work"
+        case "not there": return "It's no longer there"
+        case "editor": return "The editor didn't answer"
+        case "no editor": return "The AI editor is off"
+        case "no sign-in": return "Erle isn't signed in to its AI"
+        case "not heard": return "Couldn't turn that recording into text"
+        case "nothing said": return "Didn't catch that. Try again"
+        case "not yours": return "Only the owner can do that"
+        case "no folder": return "Choose your notes folder first"
+        case "": return "Something went wrong (\(status))"
         default: return error.prefix(1).uppercased() + error.dropFirst()
         }
     }

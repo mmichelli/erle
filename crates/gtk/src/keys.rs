@@ -83,37 +83,37 @@ const fn action(act: Act, name: &'static str, keys: [&'static str; 3], anywhere:
 
 pub const ACTIONS: &[Action] = &[
     action(Act::Actions, "Show all actions", ["Ctrl+Shift+p", ":", "Alt+x"], true),
-    action(Act::Speak, "Document: Speak into it, or stop", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
-    action(Act::Files, "Files: Jump to one, or find what is in them", ["Ctrl+p | Ctrl+Shift+f", "Ctrl+p | g /", "Ctrl+x Ctrl+f | Ctrl+x b | Ctrl+x p f | Ctrl+x p g"], false),
-    action(Act::Seek, "Find: In this document", ["Ctrl+f", "/", "Ctrl+s"], false),
+    action(Act::Speak, "Document: Start or stop talking", ["Ctrl+Shift+Space", "Space", "Ctrl+c Ctrl+Space"], true),
+    action(Act::Files, "Files: Open or search", ["Ctrl+p | Ctrl+Shift+f", "Ctrl+p | g /", "Ctrl+x Ctrl+f | Ctrl+x b | Ctrl+x p f | Ctrl+x p g"], false),
+    action(Act::Seek, "Find: Search this document", ["Ctrl+f", "/", "Ctrl+s"], false),
     action(Act::SeekNext, "Find: Next", ["F3", "n", "F3"], false),
-    action(Act::SeekPrevious, "Find: The one before", ["Shift+F3", "Shift+n", "Ctrl+r | Shift+F3"], false),
-    action(Act::Side, "Sidebar: Hide or show", ["Ctrl+b | F9", "g b | F9", "Ctrl+x d | F9"], false),
-    action(Act::Order, "Document: Order it, each part on one line, or read it again", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
+    action(Act::SeekPrevious, "Find: Previous", ["Shift+F3", "Shift+n", "Ctrl+r | Shift+F3"], false),
+    action(Act::Side, "Sidebar: Show or hide", ["Ctrl+b | F9", "g b | F9", "Ctrl+x d | F9"], false),
+    action(Act::Order, "Document: Start or stop reordering", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
     action(Act::Editor, "Document: Suggest changes", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
-    action(Act::Ask, "Document: Ask about these words, or the page", ["Ctrl+i", "g a", "Ctrl+c Ctrl+a"], true),
+    action(Act::Ask, "Document: Ask for a change", ["Ctrl+i", "g a", "Ctrl+c Ctrl+a"], true),
     action(Act::Next, "Go: Next line", ["", "j", "Ctrl+n"], false),
     action(Act::Previous, "Go: Previous line", ["", "k", "Ctrl+p"], false),
     action(Act::NextDocument, "Go: Next document", ["Ctrl+Page_Down", "g t", "Ctrl+x Right"], false),
     action(Act::PreviousDocument, "Go: Previous document", ["Ctrl+Page_Up", "g Shift+t", "Ctrl+x Left"], false),
-    action(Act::MoveUp, "Part: Move up", ["Alt+Up", "Shift+k", "Alt+Up"], false),
-    action(Act::MoveDown, "Part: Move down", ["Alt+Down", "Shift+j", "Alt+Down"], false),
-    action(Act::Heading, "Part: Heading, smaller heading, or text", ["Ctrl+Shift+h", "g h", "Alt+Right"], false),
-    action(Act::Rewrite, "Go: Write in the document", ["Ctrl+1", "i", "Ctrl+c Ctrl+c"], false),
-    action(Act::Write, "Part: Write a new one after it", ["Ctrl+Return", "o", "Alt+Return"], false),
-    action(Act::Cut, "Part: Cut", ["Ctrl+Shift+k", "d d", "Ctrl+Shift+BackSpace"], false),
+    action(Act::MoveUp, "Paragraph: Move up", ["Alt+Up", "Shift+k", "Alt+Up"], false),
+    action(Act::MoveDown, "Paragraph: Move down", ["Alt+Down", "Shift+j", "Alt+Down"], false),
+    action(Act::Heading, "Paragraph: Change heading level", ["Ctrl+Shift+h", "g h", "Alt+Right"], false),
+    action(Act::Rewrite, "Go: Back to writing", ["Ctrl+1", "i", "Ctrl+c Ctrl+c"], false),
+    action(Act::Write, "Paragraph: Add one below", ["Ctrl+Return", "o", "Alt+Return"], false),
+    action(Act::Cut, "Paragraph: Cut", ["Ctrl+Shift+k", "d d", "Ctrl+Shift+BackSpace"], false),
     action(Act::Undo, "Undo", ["Ctrl+z", "u", "Ctrl+/"], false),
     action(Act::Redo, "Redo", ["Ctrl+Shift+z", "Ctrl+r", "Ctrl+?"], false),
-    action(Act::Accept, "Finding: Take the first offer", ["Ctrl+.", "z =", "Alt+$"], false),
-    action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
+    action(Act::Accept, "Suggestion: Accept", ["Ctrl+.", "z =", "Alt+$"], false),
+    action(Act::KeepMine, "Suggestion: Keep mine", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
-    action(Act::NewKind, "New kind of document (a template)", ["", "", ""], false),
-    action(Act::Whose, "Document: Whose words", ["", "", ""], true),
-    action(Act::Setup, "Erle: Setup", ["Ctrl+,", "g ,", "Ctrl+c ,"], false),
-    action(Act::Folder, "Choose the folder your notes are in", ["", "", ""], false),
-    action(Act::KeysVsCode, "Keys: As in VS Code", ["", "", ""], false),
-    action(Act::KeysVim, "Keys: As in Vim", ["", "", ""], false),
-    action(Act::KeysEmacs, "Keys: As in Emacs", ["", "", ""], false),
+    action(Act::NewKind, "New template", ["", "", ""], false),
+    action(Act::Whose, "Document: Count who wrote what", ["", "", ""], true),
+    action(Act::Setup, "Erle: Settings", ["Ctrl+,", "g ,", "Ctrl+c ,"], false),
+    action(Act::Folder, "Erle: Choose your notes folder", ["", "", ""], false),
+    action(Act::KeysVsCode, "Shortcuts: VS Code keys", ["", "", ""], false),
+    action(Act::KeysVim, "Shortcuts: Vim keys", ["", "", ""], false),
+    action(Act::KeysEmacs, "Shortcuts: Emacs keys", ["", "", ""], false),
 ];
 
 impl Action {
@@ -348,7 +348,7 @@ mod tests {
     fn the_bar_finds_actions_by_any_words_of_their_names() {
         let names = |typed: &str| matching(typed).iter().map(|a| a.act).collect::<Vec<_>>();
         assert_eq!(names("move"), [Act::MoveUp, Act::MoveDown]);
-        assert_eq!(names("part cut"), [Act::Cut]);
+        assert_eq!(names("paragraph cut"), [Act::Cut]);
         assert_eq!(names("KEYS vim"), [Act::KeysVim]);
         assert_eq!(names("zzz"), []);
         assert_eq!(matching("").len(), ACTIONS.len() - 1, "everything but the bar itself");

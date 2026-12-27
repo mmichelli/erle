@@ -72,9 +72,9 @@ A change is one of:
 ```
 
 `after: null`, or no `after`, is first: after the note's properties, if it has them. The
-properties are not changed from here ("the note's properties are changed in the note itself"). Refusals, as the screen can show them: "you changed that
-by hand", "that would bring a word you did not say", "that is not there any more", "there is
-nothing of Erle's to take back", "there is nothing to put back", "there is nothing to put there".
+properties are not changed from here ("you can only change properties in the note itself"). Refusals, as the screen can show them: "you changed that
+by hand", "that would add a word you didn't say", "that's no longer there",
+"there's nothing to undo", "there's nothing to redo", "there's nothing to add".
 `redo` puts back what `undo` took, as long as nothing else has changed since.
 
 ## Checking and the editor

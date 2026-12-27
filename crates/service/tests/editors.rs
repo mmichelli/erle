@@ -104,12 +104,12 @@ async fn any_model_reads_and_why_it_could_not_is_said() {
     // One that cannot be held to a shape is asked again without it.
     assert_eq!(read("old", "sesame").await.unwrap(), Ok(2));
     for (model, key, why) in [
-        ("good", "wrong", "the key was refused"),
+        ("good", "wrong", "the AI didn't accept that key"),
         ("gone", "sesame", "gone is not there"),
-        ("unpaid", "sesame", "the account is out of credit"),
-        ("elsewhere", "sesame", "it answered 307"),
-        ("chatty", "sesame", "the model cannot answer as an editor"),
-        ("long", "sesame", "the editor's answer was cut off"),
+        ("unpaid", "sesame", "your AI account is out of credit"),
+        ("elsewhere", "sesame", "something went wrong with the AI (307)"),
+        ("chatty", "sesame", "this AI can't work as an editor. Try another model"),
+        ("long", "sesame", "the editor's answer was cut short"),
     ] {
         assert_eq!(read(model, key).await.unwrap(), Err(why.to_string()));
     }
@@ -134,7 +134,7 @@ async fn it_is_set_up_on_the_server_and_a_computer_that_follows_it_has_it() {
     // One is tried before it is chosen.
     let which = |key: &str| json!({"address": at, "model": "good", "key": key}).to_string();
     assert_eq!(ask(&laptop, "/editor/ask", which("sesame")).await.0, 200);
-    assert_eq!(ask(&laptop, "/editor/ask", which("wrong")).await, (502, json!({"error": "the key was refused"})));
+    assert_eq!(ask(&laptop, "/editor/ask", which("wrong")).await, (502, json!({"error": "the AI didn't accept that key"})));
 
     follow::set(Some((server.clone(), "right".into())));
     let (_, about) = ask(&laptop, "/editor", "{}".into()).await;

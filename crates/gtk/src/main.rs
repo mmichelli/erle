@@ -157,7 +157,7 @@ fn service() -> Option<Service> {
 }
 
 fn label(text: &str, class: &str) -> gtk::Label {
-    let label = gtk::Label::builder().label(text).xalign(0.0).wrap(true).selectable(class != "title" && class != "meta").build();
+    let label = gtk::Label::builder().label(text).xalign(0.0).wrap(true).selectable(!["title", "meta", "welcome"].contains(&class)).build();
     label.add_css_class(class);
     label
 }
@@ -171,15 +171,15 @@ fn named(button: &gtk::Button, name: &str) {
 
 fn why(trouble: Trouble) -> String {
     match trouble {
-        Trouble::Name => "That name cannot be used".into(),
-        Trouble::NotThere => "It is not there any more".into(),
-        Trouble::Taken => "There is one of that name already".into(),
-        Trouble::Changed => "That part has changed".into(),
+        Trouble::Name => "That name won't work".into(),
+        Trouble::NotThere => "It's no longer there".into(),
+        Trouble::Taken => "That name's already taken".into(),
+        Trouble::Changed => "That part has changed since. Take another look".into(),
         Trouble::Refused(refused) => {
             let why = refused.why();
             why[..1].to_uppercase() + &why[1..]
         }
-        Trouble::Folder(_) => "The folder could not be read or written".into(),
+        Trouble::Folder(_) => "Couldn't open or save to your notes folder".into(),
     }
 }
 
@@ -247,9 +247,9 @@ impl Ui {
         let Some(name) = self.open.borrow().clone() else { return };
         let running = self.recording.borrow_mut().take();
         let Some((mut recording, wav)) = running else {
-            let Some(service) = service() else { return self.say("Erle's service is not set up on this laptop") };
+            let Some(service) = service() else { return self.say("Set Erle up in Settings first") };
             drop(service);
-            let Ok(file) = tempfile::Builder::new().prefix("erle-said-").suffix(".wav").tempfile() else { return self.say("Nothing could be recorded") };
+            let Ok(file) = tempfile::Builder::new().prefix("erle-said-").suffix(".wav").tempfile() else { return self.say("That didn't record. Try again") };
             let wav = file.into_temp_path();
             match Recording::start(&wav) {
                 Ok(recording) => {
@@ -288,7 +288,7 @@ impl Ui {
                     }
                     (Ok(Err(why)), _) => on.say(&why),
                     (_, None) => {}
-                    _ => on.say("Nothing was heard"),
+                    _ => on.say("Didn't catch that. Try again"),
                 }
             });
             return;
@@ -303,10 +303,10 @@ impl Ui {
             })
             .await;
             match done {
-                Ok(Ok(said)) if said["later"] == true => on.say("Not heard yet"),
+                Ok(Ok(said)) if said["later"] == true => on.say("Recording saved. Erle will write it up as soon as it can"),
                 Ok(Ok(_)) => {}
                 Ok(Err(why)) => on.say(&why),
-                Err(_) => on.say("Nothing was heard"),
+                Err(_) => on.say("Didn't catch that. Try again"),
             }
             if on.open.borrow().as_deref() == Some(name.as_str()) {
                 if let Some(ends) = on.follow() {
@@ -349,7 +349,7 @@ impl Ui {
         field.grab_focus();
 
         self.foot.set_visible(true);
-        let back = gtk::Button::builder().label("Put back").tooltip_text("As it was before it was last kept").build();
+        let back = gtk::Button::builder().label("Go back a version").tooltip_text("Undo your last saved change").build();
         back.add_css_class("offer");
         let (on, note) = (self.clone(), note.to_string());
         back.connect_clicked(move |_| {
@@ -364,7 +364,7 @@ impl Ui {
                     on.list();
                     on.setting(&note);
                 }
-                _ => on.say("There is nothing to put back"),
+                _ => on.say("There's no earlier version"),
             }
         });
         self.foot.append(&back);
@@ -377,7 +377,7 @@ impl Ui {
             return asked.map(drop);
         }
         let vault = self.vault.borrow();
-        let vault = vault.as_ref().ok_or("Choose the folder first")?;
+        let vault = vault.as_ref().ok_or("Choose your notes folder first")?;
         vault.adjust_by(note, text, &erle_vault::clock(), "by hand").map_err(why)
     }
 
@@ -411,7 +411,7 @@ impl Ui {
                 }
             }
             Some(Err(trouble)) => self.say(&why(trouble)),
-            None => self.say("Choose the folder first"),
+            None => self.say("Choose your notes folder first"),
         }
     }
 
@@ -477,7 +477,7 @@ impl Ui {
                 let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
                 match button {
                     Some(button) => button.emit_clicked(),
-                    None => self.say("Nothing is offered"),
+                    None => self.say("There's no suggestion here"),
                 }
             }
             Act::Files | Act::NewDocument => self.files(Naming::Document),
@@ -491,7 +491,7 @@ impl Ui {
                 let doc = self.open.borrow().as_ref().map(|_| self.note.borrow().doc.clone());
                 if let Some(doc) = doc {
                     let [(_, said), (_, repaired), (_, edited), (_, hand)] = doc.whose();
-                    self.say(&format!("{} said · {hand} by hand · {edited} the editor’s · 0 anyone else’s", said + repaired));
+                    self.say(&format!("You said {} words, typed {hand} and took {edited} from the editor", said + repaired));
                 }
             }
             Act::Setup => {
@@ -573,7 +573,7 @@ impl Ui {
         self.empty();
         let hello = label("Where are your notes?", "welcome");
         self.page.append(&hello);
-        let choose = gtk::Button::builder().label("Choose the folder").halign(gtk::Align::Start).build();
+        let choose = gtk::Button::builder().label("Choose a folder").halign(gtk::Align::Start).build();
         choose.add_css_class("fill");
         let ui = self.clone();
         choose.connect_clicked(move |_| ui.choose());
@@ -583,12 +583,12 @@ impl Ui {
     /// Ask where the notes are, and remember it.
     fn choose(self: &Rc<Self>) {
         let then = self.clone();
-        gtk::FileDialog::builder().title("Your notes").build().select_folder(Some(&self.window), gtk::gio::Cancellable::NONE, move |picked| {
+        gtk::FileDialog::builder().title("Choose your notes folder").build().select_folder(Some(&self.window), gtk::gio::Cancellable::NONE, move |picked| {
             if let Some(root) = picked.ok().and_then(|f| f.path()) {
                 let kept = view::remembered(&config());
                 let saved = std::fs::create_dir_all(kept.parent().expect("it is in a folder")).and_then(|()| std::fs::write(&kept, root.display().to_string()));
                 if saved.is_err() {
-                    then.say("The folder will be asked for again next time");
+                    then.say("Couldn't remember that folder, so you'll be asked again next time");
                 }
                 then.folder(root);
             }
@@ -768,7 +768,7 @@ fn build(app: &adw::Application) {
         let to = tree::meant(&on.documents.borrow(), &to, &from).cloned();
         match to {
             Some(name) => on.pick(&name),
-            None => on.say("There is no document of that name"),
+            None => on.say("Couldn't find that document"),
         }
     });
     // Nothing that was typed is lost with the window. If it cannot be written, the first try to
@@ -874,27 +874,27 @@ fn build(app: &adw::Application) {
 /// writer alone, and never written over.
 fn first_settings(file: &std::path::Path, folder: Option<&str>) -> Result<(), String> {
     use std::io::Write;
-    let made = engine::program().arg("key").output().map_err(|_| "Erle's service is not installed".to_string())?;
+    let made = engine::program().arg("key").output().map_err(|_| "Erle's service isn't installed".to_string())?;
     let key = String::from_utf8_lossy(&made.stdout).trim().to_string();
     if !made.status.success() || key.len() < 20 {
-        return Err("A key could not be made".into());
+        return Err("Couldn't create a key".into());
     }
     let mut env = client::set("", "ERLE_KEY", Some(&key));
     if let Some(folder) = folder {
         env = client::set(&env, "ERLE_FOLDER", Some(folder));
     }
-    std::fs::create_dir_all(file.parent().expect("it is in a folder")).map_err(|_| "The settings could not be written".to_string())?;
+    std::fs::create_dir_all(file.parent().expect("it is in a folder")).map_err(|_| "Couldn't save your settings".to_string())?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file).and_then(|mut f| f.write_all(env.as_bytes())).map_err(|_| "The settings could not be written".to_string())
+    options.open(file).and_then(|mut f| f.write_all(env.as_bytes())).map_err(|_| "Couldn't save your settings".to_string())
 }
 
 /// `erle-app say`, for a keyboard shortcut of the desktop's: the first press listens, the second
 /// has it stop, and what was said is typed where the cursor is. No window.
 fn say() -> Result<(), String> {
-    const SHUT: &str = "Nothing could be recorded";
+    const SHUT: &str = "That didn't record. Try again";
     let place = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let (wav, stop) = (place.join(format!("erle-say-{}.wav", std::process::id())), place.join("erle-say.stop"));
     // Held for as long as somebody listens, and let go of however that ends.
@@ -914,7 +914,7 @@ fn say() -> Result<(), String> {
     let heard = listening.finish(&wav);
     // The next one may begin while this one is heard.
     drop(one);
-    let typed = heard.and_then(|()| service().ok_or("Erle's service is not set up on this laptop")?.type_it(&wav).map(|_| ()));
+    let typed = heard.and_then(|()| service().ok_or("Set Erle up in Settings first")?.type_it(&wav).map(|_| ()));
     let _ = std::fs::remove_file(&wav);
     typed
 }

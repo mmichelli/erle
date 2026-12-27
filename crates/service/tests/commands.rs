@@ -26,7 +26,7 @@ fn somebody_is_added_with_a_link_and_removed_with_all_their_devices() {
     // Nobody is given a key that leads nowhere.
     settings("ERLE_KEY=the-owners\n");
     let said = erle(home, &["add", "Kari"]);
-    assert!(!said.status.success() && words(&said.stderr).contains("Only this computer"), "{}", words(&said.stderr));
+    assert!(!said.status.success() && words(&said.stderr).contains("Other devices can't reach Erle yet"), "{}", words(&said.stderr));
     assert_eq!(words(&erle(home, &["people"]).stdout), "");
 
     settings("ERLE_KEY=the-owners\nERLE_BIND=\"100.64.0.12\"\nERLE_PORT=8500\n");

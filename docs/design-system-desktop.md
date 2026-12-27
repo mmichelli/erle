@@ -57,7 +57,7 @@ Nothing is set in a sixth size.
 
 | | size / line | weight | face | for |
 |---|---|---|---|---|
-| title | 29 / 36 | 700 | Space Grotesk | Setup, and the notes that say how Erle behaves |
+| title | 29 / 36 | 700 | Space Grotesk | Settings, and the notes that say how Erle behaves |
 | first heading | 24 / 32 | 700 | Space Grotesk | `#` |
 | second heading | 20 / 28 | 700 | Space Grotesk | `##` |
 | third heading | 17 / 28 | 600 | Inter | `###`: the size of the text, heavier |
@@ -96,13 +96,13 @@ words of that name, as VS Code's does. Each action shows its keys beside it. The
 steps of the phone, Speak, Order and Edit (here called Suggest, because the document itself is where one edits), are
 also buttons, in that order, in a bar that floats
 at the bottom of the page with Actions beside them, each showing its keys. What is found
-is offered on one line above that bar. The title bar holds the document's name. Setup, the
+is offered on one line above that bar. The title bar holds the document's name. Settings, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
-Actions (Setup is also Ctrl+, · `g ,` · C-c ,).
+Actions (Settings is also Ctrl+, · `g ,` · C-c ,).
 
 ![The actions bar](../design/linux-app-actions.png)
 
-The keys come in three habits, chosen in the bar ("Keys: As in Vim") and remembered. While a
+The keys come in three habits, chosen in the bar ("Shortcuts: Vim keys") and remembered. While a
 document is written every bare key is a letter, and the keys held with Ctrl or Alt work on the
 part the cursor is in. In Vim's habit a document is read until `i` or `o`, and Escape goes back
 to reading; it has the keys below and not the rest of Vim's.
