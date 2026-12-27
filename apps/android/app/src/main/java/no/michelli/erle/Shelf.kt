@@ -485,8 +485,8 @@ object Shelf {
         val new = synchronized(known) { Finds.lines(text).filter { it !in known } }
         if (new.isEmpty()) return
         checker.execute {
-            // A few pages at a time, so that a long note is marked from the top while it is read.
-            for (some in synchronized(known) { new.filter { it !in known } }.chunked(100)) {
+            // A few lines at a time, so that a long note is marked from the top while it is read.
+            for (some in synchronized(known) { new.filter { it !in known } }.chunked(10)) {
                 val found = Helper.check(app, Finds.asked(some), spelled(app)) ?: return@execute
                 val answer = Finds.answer(some, found)
                 synchronized(known) { known.putAll(answer) }
