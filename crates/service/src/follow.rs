@@ -710,4 +710,123 @@ mod tests {
         assert_eq!(note(&here, "Plan"), "What I am typing now.\n");
         let _ = there;
     }
+
+    /// The writers of `spec/Follow.tla`, on both real folders: they type, cut and take the note
+    /// away when they like, also between the follower's look and its write.
+    struct Writers {
+        here: Vault,
+        there: Vault,
+        dice: u64,
+        fresh: u32,
+        typed: BTreeSet<String>,
+        gone: BTreeSet<String>,
+        /// Taken away while the other side read as was agreed, and not written in since.
+        stays: bool,
+        trace: Vec<String>,
+    }
+    impl Writers {
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.dice ^= self.dice << 13;
+            self.dice ^= self.dice >> 7;
+            self.dice ^= self.dice << 17;
+            self.dice % sides
+        }
+        fn act(&mut self) {
+            let at_here = self.roll(2) == 0;
+            let (side, other) = if at_here { (&self.here, &self.there) } else { (&self.there, &self.here) };
+            let path = side.root.join("Plan.md");
+            let (stands, across) = (side.whole("Plan").unwrap(), other.whole("Plan").unwrap());
+            let agreed = std::fs::read_to_string(self.here.root.join(".erle/base/Plan.md")).ok();
+            let mut parts: Vec<String> = words(stands.as_deref());
+            let what = self.roll(10);
+            let place = self.roll(parts.len() as u64 + 1) as usize;
+            if what < 6 {
+                self.fresh += 1;
+                let word = format!("w{}", self.fresh);
+                self.typed.insert(word.clone());
+                parts.insert(place, word);
+                self.stays = false;
+            } else if parts.is_empty() {
+                return;
+            } else if what < 9 {
+                self.gone.insert(parts.remove(place.min(parts.len() - 1)));
+                self.stays = false;
+            } else {
+                self.gone.extend(parts);
+                self.stays = if across.is_none() { self.stays } else { agreed.is_some() && across == agreed };
+                std::fs::remove_file(&path).unwrap();
+                self.trace.push(format!("{} away", if at_here { "here" } else { "there" }));
+                return;
+            }
+            std::fs::write(&path, parts.iter().map(|w| format!("{w}\n\n")).collect::<String>()).unwrap();
+            self.trace.push(format!("{} {parts:?}", if at_here { "here" } else { "there" }));
+        }
+        fn promises(&self) {
+            let (here, there) = (words(self.here.whole("Plan").unwrap().as_deref()), words(self.there.whole("Plan").unwrap().as_deref()));
+            let stand: BTreeSet<String> = here.iter().chain(&there).cloned().collect();
+            assert!(stand.is_subset(&self.typed), "nobody typed all of {stand:?}\n{:#?}", self.trace);
+            let lost: Vec<_> = self.typed.iter().filter(|w| !self.gone.contains(*w) && !stand.contains(*w)).collect();
+            assert!(lost.is_empty(), "lost {lost:?}\n{:#?}", self.trace);
+        }
+    }
+    fn words(text: Option<&str>) -> Vec<String> {
+        text.unwrap_or("").split_whitespace().map(String::from).collect()
+    }
+    /// The server, with writers who may do something before any answer, and a line that drops.
+    struct Busy(std::cell::RefCell<Writers>, There);
+    impl Busy {
+        fn meanwhile(&self) -> Result<(), String> {
+            let mut writers = self.0.borrow_mut();
+            if writers.roll(3) == 0 {
+                writers.act();
+            }
+            if writers.roll(12) == 0 { Err("out of reach".into()) } else { Ok(()) }
+        }
+    }
+    impl Server for Busy {
+        fn docs(&self) -> Result<Listing, String> {
+            self.1.docs()
+        }
+        fn text(&self, name: &str) -> Result<Option<String>, String> {
+            self.meanwhile()?;
+            self.1.text(name)
+        }
+        fn write(&self, name: &str, was: &str, now: &str) -> Result<Wrote, String> {
+            self.meanwhile()?;
+            let wrote = self.1.write(name, was, now);
+            // Written, and the answer did not arrive.
+            self.meanwhile()?;
+            wrote
+        }
+        fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
+            self.meanwhile()?;
+            let wrote = self.1.put_away(name, was);
+            self.meanwhile()?;
+            wrote
+        }
+    }
+
+    #[test]
+    fn whatever_the_writers_do_the_code_keeps_what_the_spec_promises() {
+        for seed in 1..=300u64 {
+            let (here, there, mut follow, server) = pair();
+            let vault = |dir: &tempfile::TempDir| Vault { root: dir.path().to_path_buf() };
+            let writers = Writers { here: vault(&here), there: vault(&there), dice: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), fresh: 0, typed: BTreeSet::new(), gone: BTreeSet::new(), stays: false, trace: vec![format!("seed {seed}")] };
+            let busy = Busy(writers.into(), server);
+            for _ in 0..40 {
+                if busy.0.borrow_mut().roll(2) == 0 {
+                    busy.0.borrow_mut().act();
+                } else {
+                    let round = follow.round(&busy);
+                    busy.0.borrow_mut().trace.push(format!("round {round:?}"));
+                }
+                busy.0.borrow().promises();
+            }
+            // The writing stops: the two come to read the same.
+            settle(&mut follow, &busy.1, &here, &there);
+            let writers = busy.0.borrow();
+            writers.promises();
+            assert!(!writers.stays || follow.here.every().is_empty(), "it came back\n{:#?}", writers.trace);
+        }
+    }
 }
