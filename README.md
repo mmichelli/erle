@@ -171,11 +171,18 @@ erle-app say
 Press it and talk. Press it again and what you said is typed where the cursor is. On Windows it
 is there already: Ctrl+Alt+F8.
 
-## Letting an assistant adjust it
+## Letting an assistant work in it
 
-`erle-mcp --folder ~/Notes` is a Model Context Protocol server. An assistant connected to it can
-read your documents, change their order, and write your templates, style sheet and the brief
-your copy editor is given. It cannot write a word into a document.
+`erle mcp --folder ~/Notes` is a Model Context Protocol server. In Claude Code:
+
+```
+claude mcp add erle -- erle mcp --folder ~/Notes
+```
+
+An assistant connected to it can read and write your documents, teach Erle names and spellings,
+and write your templates and the brief your copy editor is given. What it writes is marked as an
+editor's words and not yours, each change can be undone, and a document it removes goes to
+`.trash`. If you changed something after it read it, your words stay.
 
 ## Where things are
 

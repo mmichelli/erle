@@ -42,7 +42,7 @@ Wrote(step) ==
 
 Put(i, block) == [doc EXCEPT ![i] = block]
 
-\* Something said, or typed in Erle, as a new block at the end.
+\* Something said, typed in Erle, or written by an assistant, as a new block at the end.
 Add(kind) ==
     /\ Room /\ Len(doc) < MaxBlocks /\ next < MaxBlocks
     /\ doc' = Append(doc, [id |-> next, kind |-> kind, text |-> 0, foreign |-> FALSE])
@@ -65,7 +65,7 @@ Hand(i) ==
     /\ next' = next
     /\ Wrote("hand")
 
-\* The writer accepts a suggestion from the editor.
+\* The writer accepts a suggestion from the editor, or an assistant they asked writes it (`erle mcp`).
 Accept(i) ==
     /\ Room /\ i \in DOMAIN doc /\ doc[i].text < MaxText
     /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "edited", !.text = @ + 1])
@@ -122,7 +122,7 @@ Redo ==
     /\ prev' = doc /\ last' = "redo"
 
 Next ==
-    \/ \E k \in {"said", "hand"} : Add(k)
+    \/ \E k \in {"said", "hand", "edited"} : Add(k)
     \/ \E i \in 1..MaxBlocks : \E b \in BOOLEAN : Repair(i, b)
     \/ \E i \in 1..MaxBlocks : Hand(i) \/ Accept(i) \/ AcceptOver(i) \/ Absorb(i)
     \/ Move \/ Cut \/ Undo \/ Redo

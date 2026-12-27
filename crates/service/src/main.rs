@@ -49,6 +49,7 @@ erle add Kari --svg     the same, but print the code as an SVG picture
 erle people             list who you've added
 erle remove Kari        lock out all of Kari's devices, but keep their notes
 erle key                make a new key for ERLE_KEY
+erle mcp                let an assistant like Claude read and write your documents
 
 Scan the code with a phone, or paste the link under it where Erle asks for a web address.
 Run it again for each device. You don't need to restart anything.";
@@ -147,6 +148,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", key());
             Some(Ok(()))
         }
+        // For an assistant, which starts it and speaks to it. It opens no port and needs no key.
+        Some("mcp") => Some(erle_mcp::folder(&said[1..], of_the_service("FOLDER")).map(erle_mcp::serve)),
         Some(what @ ("add" | "remove" | "people")) => Some(guests(what, said[1..].to_vec())),
         Some("help" | "--help" | "-h") => {
             println!("{HELP}");

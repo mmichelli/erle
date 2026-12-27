@@ -2257,6 +2257,7 @@ dependencies = [
  "base64 0.22.1",
  "enigo",
  "erle-core",
+ "erle-mcp",
  "erle-tidy",
  "erle-vault",
  "getrandom 0.3.4",
