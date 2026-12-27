@@ -110,6 +110,20 @@ fn notes(dir: &Path) -> Vec<String> {
     names
 }
 
+/// What was kept beside notes that are no longer there. `root` is where the notes of `dir` are.
+fn left_behind(dir: &Path, root: &Path, deep: usize, all: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Ok(sort), Some(name)) = (entry.file_type(), entry.file_name().to_str().map(String::from)) else { continue };
+        if sort.is_dir() && deep > 0 {
+            left_behind(&entry.path(), &root.join(&name), deep - 1, all);
+        } else if let (true, Some(note)) = (sort.is_file(), name.strip_suffix(".json")) {
+            if root.join(format!("{note}.md")).symlink_metadata().is_err() {
+                all.push(entry.path());
+            }
+        }
+    }
+}
+
 /// The notes under `dir` that a document can be, named from the top of the folder. `at` is how
 /// `dir` is called there: empty, or ending in a slash.
 fn under(dir: &Path, at: &str, deep: usize, all: &mut Vec<String>) {
@@ -152,7 +166,43 @@ impl Vault {
 
     /// What Erle kept for a note, and how many journal lines of it are already written down.
     fn kept(&self, name: &str) -> Spine {
-        read(&self.root, &self.beside(name)).and_then(|k| Spine::kept(&k)).unwrap_or_default()
+        self.held(name).unwrap_or_default()
+    }
+
+    /// The same, or none if Erle never kept anything about it. A note that was renamed or moved
+    /// in another program is known by its words: what was kept under the old name follows it.
+    fn held(&self, name: &str) -> Option<Spine> {
+        let kept = |path: &Path| read(&self.root, path).and_then(|k| Spine::kept(&k));
+        let beside = self.beside(name);
+        if beside.symlink_metadata().is_ok() {
+            return kept(&beside);
+        }
+        let stands = read(&self.root, &self.note(name)).filter(|text| !text.trim().is_empty())?;
+        let mut left = Vec::new();
+        left_behind(&self.root.join(".erle"), &self.root, DEEP, &mut left);
+        let (old, spine) = left.into_iter().find_map(|old| kept(&old).filter(|spine| spine.markdown() == stands).map(|spine| (old, spine)))?;
+        if !linked(&self.root, &beside) && beside.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) {
+            // If it cannot be moved it is found again the next time.
+            let _ = std::fs::rename(old, &beside);
+        }
+        Some(spine)
+    }
+
+    /// Whose the parts of a document are when it reads `text`, for another computer that has it
+    /// too. None for a note that is not a document, or that Erle knows nothing about.
+    pub fn marks(&self, name: &str, text: &str) -> Option<Spine> {
+        let held = self.held(placed(name).ok()?)?;
+        apply(&held, &Op::Absorb { markdown: text.into() }).ok()
+    }
+
+    /// Learn whose the parts are from another computer where the note reads the same, if nothing
+    /// is known here.
+    pub fn learn(&self, name: &str, theirs: &Spine) {
+        if let (Ok(name), None) = (placed(name), self.marks(name, "")) {
+            if read(&self.root, &self.note(name)).is_some_and(|text| text == theirs.markdown()) {
+                let _ = write_whole(&self.root, &self.beside(name), &theirs.marks());
+            }
+        }
     }
 
     /// A document as it stands now: what Erle kept, with whatever was changed in the note since.
@@ -324,13 +374,17 @@ impl Vault {
     /// Put any note in the folder as it reads on another computer, if it still reads `was` here
     /// ("" for one that is not here). If it reads otherwise, nothing is written and what stands
     /// is given back. Erle takes a document in when it is next opened, as it does a change made
-    /// in any other program.
-    pub fn put(&self, name: &str, was: &str, now: &str) -> Result<Option<String>, Trouble> {
+    /// in any other program. `theirs` is whose the parts are, where that computer knows.
+    pub fn put(&self, name: &str, was: &str, now: &str, theirs: Option<&Spine>) -> Result<Option<String>, Trouble> {
         let path = self.anywhere(name)?;
         match read(&self.root, &path) {
             Some(stands) if stands != was => Ok(Some(stands)),
             None if path.symlink_metadata().is_ok() => Err(Trouble::Folder("the note could not be read".into())),
-            _ => write_whole(&self.root, &path, now).map(|()| None),
+            _ => {
+                let known = theirs.filter(|_| placed(name).is_ok()).map(|theirs| self.kept(name).received(now, theirs));
+                write_whole(&self.root, &path, now)?;
+                known.map_or(Ok(()), |known| write_whole(&self.root, &self.beside(name), &known.keep())).map(|()| None)
+            }
         }
     }
 

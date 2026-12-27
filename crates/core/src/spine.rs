@@ -259,6 +259,47 @@ impl Spine {
         serde_json::json!({"lead": self.lead, "blocks": self.blocks.iter().map(block_out).collect::<Vec<_>>(), "next": self.next, "journal": journal}).to_string()
     }
 
+    /// Whose each part is, for another computer with the same note. Not what stood before: undo
+    /// is for the one who made the change.
+    pub fn marks(&self) -> String {
+        Spine { journal: Vec::new(), ..self.clone() }.keep()
+    }
+
+    /// The note as it came from another computer, which knew whose the parts were as in `theirs`.
+    /// A part that stands there or here as it was is whose it was; the rest is by hand. Undo does
+    /// not go past this, as it does not go past any change made elsewhere.
+    pub fn received(&self, markdown: &str, theirs: &Spine) -> Spine {
+        let (lead, read) = read(markdown);
+        let (mut there, mut here) = (theirs.blocks.clone(), self.blocks.clone());
+        let mut next = self.next.max(theirs.next);
+        let mut changed = 0;
+        let mut fresh = || {
+            next += 1;
+            next - 1
+        };
+        let blocks = read
+            .into_iter()
+            .map(|(level, text, gap)| {
+                let was = here.iter().position(|b| b.text == text).map(|at| here.remove(at));
+                changed += usize::from(was.is_none());
+                let (id, kind) = match (there.iter().position(|b| b.text == text), was) {
+                    (Some(at), _) => {
+                        let b = there.remove(at);
+                        (b.id, b.kind)
+                    }
+                    // Its number may be another part's there.
+                    (None, Some(b)) => (if theirs.blocks.iter().any(|t| t.id == b.id) { fresh() } else { b.id }, b.kind),
+                    (None, None) => (fresh(), Kind::Hand),
+                };
+                Block { id, kind, level, text, gap }
+            })
+            .collect();
+        let mut journal = self.journal.clone();
+        journal.iter_mut().for_each(|e| (e.before, e.again) = (None, None));
+        journal.push(Entry { line: format!("from another computer: {changed} changed, {} gone", here.len()), before: None, again: None });
+        Spine { lead, blocks, next, journal }
+    }
+
     /// What `keep` wrote. Anything that does not read whole is not read at all.
     pub fn kept(text: &str) -> Option<Spine> {
         let v: serde_json::Value = serde_json::from_str(text).ok()?;
