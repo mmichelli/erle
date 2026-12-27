@@ -98,7 +98,7 @@ jobs:
           mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
           ERLE_KEY=other-key-for-the-test ERLE_PORT=8451 ERLE_FOLDER=/tmp/other "$APP/erle-service" > /tmp/other.log 2>&1 &
           sleep 3
-          osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "same as another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
+          osascript -e 'tell application "System Events"' -e 'keystroke "p" using {command down, shift down}' -e 'delay 2' -e 'keystroke "sync with another"' -e 'delay 1' -e 'key code 36' -e 'delay 3' -e 'keystroke "127.0.0.1:8451"' -e 'key code 48' -e 'delay 1' -e 'keystroke "other-key-for-the-test"' -e 'delay 1' -e 'key code 36' -e 'end tell'
           sleep 3; shot loads
           test ! -e "/tmp/other/Board paper.md"
           osascript -e 'tell application "System Events" to key code 36'

@@ -140,7 +140,7 @@ struct Sidebar: View {
                 }
                 .padding(Sys.close)
             }
-            TextField("Name your document", text: $desk.naming).textFieldStyle(.plain).font(Sys.aside)
+            TextField("New document", text: $desk.naming).textFieldStyle(.plain).font(Sys.aside)
                 .padding(.horizontal, Sys.close).frame(height: Sys.row)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Sys.line.opacity(0.6)))
                 .padding(Sys.close)
