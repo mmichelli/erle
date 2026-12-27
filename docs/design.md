@@ -342,28 +342,32 @@ the folder, so you can change it in Obsidian, and so can an assistant you ask.
 | How you write things | `Style sheet.md` | names, numbers, terms; what is never a mistake |
 | What the editor looks for | `Erle/Editor.md` | its brief, in your words: "leave my short sentences alone" |
 
-An assistant reaches these through `erle-mcp` (`crates/mcp`), built as Elg's is: a server on
+An assistant reaches these through `erle mcp` (`crates/mcp`), built as Elg's is: a server on
 standard input and output for Claude or any client that speaks the protocol.
 
 ```
-erle-mcp --folder ~/Notes        # or ERLE_FOLDER
+erle mcp --folder ~/Notes        # or ERLE_FOLDER
 ```
 
 | tool | does |
 |---|---|
 | `list` | documents, templates, and the notes that adjust Erle |
 | `read_document` | one document, with whose words each block is |
-| `move_block`, `set_heading`, `undo` | change a document's order; no words |
+| `create_document`, `write_document`, `remove_document` | a new one, from a template or a text; the whole of one; one to `.trash` |
+| `add_block`, `rewrite_block`, `remove_block` | one paragraph or heading |
+| `move_block`, `set_heading`, `undo`, `redo` | the order; what was done |
+| `add_spelling`, `remove_spelling` | names and words Erle should know |
 | `read_note`, `write_note`, `take_back_note` | the style sheet, a template, the editor's brief |
 
-It has no tool that puts a word into a document or takes one out, and it cannot write any note
-but those three kinds: not a document, not a walk, not the journal, nothing outside the folder.
-It cannot set the key, an address or a command. Every change it makes is a line in the journal
-that says an assistant made it, and what stood in a note before is kept so it can be put back.
+It can write in documents, since the owner asked for that. Its words are marked `edited`, never
+as said or typed. A change says what was read first, so what the writer changed meanwhile is not
+written over. It cannot write what was said on a walk, the journal, or anything outside the folder,
+and it cannot set the key, an address or a command. Every change is a line in the journal and can
+be taken back.
 
 Not built: a note for what is checked, one for the pen's marks, and one for the assistant's name.
 
-What is not malleable: the rule that no unsaid word lands, the key, and what leaves the phone.
+What is not malleable: that words nobody said are marked as such, the key, and what leaves the phone.
 
 ## Phones: Android and iOS
 
