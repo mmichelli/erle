@@ -112,6 +112,16 @@ WHOSE = [
  ("what comes from elsewhere is by hand", "THEN Received(now, here, there) ELSE here)", "THEN Received(now, here, here) ELSE here)", {"TheSameCount", "NotByMistake"}),
 ]
 
+SUGGEST = [
+ ("an offer that arrives takes the place of the one that is shown", "IF shown \\in all THEN {shown}\n", "IF FALSE THEN {shown}\n", {"Steady"}),
+ ("what the model said is shown after it was turned off", "edits' = (IF model THEN edits \\cup some ELSE edits)", "edits' = edits \\cup some", {"NothingOfItsStays"}),
+ ("it is sent though no model is chosen", "    /\\ model /\\ flight = <<>>", "    /\\ flight = <<>>", {"OnlyWhenChosen"}),
+ ("a document that was only opened is sent", "/\\ read = {0} /\\", "/\\ read = {} /\\", {"OnlyWhatIsWritten"}),
+ ("what was turned down is offered again", "o.text = tx[o.part] /\\ o.text \\notin down'", "o.text = tx[o.part]", {"TurnedDown"}),
+ ("it is offered for words that were changed since", "{o \\in Offers : o.text = tx[o.part] /\\ o.text", "{o \\in Offers : o.text", {"OnlyWhatStands"}),
+ ("what was written while it read is taken as read", "    /\\ UNCHANGED <<model, read, flight, slips, edits, down, asked, turns>>", "    /\\ read' = (IF flight # <<>> THEN read \\cup {fresh} ELSE read)\n    /\\ UNCHANGED <<model, flight, slips, edits, down, asked, turns>>", {"InTheEnd", "AnsweredInTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
@@ -136,7 +146,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

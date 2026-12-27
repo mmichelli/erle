@@ -312,11 +312,11 @@ struct Marks: View {
     private var marked: Text {
         var (whole, at) = (Text(verbatim: ""), 0)
         for one in found where one.start >= at {
-            whole = whole + Text(verbatim: Desk.words(text, at, one.start))
-                + Text(verbatim: Desk.words(text, one.start, one.end)).customAttribute(Wave(offered: one == offered))
+            whole = whole + Text(verbatim: Offering.words(text, at, one.start))
+                + Text(verbatim: Offering.words(text, one.start, one.end)).customAttribute(Wave(offered: one == offered))
             at = one.end
         }
-        return whole + Text(verbatim: Desk.words(text, at, text.unicodeScalars.count))
+        return whole + Text(verbatim: Offering.words(text, at, text.unicodeScalars.count))
     }
 }
 

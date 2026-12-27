@@ -50,7 +50,8 @@ jobs:
           ask "$key" 8439 /docs '{}' | grep "Board paper"
           # Another computer to follow: what is there comes here, and a rename here is one there.
           mkdir -p /tmp/other; printf 'Written on the other computer.\n' > "/tmp/other/From there.md"
-          PATH="/c/Windows/System32:/c/Windows" ERLE_KEY=other ERLE_PORT=8451 ERLE_FOLDER="$(cygpath -m /tmp/other)" ./target/Erle-windows/bin/erle-service.exe > /tmp/other.log 2>&1 &
+          other="$(cygpath -m /tmp/other)"
+          PATH="/c/Windows/System32:/c/Windows" ERLE_KEY=other ERLE_PORT=8451 ERLE_FOLDER="$other" ./target/Erle-windows/bin/erle-service.exe > /tmp/other.log 2>&1 &
           sleep 3
           ask "$key" 8439 /follow/set '{"server":"127.0.0.1:8451","key":"other"}'
           sleep 10; ask "$key" 8439 /follow '{}'
