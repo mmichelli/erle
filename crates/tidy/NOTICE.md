@@ -15,7 +15,19 @@ a computer that needs it fetches it. It is made from:
   dev parts. The test part was kept to measure with.
 - **Sotto transcript cleanup** (`juanquivilla/sotto-transcript-cleanup`), MIT License.
 
-This crate is written for Erle. How the model is to be fed, read and run follows Hex's
+There is a second model, `erle-typing-1`, which puts typing right. It is Erle's own too. It is not in
+this repository; the Android app's build fetches it, and the app carries it. It is made from:
+
+- **Ettin** (`jhu-clsp/ettin-encoder-32m`), as above. MIT License.
+- **Tatoeba** (https://tatoeba.org), English and Norwegian sentences, CC BY 2.0 FR. Slips were put into
+  them by a script.
+- **The Birkbeck spelling error corpus**, collected by Roger Mitton
+  (https://titan.dcs.bbk.ac.uk/~ROGER/corpora.html): misspellings people really made. A tenth was kept to
+  measure with. It states no licence. The list itself is not in the model's files.
+- **Harper's dictionary** (https://github.com/Automattic/harper), Apache License 2.0, to choose which
+  words it can write.
+
+This crate is written for Erle. How the cleaner is to be fed, read and run follows Hex's
 `docs/cleanup-v3-runtime.md` and the code in its `src/dictation/cleanup`, which is under this licence:
 
 MIT License
