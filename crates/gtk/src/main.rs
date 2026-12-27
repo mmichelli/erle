@@ -706,10 +706,30 @@ fn build(app: &adw::Application) {
     });
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&split));
-    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
-    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(system::NARROW), adw::LengthUnit::Px));
-    narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
-    window.add_breakpoint(narrow);
+    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).width_request(system::LEAST.0).height_request(system::LEAST.1).content(&toasts).build();
+    // The last that fits is the one that holds, so the narrower comes after.
+    for (width, collapsed) in [(system::TIGHT, false), (system::NARROW, true)] {
+        let under = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(width), adw::LengthUnit::Px));
+        under.add_setter(&split, "collapsed", Some(&collapsed.to_value()));
+        for (keys, _) in &shown_keys {
+            under.add_setter(keys, "visible", Some(&false.to_value()));
+        }
+        window.add_breakpoint(under);
+    }
+    // While the window changes from one to the other nothing in it is shown for a moment, and the
+    // caret would go to the list, which opens what it is on. It stays where it is.
+    let (held, of) = (Rc::new(RefCell::new(None::<glib::WeakRef<gtk::Widget>>)), window.downgrade());
+    let (hold, from) = (held.clone(), of.clone());
+    toasts.connect_unmap(move |_| {
+        hold.replace(from.upgrade().and_then(|window| gtk::prelude::GtkWindowExt::focus(&window)).map(|focus| focus.downgrade()));
+    });
+    toasts.connect_map(move |_| {
+        if let (Some(window), Some(focus)) = (of.upgrade(), held.take().and_then(|focus| focus.upgrade())) {
+            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&focus));
+            // GTK still moves it on from there, once, right after this.
+            glib::idle_add_local_once(move || gtk::prelude::GtkWindowExt::set_focus(&window, Some(&focus)));
+        }
+    });
 
     let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));

@@ -54,8 +54,12 @@ pub const BAR: i32 = 48;
 /// The window as it opens: the list, and the column with room around it.
 pub const WIDE: i32 = LIST + SIDE + MARGIN + COLUMN + MARGIN + SIDE + 96;
 pub const TALL: i32 = 760;
+/// Under this the bar shows what it does, and not the keys as well.
+pub const TIGHT: i32 = WIDE - 16;
 /// Under this the list lies over the page instead of beside it.
 pub const NARROW: i32 = LIST + COLUMN + 2 * SIDE;
+/// No smaller than this: a phone held upright.
+pub const LEAST: (i32, i32) = (360, 360);
 
 /// Space: how far apart things are says how much they have to do with each other.
 pub const JOINED: i32 = 4; // a heading and what it heads

@@ -52,6 +52,13 @@ for stop in ctrl+shift+space Return itself; do
     # Nothing is left to take.
     key ctrl+period; sleep 1; reads "$first"; echo "asked by voice, stopped with $stop, and turned down"
 done
+# Half a screen: the bar fits, the same note is open and the caret is where it was.
+echo "Another note." > "$T/vault/Zebra.md"; sleep 4
+window=$(xdotool search --onlyvisible --name '^Erle$' | tail -1)
+xdotool mousemove 500 300 click 1; key ctrl+End
+xdotool windowsize "$window" 700 760; sleep 2; xdotool type " Half."; wait_for reads "$first Half."
+xdotool windowsize "$window" 1120 760; sleep 2; xdotool type " Whole."; wait_for reads "$first Half. Whole."
+echo "the caret stays when the window changes"
 echo fails > "$RECORDER"; key ctrl+shift+space; sleep 3
 kill -0 $app
 # Speaking into another program, with no microphone and no notices: a small window says so, and goes.
