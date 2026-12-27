@@ -901,6 +901,153 @@ async fn the_notes_that_say_how_erle_behaves_are_kept_by_the_service_too() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
 }
 
+/// spec/Together.tla on the service itself: three write in one note, over a line that loses
+/// things. Two send their changes part by part, and the third sends the page as it reads, as the
+/// phone does. Every word is written once, so that one that is lost or doubled is seen.
+#[tokio::test]
+async fn whoever_writes_in_a_note_the_service_keeps_what_the_spec_promises() {
+    use std::collections::BTreeSet;
+    type Words = BTreeSet<String>;
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_string).collect()
+    }
+    /// What waits to be sent, and the words it takes away knowingly.
+    struct Kept {
+        path: String,
+        body: serde_json::Value,
+        took: Words,
+    }
+    #[derive(Default)]
+    struct Writer {
+        parts: Vec<(u64, String)>,
+        base: String,
+        now: String,
+        kept: std::collections::VecDeque<Kept>,
+        typed: Words,
+        /// What the third took away from the page.
+        over: Words,
+    }
+    let (mut beside, mut twice, mut merged) = (0, 0, 0);
+    for seed in 0..150u64 {
+        let mut at = seed;
+        let mut dice = |n: usize| {
+            at = at.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let z = (at ^ (at >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            ((z ^ (z >> 31)) % n as u64) as usize
+        };
+        let desk = desk(Setup::default());
+        std::fs::create_dir_all(desk.notes()).unwrap();
+        let path = desk.notes().join("Doc.md");
+        std::fs::write(&path, "a1 a2 a3\n\nb1 b2 b3\n\nc1 c2 c3\n").unwrap();
+        let mut writers: [Writer; 3] = Default::default();
+        let (mut fresh, mut landed, mut trace) = (0, Words::new(), Vec::new());
+        for step in 0..70 {
+            // Towards the end nobody writes any more, and everything arrives.
+            let ending = step >= 50;
+            let who = if ending { step % 3 } else { dice(3) };
+            let page = who == 2;
+            let w = &mut writers[who];
+            let writes = !ending && dice(2) == 0;
+            if writes && !page && !w.parts.is_empty() {
+                fresh += 1;
+                let once = format!("once-{seed}-{fresh}");
+                let i = dice(w.parts.len());
+                let (id, was) = w.parts[i].clone();
+                let change = if dice(4) == 0 {
+                    w.parts.remove(i);
+                    serde_json::json!({"cut": {"id": id}})
+                } else {
+                    // All its words are new: a part is one thing here, as in the spec.
+                    let text = format!("w{fresh}");
+                    w.typed.insert(text.clone());
+                    w.parts[i].1 = text.clone();
+                    serde_json::json!({"rework": {"id": id, "text": text, "kind": "by hand"}})
+                };
+                let took = words(&was).into_iter().collect();
+                trace.push(format!("{who} {was:?} {change}"));
+                w.kept.push_back(Kept { path: format!("/doc/change?once={once}"), body: serde_json::json!({"name": "Doc", "was": was, "change": change}), took });
+            } else if writes && page && !w.base.is_empty() {
+                fresh += 1;
+                let mut parts: Vec<Vec<String>> = w.now.split("\n\n").map(words).filter(|p| !p.is_empty()).collect();
+                let i = dice(parts.len() + 1);
+                match dice(4) {
+                    0 if parts.len() > 1 && i < parts.len() => {
+                        let at = dice(parts[i].len());
+                        w.over.insert(parts[i].remove(at));
+                    }
+                    1 => parts.insert(i, vec![format!("w{fresh}")]),
+                    _ => {
+                        let i = i.min(parts.len() - 1);
+                        let at = dice(parts[i].len() + 1);
+                        parts[i].insert(at, format!("w{fresh}"));
+                    }
+                }
+                w.now = parts.iter().filter(|p| !p.is_empty()).map(|p| p.join(" ")).collect::<Vec<_>>().join("\n\n") + "\n";
+                w.typed.extend(words(&w.now).into_iter().filter(|x| *x == format!("w{fresh}")));
+                trace.push(format!("page {:?}", w.now));
+            } else {
+                if page && w.kept.is_empty() && w.base != w.now {
+                    fresh += 1;
+                    let left: Words = words(&w.now).into_iter().collect();
+                    let took = words(&w.base).into_iter().filter(|x| !left.contains(x)).collect();
+                    w.kept.push_back(Kept { path: format!("/doc/write?once=once-{seed}-{fresh}"), body: serde_json::json!({"name": "Doc", "was": w.base, "now": w.now, "together": true}), took });
+                }
+                let before = words(&std::fs::read_to_string(&path).unwrap());
+                let (mut took, mut gone) = (Words::new(), None);
+                let line = if ending { 2 } else { dice(4) };
+                if let (Some(next), true) = (w.kept.front(), line > 0) {
+                    // It arrives. The answer may not.
+                    let (code, said) = desk.ask(&next.path, next.body.clone()).await;
+                    let refused = code == StatusCode::CONFLICT;
+                    assert!(code == StatusCode::OK || (refused && next.body["change"].get("cut").is_some()), "{code} {said}");
+                    took = next.took.clone();
+                    gone = next.body["was"].as_str().map(str::to_string).filter(|_| said["already"] != true);
+                    twice += usize::from(said["already"] == true);
+                    beside += usize::from(said["beside"] == true);
+                    trace.push(format!("{who} arrives, {line}: {code}{}", if page { format!(" was {} stood {}", next.body["was"], before.join(" ")) } else { String::new() }));
+                    if line > 1 {
+                        let sent = w.kept.pop_front().unwrap();
+                        if page {
+                            let (_, stands) = desk.ask("/doc", serde_json::json!({"name": "Doc"})).await;
+                            let stands = stands["markdown"].as_str().map_or_else(|| std::fs::read_to_string(&path).unwrap(), str::to_string);
+                            let was = sent.body["now"].as_str().unwrap();
+                            merged += usize::from(stands != was);
+                            w.now = erle_core::merge::merge(was, &w.now, &stands);
+                            w.base = stands;
+                        }
+                    }
+                } else if w.kept.is_empty() {
+                    let (_, doc) = desk.ask("/doc", serde_json::json!({"name": "Doc"})).await;
+                    if page {
+                        w.base = std::fs::read_to_string(&path).unwrap();
+                        w.now = w.base.clone();
+                    }
+                    w.parts = doc["blocks"].as_array().unwrap().iter().map(|b| (b["id"].as_u64().unwrap(), b["text"].as_str().unwrap().to_string())).collect();
+                }
+                let note = std::fs::read_to_string(&path).unwrap();
+                let after = words(&note);
+                landed.extend(after.iter().cloned());
+                let told = || format!("seed {seed}\n{}\n{before:?}\n{note}", trace.join("\n"));
+                // NothingWrittenOver, WrittenOnce
+                assert!(before.iter().all(|x| after.contains(x) || took.contains(x)), "written over: {}", told());
+                assert_eq!(after.iter().collect::<BTreeSet<_>>().len(), after.len(), "written twice: {}", told());
+                // TypedOverIsGone, by the part
+                if let (Some(was), false) = (&gone, page) {
+                    assert!(!note.split("\n\n").any(|part| part.trim() == was), "still there: {was} {}", told());
+                }
+                for w in writers.iter().filter(|w| w.kept.is_empty() && w.base == w.now) {
+                    // NothingLost, TypedOverIsGone
+                    let lost: Vec<_> = w.typed.difference(&landed).filter(|x| !w.over.contains(*x)).collect();
+                    assert!(lost.is_empty(), "lost: {lost:?} {}", told());
+                    assert!(after.iter().all(|x| !w.over.contains(x)), "back again: {:?} {}", w.over, told());
+                }
+            }
+        }
+    }
+    assert!(beside > 100 && twice > 100 && merged > 100, "it hardly did anything: {beside} {twice} {merged}");
+}
+
 #[tokio::test]
 async fn an_edit_from_the_phone_lands_in_the_note_and_writes_over_nothing_that_changed() {
     let desk = desk(Setup::default());

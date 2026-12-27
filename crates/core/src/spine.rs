@@ -609,6 +609,120 @@ mod tests {
         assert_eq!(apply(&s, &Op::Undo), Err(Refused::NothingToUndo), "nothing is left to take back");
     }
 
+    /// spec/Document.tla on this code: steps at random, on notes as people write them, and what
+    /// the spec promises looked at after each.
+    #[test]
+    fn whatever_is_done_to_a_document_the_code_keeps_what_the_spec_promises() {
+        const WORDS: [&str; 9] = ["the lira", "fell um in march", "- one\n- two", "blåbær 20 %", "a  b", "```\ncode\n\nmore\n```", "said so", "1. first", "> quoted"];
+        let (mut undone, mut redone, mut refused) = (0, 0, 0);
+        for seed in 0..1500u64 {
+            let mut at = seed;
+            let mut dice = |n: usize| {
+                at = at.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let z = (at ^ (at >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                ((z ^ (z >> 31)) % n as u64) as usize
+            };
+            let mut s = if seed % 3 == 0 { absorbed(REAL) } else { Spine::default() };
+            // What stood before each change that can be taken back, and what was taken back.
+            let (mut before, mut again): (Vec<Spine>, Vec<Spine>) = (Vec::new(), Vec::new());
+            let mut trace = Vec::new();
+            for _ in 0..25 {
+                let id = |n: usize| s.blocks.get(n).map_or(99, |b| b.id);
+                let (one, other) = (id(dice(s.blocks.len() + 1)), id(dice(s.blocks.len() + 1)));
+                let after = (dice(4) > 0).then_some(other);
+                let kind = [Kind::Said, Kind::Repaired, Kind::Edited, Kind::Hand][dice(4)];
+                let words = format!("{}{}", WORDS[dice(9)], ["", " again", "\n\nand on"][dice(3)]);
+                let markdown = s.markdown();
+                let outside = match dice(4) {
+                    0 => format!("{markdown}\n{words}\n"),
+                    1 => format!("{words}\n\n{markdown}"),
+                    2 => markdown.lines().skip(dice(4)).collect::<Vec<_>>().join("\n"),
+                    _ => markdown.replacen("the", "a", 1),
+                };
+                let op = match dice(16) {
+                    0..=2 => Op::Add { after, level: 0, text: words, kind },
+                    3 => Op::Add { after, level: 1 + dice(3) as u8, text: words, kind },
+                    4 | 5 => Op::Rework { id: one, text: words, kind },
+                    // A tidying that brings no word.
+                    6 => Op::Rework { id: one, text: s.blocks.iter().find(|b| b.id == one).map_or(String::new(), |b| b.text.replace("um ", "")), kind: Kind::Repaired },
+                    7 => Op::Move { id: one, after },
+                    8 => Op::Promote { id: one, level: dice(4) as u8 },
+                    9 => Op::Cut { id: one },
+                    10 => Op::Absorb { markdown: outside },
+                    11..=13 => Op::Undo,
+                    _ => Op::Redo,
+                };
+                trace.push(format!("{op:?}"));
+                let told = || format!("seed {seed}\n{}\nfrom {:#?}", trace.join("\n"), s.blocks);
+                // Typing in Erle is taken in as a change outside is.
+                let done = match &op {
+                    Op::Absorb { markdown } if dice(2) == 0 => Ok(s.typed(markdown)),
+                    op => apply(&s, op),
+                };
+                let next = match done {
+                    Ok(next) => next,
+                    Err(why) => {
+                        refused += 1;
+                        assert!(why != Refused::NothingToUndo || before.is_empty(), "{}", told());
+                        assert!(why != Refused::NothingToRedo || again.is_empty(), "{}", told());
+                        continue;
+                    }
+                };
+                match &op {
+                    // UndoIsExact, NotPastAHandEdit
+                    Op::Undo => {
+                        let was = before.pop().unwrap_or_else(|| panic!("past a hand edit: {}", told()));
+                        assert_eq!((&next.blocks, next.markdown()), (&was.blocks, was.markdown()), "{}", told());
+                        again.push(s.clone());
+                        undone += 1;
+                    }
+                    // RedoIsExact, NotOverANewChange
+                    Op::Redo => {
+                        let was = again.pop().unwrap_or_else(|| panic!("over a new change: {}", told()));
+                        assert_eq!((&next.blocks, next.markdown()), (&was.blocks, was.markdown()), "{}", told());
+                        before.push(s.clone());
+                        redone += 1;
+                    }
+                    Op::Absorb { markdown } => {
+                        assert_eq!(next.markdown(), *markdown, "{}", told());
+                        if next.blocks != s.blocks || next.journal != s.journal {
+                            (before, again) = (Vec::new(), Vec::new());
+                        }
+                        // What still stands as it was is still whose it was.
+                        for b in &next.blocks {
+                            assert!(b.kind == Kind::Hand || s.blocks.iter().any(|was| (was.id, was.kind, &was.text) == (b.id, b.kind, &b.text)), "{}", told());
+                        }
+                    }
+                    op => {
+                        before.push(s.clone());
+                        again.clear();
+                        // HandIsNotWrittenOver, YoursStaysYours
+                        if let Op::Rework { id, text, kind: kind @ (Kind::Said | Kind::Repaired) } = op {
+                            let was = s.blocks.iter().find(|b| b.id == *id).unwrap();
+                            assert!(was.kind != Kind::Hand, "{}", told());
+                            assert!(*kind != Kind::Repaired || yours::added(&was.text, text).is_empty(), "{}", told());
+                        }
+                        // And no other part is touched.
+                        let aimed = match op {
+                            Op::Rework { id, .. } | Op::Move { id, .. } | Op::Promote { id, .. } | Op::Cut { id } => *id,
+                            _ => s.next,
+                        };
+                        let rest = |s: &Spine| s.blocks.iter().filter(|b| b.id != aimed).map(|b| (b.id, b.kind, b.level, b.text.clone())).collect::<Vec<_>>();
+                        assert_eq!(rest(&next), rest(&s), "{}", told());
+                    }
+                }
+                let mut ids: Vec<_> = next.blocks.iter().map(|b| b.id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                assert!(ids.len() == next.blocks.len() && ids.iter().all(|id| *id < next.next), "{}", told());
+                // It is kept and read back between any two changes, as the service does.
+                s = if dice(2) == 0 { Spine::kept(&next.keep()).unwrap() } else { next };
+            }
+        }
+        assert!(undone > 1500 && redone > 500 && refused > 1000, "it hardly did anything: {undone} {redone} {refused}");
+    }
+
     #[test]
     fn redo_puts_back_exactly_what_undo_took_and_never_over_something_new() {
         let s = three();

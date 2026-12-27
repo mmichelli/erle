@@ -50,12 +50,14 @@ fn same(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
     if x.is_empty() || y.is_empty() || x.len() * y.len() > ENOUGH {
         return found;
     }
-    // How many pieces are in common from here on, for every pair of places.
+    // How much is in common from here on, for every pair of places. Words come before all the
+    // spaces and empty lines between them: two texts are lined up by what they say.
+    let weight = |piece: &str| if piece.trim().is_empty() { 1 } else { 10_000 };
     let wide = y.len() + 1;
     let mut common = vec![0u32; (x.len() + 1) * wide];
     for i in (0..x.len()).rev() {
         for j in (0..y.len()).rev() {
-            common[i * wide + j] = if x[i] == y[j] { common[(i + 1) * wide + j + 1] + 1 } else { common[(i + 1) * wide + j].max(common[i * wide + j + 1]) };
+            common[i * wide + j] = if x[i] == y[j] { common[(i + 1) * wide + j + 1] + weight(x[i]) } else { common[(i + 1) * wide + j].max(common[i * wide + j + 1]) };
         }
     }
     let (mut i, mut j) = (0, 0);
@@ -109,12 +111,40 @@ fn both(mine: &str, other: &str) -> String {
     format!("{}\n\n{}", mine.trim_end_matches('\n'), other)
 }
 
+/// The lines to keep. The empty line after one that goes, goes with it, if there is one before.
+fn only(text: &str, keep: &dyn Fn(&str) -> bool) -> String {
+    let (mut out, mut gone) = (String::new(), false);
+    for line in lines(text) {
+        let empty = line.trim().is_empty();
+        if !empty && !keep(line.trim_end()) {
+            gone = true;
+        } else if !(empty && gone && (out.is_empty() || out.ends_with("\n\n"))) {
+            out += line;
+            gone = false;
+        }
+    }
+    out
+}
+
+/// Two stretches that cannot be brought together word by word: both, but not what one side cut or
+/// changed and the other left alone, and not twice what stands in both. A line that stands more
+/// than once anywhere (a bracket in a program) is left where it is.
+fn apart(was: &str, mine: &str, other: &str) -> String {
+    let times = |text: &str, line: &str| lines(text).into_iter().filter(|l| l.trim_end() == line).count();
+    let ours = only(mine, &|line| {
+        let (before, here, there) = (times(was, line), times(mine, line), times(other, line));
+        here > 1 || before > 1 || there > 1 || before + there == 0
+    });
+    let theirs = only(other, &|line| times(other, line) > 1 || times(was, line) != 1 || times(mine, line) > 0);
+    both(&ours, &theirs)
+}
+
 /// `ours` and `theirs` were both `base`. What each changed since, together: line by line, then
 /// word by word in a line both changed, and where they changed the same words, both.
 pub fn merge(base: &str, ours: &str, theirs: &str) -> String {
     let in_words = |was: &str, mine: &str, other: &str| {
         let together = three(&words(was), &words(mine), &words(other), &|_, _, _| None);
-        Some(together.unwrap_or_else(|| both(mine, other)))
+        Some(together.unwrap_or_else(|| apart(was, mine, other)))
     };
     three(&lines(base), &lines(ours), &lines(theirs), &in_words).unwrap_or_else(|| both(ours, theirs))
 }
@@ -189,6 +219,26 @@ mod tests {
         let gone = NOTE.replace("First this.\n\n", "");
         assert!(merge(NOTE, &gone, &theirs).contains("First theirs."));
         assert!(merge(NOTE, &ours, &gone).contains("First mine."));
+    }
+
+    #[test]
+    fn what_one_side_cut_and_the_other_left_alone_does_not_come_back_beside_a_clash() {
+        // The first part is changed on both sides, the second cut on one, and the third changed
+        // on the other.
+        let now = merge("one two\n\ncut me\n\nthree\n", "one uno two\n\ncut me\n\nthree tre\n", "another\n\nthree\n");
+        assert_eq!(now.matches("cut me").count(), 0, "{now}");
+        for words in ["one uno two", "another", "three tre"] {
+            assert!(now.lines().any(|line| line == words), "{words}: {now}");
+        }
+        // The other way round it is the same words.
+        let back = merge("one two\n\ncut me\n\nthree\n", "another\n\nthree\n", "one uno two\n\ncut me\n\nthree tre\n");
+        let sorted = |text: &str| { let mut all: Vec<_> = text.lines().filter(|l| !l.is_empty()).map(str::to_string).collect(); all.sort(); all };
+        assert_eq!(sorted(&now), sorted(&back));
+        // What was written the same on both sides stands once.
+        assert_eq!(apart("a\n", "b\n\nnew\n", "c\n\nnew\n"), "b\n\nc\n\nnew\n");
+        // A list does not run into the text after it.
+        assert_eq!(only("- a\n- b\n\nand\n", &|line| line != "- b"), "- a\n\nand\n");
+        assert_eq!(only("a\n\nb\n\nc\n", &|line| line != "b"), "a\n\nc\n");
     }
 
     #[test]
