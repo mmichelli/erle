@@ -35,6 +35,9 @@ and reads with its editor.
 
 ## Running it
 
+The apps are on [erle.michelli.no](https://erle.michelli.no) and under
+[Releases](https://github.com/mmichelli/erle/releases/latest). From the source:
+
 ```sh
 cargo build --release
 export ERLE_KEY=$(target/release/erle key)   # you type it into the phone once

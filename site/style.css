@@ -16,6 +16,9 @@ h2 { font: var(--heads) clamp(1.9rem, 4vw, 2.75rem)/1.1 var(--display); letter-s
 .lede b { color: var(--ink); font-weight: 600; }
 .lede { font: var(--said); color: var(--soft); max-width: 31rem; margin: 0 0 var(--group); }
 .state { display: inline-flex; align-items: center; gap: var(--close); font: var(--label); color: var(--soft); }
+.get { display: flex; flex-wrap: wrap; gap: var(--close); margin: 0 0 var(--apart); }
+.get .button { text-decoration: none; }
+.get .button:hover { box-shadow: inset 0 0 0 2px var(--ink); } .get .loud:hover { box-shadow: none; opacity: .88; }
 .kicker { font: var(--label); color: var(--soft); margin: 0 0 var(--close); }
 section.part { padding: 6rem 0; }
 section.tint { background: var(--sheet); border-block: var(--hair) solid var(--line); }
