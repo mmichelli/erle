@@ -7,6 +7,7 @@ enum Act: String, CaseIterable, Identifiable {
     case speak = "Document: Speak into it, or stop"
     case order = "Document: Order it, each part on one line, or read it again"
     case editor = "Document: Suggest changes"
+    case ask = "Document: Ask about these words, or the page"
     case moveUp = "Part: Move up"
     case moveDown = "Part: Move down"
     case heading = "Part: Heading, a level deeper, or text again"
@@ -27,6 +28,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .speak: return "⇧⌘Space"
         case .order: return "⇧⌘O"
         case .editor: return "⇧⌘E"
+        case .ask: return "⌘I"
         case .moveUp: return "⌥↑"
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
@@ -112,6 +114,7 @@ final class Desk: ObservableObject {
         didSet {
             if oldValue?.name != open?.name {
                 think { $0.open(open?.blocks ?? []) }
+                asking = nil
                 // What was there when it was opened is not read by itself: only what is written now.
                 read = Set(open?.blocks.map(\.text) ?? [])
             } else {
@@ -142,6 +145,9 @@ final class Desk: ObservableObject {
         }
     }
     @Published var choosing = false
+    /// What the writer is about to ask: the words that were selected, or none for all of it.
+    @Published var asking: [Place]?
+    @Published var wish = ""
     /// The parts the editor has read, as they read then.
     private var read: Set<String> = []
     private var readAt = Date.distantPast
@@ -396,9 +402,16 @@ final class Desk: ObservableObject {
     /// What to mark in a part: what was found, and the editor's suggestion while it is offered.
     func marks(_ block: Block) -> [Found] {
         let all = found[block.id] ?? []
-        guard let offer, offer.edited, offer.block.id == block.id else { return all }
-        let apart = all.filter { $0.end <= offer.found.start || $0.start >= offer.found.end }
-        return (apart + [offer.found]).sorted { $0.start < $1.start }
+        guard let offer, offer.edited, let one = offered(block) else { return all }
+        let apart = all.filter { $0.end <= one.start || $0.start >= one.end }
+        return (apart + [one]).sorted { $0.start < $1.start }
+    }
+
+    /// The words of this part that something is offered for.
+    func offered(_ block: Block) -> Found? {
+        guard let offer else { return nil }
+        guard let answer = offer.answer else { return offer.block.id == block.id ? offer.found : nil }
+        return answer.marks.first { $0.block == block.id }.map { Found(start: $0.start, end: $0.end, kind: answer.sort, why: answer.why, offers: answer.offers) }
     }
 
     func take(_ fix: String) {
@@ -415,12 +428,18 @@ final class Desk: ObservableObject {
     /// same part are about the part as it reads now.
     private func accept(_ offer: Offer, _ fix: String) async {
         guard let service, let name = open?.name else { return }
-        let body: [String: Any] = ["name": name, "block": offer.block.id, "start": offer.found.start, "end": offer.found.end, "was": offer.was, "offer": fix]
+        var body: [String: Any] = ["name": name, "block": offer.block.id, "start": offer.found.start, "end": offer.found.end, "was": offer.was, "offer": fix]
+        if let answer = offer.answer {
+            body["from"] = answer.from
+            if answer.moves { body["before"] = answer.before ?? NSNull() }
+        }
         do {
             let doc = try JSONDecoder().decode(Doc.self, from: try await service.ask("/doc/accept", body))
             guard open?.name == name else { return }
             think { $0.accepted(offer, doc.blocks) }
-            read.insert(doc.blocks.first { $0.id == offer.block.id }?.text ?? "")
+            // What is new is the editor's own.
+            let stood = Set(open?.blocks.map(\.text) ?? [])
+            read.formUnion(doc.blocks.map(\.text).filter { !stood.contains($0) })
             open = doc
             if self.offer?.edited == true { reveal() }
             seen = await listing()?.changed?[name]
@@ -532,6 +551,7 @@ final class Desk: ObservableObject {
         case .speak: await speak()
         case .order: ordering.toggle()
         case .editor: await suggest(asked: true)
+        case .ask: await ask()
         case .model:
             try? await Task.sleep(nanoseconds: 400_000_000)
             choosing = true
@@ -544,7 +564,7 @@ final class Desk: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             pairing = true
         case .accept:
-            guard let first = offer?.found.offers.first else { return tell("Nothing is offered") }
+            guard let offer, let first = offer.answer?.moves == true ? "" : offer.found.offers.first else { return tell("Nothing is offered") }
             take(first)
         case .keepMine:
             guard offer != nil else { return tell("Nothing is offered") }
@@ -644,6 +664,46 @@ final class Desk: ObservableObject {
         }
     }
 
+    /// The writer asks the editor about the words that are selected, or with none, about the page.
+    /// What they want is written on the line above the bar, or said.
+    private func ask() async {
+        if asking != nil { return asking = nil }
+        guard open != nil else { return }
+        guard model != nil else { return choosing = true }
+        var marks: [Place] = []
+        if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor, let writing, let picked = Range(field.selectedRange(), in: field.string), !picked.isEmpty {
+            let start = field.string[..<picked.lowerBound].unicodeScalars.count
+            let end = start + field.string[picked].unicodeScalars.count
+            await flush(leaving: false)
+            let long = open?.blocks.first { $0.id == writing }?.text.unicodeScalars.count ?? 0
+            if start < min(end, long) { marks = [Place(block: writing, start: start, end: min(end, long))] }
+        } else {
+            await flush(leaving: false)
+        }
+        wish = ""
+        asking = marks
+    }
+
+    /// What the writer wants is sent, and the answers are offered one at a time.
+    func send() async {
+        if listening { return await speak() } // what is being said is part of it, and is sent when it is heard
+        let note = wish.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let service, let doc = open, let marks = asking, !marks.isEmpty || !note.isEmpty else { return }
+        asking = nil
+        reading = true
+        defer { reading = false }
+        do {
+            struct Answers: Decodable { let suggestions: [Answer] }
+            let places = marks.map { ["block": $0.block, "start": $0.start, "end": $0.end] }
+            let all = try JSONDecoder().decode(Answers.self, from: try await service.ask("/doc/ask", ["name": doc.name, "marks": places, "note": note])).suggestions
+            guard open?.name == doc.name else { return }
+            think { $0.answered(all, about: doc.blocks) }
+            offer?.answer == nil ? tell("Nothing to suggest") : reveal()
+        } catch {
+            tell((error as? Trouble)?.why ?? "The editor did not answer")
+        }
+    }
+
     /// Press once and talk; press again and it is written into the document, after the
     /// selected part.
     private func speak() async {
@@ -655,6 +715,20 @@ final class Desk: ObservableObject {
             listening = false
             defer { try? FileManager.default.removeItem(at: wav) }
             guard let heard = try? Data(contentsOf: wav) else { return tell("Nothing was heard") }
+            if asking != nil {
+                // It is about the page, and not in it.
+                struct Said: Decodable { let text: String }
+                do {
+                    let said = try JSONDecoder().decode(Said.self, from: try await service.ask("/transcribe", recording: heard)).text
+                    guard asking != nil else { return }
+                    guard !said.isEmpty else { return tell("Nothing was heard") }
+                    wish = (wish + " " + said).trimmingCharacters(in: .whitespaces)
+                    await send()
+                } catch {
+                    tell((error as? Trouble)?.why ?? "Nothing was heard")
+                }
+                return
+            }
             let after = selected.map { "&after=\($0)" } ?? ""
             do {
                 struct Later: Decodable { let later: Bool }

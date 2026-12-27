@@ -30,7 +30,7 @@ final class OfferingTests: XCTestCase {
     }
 
     func testWhateverHappensWhatIsOfferedKeepsThePromises() {
-        var taken = 0, kept = 0, late = 0
+        var taken = 0, kept = 0, late = 0, asked = 0
         for seed in 0..<2000 as Range<UInt64> {
             var dice = Dice(at: seed)
             var offering = Offering(), model = Bool.random(using: &dice)
@@ -41,7 +41,7 @@ final class OfferingTests: XCTestCase {
             for step in 0..<60 {
                 let before = offering.shown
                 var writer = true, suggested = false
-                switch Int.random(in: 0..<10, using: &dice) {
+                switch Int.random(in: 0..<11, using: &dice) {
                 case 0:
                     let at = Int.random(in: 0..<3, using: &dice)
                     offering.go(parts[at].id)
@@ -50,6 +50,14 @@ final class OfferingTests: XCTestCase {
                 case 1: offering.go([nil, 1, 2, 3].randomElement(using: &dice)!)
                 case 2:
                     guard let offer = offering.shown, let at = parts.firstIndex(where: { $0.id == offer.block.id }) else { continue }
+                    if let answer = offer.answer, answer.moves {
+                        let sorted = parts.map(\.text).sorted()
+                        let part = parts.remove(at: at)
+                        parts.insert(part, at: answer.before.map { to in parts.firstIndex { $0.id == to }! } ?? parts.count)
+                        XCTAssertEqual(parts.map(\.text).sorted(), sorted)
+                        offering.accepted(offer, parts)
+                        continue
+                    }
                     let all = Array(parts[at].text.unicodeScalars)
                     var now = String.UnicodeScalarView(all[..<offer.found.start])
                     now.append(contentsOf: offer.found.offers[0].unicodeScalars)
@@ -59,7 +67,7 @@ final class OfferingTests: XCTestCase {
                     taken += 1
                 case 3:
                     guard let offer = offering.shown else { continue }
-                    if offer.edited { down.insert(offer.was + ">" + offer.found.offers[0]) } else { mine.insert(offer.was) }
+                    if offer.answer != nil { asked += 1 } else if offer.edited { down.insert(offer.was + ">" + offer.found.offers[0]) } else { mine.insert(offer.was) }
                     offering.keep()
                     kept += 1
                 case 4:
@@ -71,6 +79,21 @@ final class OfferingTests: XCTestCase {
                     let block = Bool.random(using: &dice) ? parts.randomElement(using: &dice)! : part(Int.random(in: 1...3, using: &dice), words(&dice))
                     let (start, end, fix) = about(block.text, &dice)
                     offering.checked(block, Bool.random(using: &dice) ? [] : [Found(start: start, end: end, kind: "slip", why: "", offers: [fix])])
+                case 10:
+                    // The writer asked about a part, and is answered: other words, or another place.
+                    guard model else { continue }
+                    let at = Int.random(in: 0..<3, using: &dice)
+                    let (start, end, fix) = about(parts[at].text, &dice)
+                    if Bool.random(using: &dice) {
+                        let mark = Place(block: parts[at].id, start: start, end: end)
+                        offering.answered([Answer(sort: "change", marks: [mark], from: start, was: Offering.words(parts[at].text, start, end), why: "", offers: [fix], before: nil)], about: parts)
+                        down.remove(Offering.words(parts[at].text, start, end) + ">" + fix)
+                    } else {
+                        let to = [nil, parts[(at + 1) % 3].id].randomElement(using: &dice)!
+                        let mark = Place(block: parts[at].id, start: 0, end: parts[at].text.unicodeScalars.count)
+                        offering.answered([Answer(sort: "move", marks: [mark], from: 0, was: parts[at].text, why: "", offers: [], before: to)], about: parts)
+                    }
+                    XCTAssertNotNil(offering.shown?.answer, "AnswersFirst, seed \(seed)")
                 case 7: if model, flight == nil { flight = parts }; continue
                 default:
                     writer = false
@@ -87,11 +110,13 @@ final class OfferingTests: XCTestCase {
                 }
                 let at = "seed \(seed), step \(step)"
                 // Steady: gone by itself only if the checker, asked again, does not find it any more.
+                XCTAssertTrue(offering.shown?.answer != nil || !offering.editing.contains { $0.answer != nil }, "AnswersFirst, " + at)
                 if !writer, let before, before != offering.shown { XCTAssertTrue(!before.edited && !suggested, at) }
                 guard let offer = offering.shown else { continue }
                 // OnlyWhatStands
                 XCTAssertTrue(parts.contains(offer.block), at)
                 XCTAssertEqual(offer.was, Offering.words(offer.block.text, offer.found.start, offer.found.end), at)
+                if offer.answer != nil { XCTAssertTrue(model, at); continue }
                 XCTAssertFalse(offer.was.isEmpty || offer.was.contains(" "), at)
                 // NothingOfItsStays
                 XCTAssertTrue(model || !offer.edited, at)
@@ -99,7 +124,38 @@ final class OfferingTests: XCTestCase {
                 XCTAssertFalse(offer.edited ? down.contains(offer.was + ">" + offer.found.offers[0]) : mine.contains(offer.was), at)
             }
         }
-        XCTAssertTrue(taken > 1000 && kept > 1000 && late > 1000, "it hardly did anything: \(taken) \(kept) \(late)")
+        XCTAssertTrue(taken > 1000 && kept > 1000 && late > 1000 && asked > 200, "it hardly did anything: \(taken) \(kept) \(late) \(asked)")
+    }
+
+    func testAnAnswerOverTwoPartsStandsOnlyWhileBothDo() {
+        var offering = Offering()
+        var parts = [part(1, "big lira"), part(2, "teh lira"), part(3, "big")]
+        offering.open(parts)
+        let both = Answer(sort: "change", marks: [Place(block: 1, start: 0, end: 8), Place(block: 2, start: 0, end: 8)], from: 0, was: "big lira\n\nteh lira", why: "", offers: ["lira"], before: nil)
+        let up = Answer(sort: "move", marks: [Place(block: 3, start: 0, end: 3)], from: 0, was: "big", why: "", offers: [], before: 1)
+        offering.answered([up, both], about: parts)
+        XCTAssertEqual(offering.shown?.answer, both)
+        // Something new between them, and they are not one after the other any more.
+        parts.insert(part(4, "new"), at: 1)
+        offering.stand(parts)
+        XCTAssertEqual(offering.shown?.answer, up)
+        parts.removeFirst()
+        offering.stand(parts)
+        XCTAssertNil(offering.shown, "the place it would go to is gone")
+    }
+
+    func testAPartThatWasChangedCanStillBeMoved() {
+        var offering = Offering()
+        let parts = [part(1, "teh big lira"), part(2, "big")]
+        offering.open(parts)
+        let change = { Answer(sort: "change", marks: [Place(block: 1, start: $0, end: $1)], from: $0, was: $2, why: "", offers: ["a"], before: nil) }
+        let down = Answer(sort: "move", marks: [Place(block: 1, start: 0, end: 12)], from: 0, was: "teh big lira", why: "", offers: [], before: nil)
+        offering.answered([change(0, 3, "teh"), change(8, 12, "lira"), down], about: parts)
+        offering.accepted(offering.shown!, [part(1, "a big lira"), parts[1]])
+        XCTAssertEqual(offering.shown?.answer?.was, "a big lira")
+        XCTAssertEqual(offering.shown?.found.end, 10)
+        offering.keep()
+        XCTAssertEqual(offering.shown?.answer, change(6, 10, "lira"))
     }
 
     func testAnOfferThatArrivesDoesNotTakeThePlaceOfTheOneShown() {
