@@ -113,13 +113,18 @@ WHOSE = [
 ]
 
 SUGGEST = [
- ("an offer that arrives takes the place of the one that is shown", "IF shown \\in all THEN {shown}\n", "IF FALSE THEN {shown}\n", {"Steady"}),
+ ("an offer that arrives takes the place of the one that is shown", "IF shown \\in all /\\ (shown.sort = \"answer\" \\/ said = {}) THEN {shown}\n", "IF FALSE THEN {shown}\n", {"Steady"}),
  ("what the model said is shown after it was turned off", "edits' = (IF model THEN edits \\cup some ELSE edits)", "edits' = edits \\cup some", {"NothingOfItsStays"}),
  ("it is sent though no model is chosen", "    /\\ model /\\ flight = <<>>", "    /\\ flight = <<>>", {"OnlyWhenChosen"}),
  ("a document that was only opened is sent", "/\\ read = {0} /\\", "/\\ read = {} /\\", {"OnlyWhatIsWritten"}),
- ("what was turned down is offered again", "o.text = tx[o.part] /\\ o.text \\notin down'", "o.text = tx[o.part]", {"TurnedDown"}),
- ("it is offered for words that were changed since", "{o \\in Offers : o.text = tx[o.part] /\\ o.text", "{o \\in Offers : o.text", {"OnlyWhatStands"}),
- ("what was written while it read is taken as read", "    /\\ UNCHANGED <<model, read, flight, slips, edits, down, asked, turns>>", "    /\\ read' = (IF flight # <<>> THEN read \\cup {fresh} ELSE read)\n    /\\ UNCHANGED <<model, flight, slips, edits, down, asked, turns>>", {"InTheEnd", "AnsweredInTheEnd"}),
+ ("what was turned down is offered again", "o.text = tx[o.part] /\\ (o.sort = \"answer\" \\/ o.text \\notin down')", "o.text = tx[o.part]", {"TurnedDown"}),
+ ("it is offered for words that were changed since", "{o \\in Offers : o.text = tx[o.part] /\\ (o", "{o \\in Offers : (o", {"OnlyWhatStands"}),
+ ("what was written while it read is taken as read", "    /\\ UNCHANGED <<model, read, flight, slips, edits, wish, answers, down, asked, turns>>", "    /\\ read' = (IF flight # <<>> THEN read \\cup {fresh} ELSE read)\n    /\\ UNCHANGED <<model, flight, slips, edits, wish, answers, down, asked, turns>>", {"InTheEnd", "AnsweredInTheEnd"}),
+]
+
+ASKED = [
+ ("an answer waits behind what is shown", "(shown.sort = \"answer\" \\/ said = {}) THEN {shown}", "TRUE THEN {shown}", {"AnswersFirst"}),
+ ("the writer goes elsewhere, and what they asked for is not shown", "(IF said # {} THEN said ELSE IF best", "(IF best", {"AnswersFirst"}),
 ]
 
 HELD = [
@@ -133,7 +138,7 @@ HELD = [
 
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
-                          "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name], cwd=d, capture_output=True, text=True).stdout
+                          "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name.split("-")[0]], cwd=d, capture_output=True, text=True).stdout
     hit = set(re.findall(r"(?:Invariant|Action property|Temporal property) (\w+) (?:is|was) violated", out))
     # Older versions do not say which: only this one is about what happens in the end.
     if "Temporal properties were violated" in out: hit.add("InTheEnd" if name == "Phone" else "AnsweredInTheEnd")
@@ -143,11 +148,11 @@ def run(jar, d, name="Erle"):
 
 def one(jar, name, what, old, new, expect):
     """What became of one broken spec, and whether it was caught."""
-    spec = open(os.path.join(HERE, name + ".tla")).read()
+    spec = open(os.path.join(HERE, name.split("-")[0] + ".tla")).read()
     if spec.count(old) != 1:
         return False, f"BROKEN   {what}: its text is there {spec.count(old)} times"
     with tempfile.TemporaryDirectory() as d:
-        open(os.path.join(d, name + ".tla"), "w").write(spec.replace(old, new))
+        open(os.path.join(d, name.split("-")[0] + ".tla"), "w").write(spec.replace(old, new))
         shutil.copy(os.path.join(HERE, name + ".cfg"), d)
         hit = run(jar, d, name)
     ok = bool(hit & expect)
@@ -155,7 +160,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Held", HELD))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

@@ -180,6 +180,12 @@ impl Service {
         self.send("/say", "audio/wav", &bytes, 120)
     }
 
+    /// The words in a recording, and nothing done with them.
+    pub fn words(&self, recording: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
+        self.send("/transcribe", "audio/wav", &bytes, 120).map(|said| said["text"].as_str().unwrap_or_default().to_string())
+    }
+
     /// Send a recording to be added to a document, after a block or at the end.
     pub fn say(&self, name: &str, after: Option<u32>, recording: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(recording).map_err(|_| "Nothing was recorded".to_string())?;
@@ -205,17 +211,28 @@ pub struct Suggestion {
 }
 
 pub fn suggestions(answer: &Value) -> Vec<Suggestion> {
-    let one = |v: &Value| {
+    said(answer, |v| suggestion(v, u32::try_from(v["block"].as_u64()?).ok()?))
+}
+
+/// The answers to what the writer asked, about the page they were asked about, and where the
+/// words would go to if it is that.
+pub fn answers(answer: &Value) -> Vec<(Suggestion, Option<usize>)> {
+    said(answer, |v| Some((suggestion(v, 0)?, v["to"].as_u64().and_then(|to| usize::try_from(to).ok()))))
+}
+
+fn said<T>(answer: &Value, one: impl Fn(&Value) -> Option<T>) -> Vec<T> {
+    answer["suggestions"].as_array().map(|all| all.iter().filter_map(one).collect()).unwrap_or_default()
+}
+
+fn suggestion(v: &Value, block: u32) -> Option<Suggestion> {
         Some(Suggestion {
-            block: u32::try_from(v["block"].as_u64()?).ok()?,
+            block,
             start: usize::try_from(v["start"].as_u64()?).ok()?,
             end: usize::try_from(v["end"].as_u64()?).ok()?,
             sort: v["sort"].as_str()?.to_string(),
             why: v["why"].as_str().unwrap_or("").to_string(),
             offers: v["offers"].as_array().map(|o| o.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
         })
-    };
-    answer["suggestions"].as_array().map(|all| all.iter().filter_map(one).collect()).unwrap_or_default()
 }
 
 /// The program that records from the microphone, and how it is asked to write a file.

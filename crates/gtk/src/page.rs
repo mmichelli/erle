@@ -98,6 +98,8 @@ pub struct Page {
     hangs: RefCell<HashMap<(String, Line), gtk::TextTag>>,
     /// The line whose signs are shown.
     lit: Cell<Option<usize>>,
+    /// Where a paragraph on offer would go to.
+    goes: Cell<Option<usize>>,
     /// Whether the writer has been in the document since it was opened. Until then it is read.
     touched: Cell<bool>,
     /// The text is being changed by the window, not by the writer.
@@ -189,7 +191,7 @@ impl Page {
         scroll.add_css_class("sheet");
 
         let page = Rc::new(Page {
-            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), touched: Cell::new(false),
+            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), goes: Cell::new(None), touched: Cell::new(false),
             quiet: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(),
         });
         page.measure();
@@ -655,6 +657,35 @@ impl Page {
             }
         }
         self.waves(snapshot, seen);
+        if let Some(to) = self.goes.get() {
+            // Between the paragraph it would stand before and the one above that.
+            let at = self.view.iter_location(&self.iter(to));
+            let y = if to >= rows.last().map_or(0, |r| r.start + r.sign) { at.y() + at.height() + system::JOINED } else { at.y() - system::JOINED };
+            fill(c.ink, EDGE, y, wide, 1);
+        }
+    }
+
+    /// Show where a paragraph on offer would go to.
+    pub fn goes(&self, to: Option<usize>) {
+        if self.goes.replace(to) != to {
+            self.view.queue_draw();
+        }
+    }
+
+    /// The words that are selected, without the space around them.
+    pub fn selected(&self) -> Option<(usize, usize)> {
+        let (from, to) = self.buffer.selection_bounds()?;
+        let words = self.buffer.slice(&from, &to, true);
+        let start = from.offset() as usize + words.chars().take_while(|c| c.is_whitespace()).count();
+        let long = words.trim().chars().count();
+        (long > 0).then_some((start, start + long))
+    }
+
+    /// Nothing is selected any more. The caret stays at the end of what was.
+    pub fn unselect(&self) {
+        if let Some((_, end)) = self.buffer.selection_bounds() {
+            self.buffer.place_cursor(&end);
+        }
     }
 
     /// One mark under a word that was found: a thin wave in soft ink. In full ink under the

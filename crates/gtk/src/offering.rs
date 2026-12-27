@@ -18,12 +18,17 @@ pub struct Offer {
     pub offers: Vec<String>,
     /// Whose words they are if the writer takes them.
     pub kind: Kind,
+    /// It answers what the writer asked.
+    pub asked: bool,
+    /// Where the words would go to, if it is that and not other words.
+    pub to: Option<usize>,
 }
 
 impl Offer {
     /// The same offer, wherever on the page it stands now.
     pub fn same(&self, other: &Self) -> bool {
-        (&self.was, &self.why, &self.offers, self.kind) == (&other.was, &other.why, &other.offers, other.kind)
+        let what = |o: &Self| (o.kind, o.asked, o.to.is_some());
+        (&self.was, &self.why, &self.offers) == (&other.was, &other.why, &other.offers) && what(self) == what(other)
     }
 }
 
@@ -47,11 +52,136 @@ fn cut(text: &str, from: usize, to: usize) -> String {
 /// The parts of the page an editor reads: where each starts, and what it reads.
 pub type Parts = [(usize, String)];
 
+/// One answer of the editor's that the writer has not yet given one to.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    /// The words it was about when they were read: a part, or whole lines of the page. Its places
+    /// are counted in these. It stands for as long as they do.
+    about: String,
+    found: Suggestion,
+    /// For what would go to another place, the lines it would stand before, or the end.
+    to: Option<Goes>,
+    /// It is an answer to what the writer asked.
+    asked: bool,
+}
+
+#[derive(Clone, Debug)]
+enum Goes {
+    Before(String),
+    Last,
+}
+
+impl Edit {
+    /// About one part, as it read.
+    pub fn of(part: String, found: Suggestion) -> Self {
+        Self { about: part, found, to: None, asked: false }
+    }
+
+    /// An answer about a page as it read: its places are counted from the start of that.
+    pub fn answer(page: &str, mut found: Suggestion, to: Option<usize>) -> Option<Self> {
+        let chars: Vec<char> = page.chars().collect();
+        if found.start >= found.end || found.end > chars.len() {
+            return None;
+        }
+        let (from, end) = lines(&chars, found.start, found.end);
+        (found.start, found.end) = (found.start - from, found.end - from);
+        let to = to.map(|to| if to >= long(page.trim_end()) { Goes::Last } else {
+            let (from, end) = lines(&chars, to, to);
+            // It starts at the very place, however much more has to be told to know it again.
+            if from == to { Goes::Before(chars[from..end].iter().collect()) } else { Goes::Before(chars[to..].iter().collect()) }
+        });
+        Some(Self { about: chars[from..end].iter().collect(), found, to, asked: true })
+    }
+
+    fn was(&self) -> String {
+        cut(&self.about, self.found.start, self.found.end)
+    }
+
+    /// Where on the page it is about, if it still is.
+    fn stands(&self, page: &Page) -> Option<Offer> {
+        let at = if self.asked { page.line(&self.about)? } else { page.parts.iter().find(|(_, text)| *text == self.about)?.0 };
+        let to = match &self.to {
+            None => None,
+            Some(Goes::Last) => Some(page.long),
+            Some(Goes::Before(lines)) => Some(page.line(lines)?),
+        };
+        let s = &self.found;
+        Some(Offer { start: at + s.start, end: at + s.end, was: self.was(), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited, asked: self.asked, to })
+    }
+}
+
+/// The whole lines around some characters, and more of them until they are found in one place
+/// alone.
+fn lines(page: &[char], start: usize, end: usize) -> (usize, usize) {
+    let back = |at: usize| page[..at].iter().rposition(|c| *c == '\n').map_or(0, |n| n + 1);
+    let on = |at: usize| page[at..].iter().position(|c| *c == '\n').map_or(page.len(), |n| at + n);
+    let (mut from, mut to) = (back(start), on(end));
+    let once = |from: usize, to: usize| {
+        let mut all = (0..=page.len() - (to - from)).filter(|at| page[*at..at + to - from] == page[from..to]);
+        all.next().is_some() && all.next().is_none()
+    };
+    while !once(from, to) && (from > 0 || to < page.len()) {
+        // On before back: the place something goes to is where its lines begin.
+        if to < page.len() { to = on(to + 1) } else { from = back(from - 1) }
+    }
+    (from, to)
+}
+
+/// The page as it stands.
+pub struct Page<'a> {
+    pub text: &'a str,
+    pub parts: &'a Parts,
+    /// Where the writing on it ends.
+    long: usize,
+}
+
+impl<'a> Page<'a> {
+    pub fn new(text: &'a str, parts: &'a Parts) -> Self {
+        Self { text, parts, long: long(text.trim_end()) }
+    }
+
+    /// Where these whole lines stand.
+    fn line(&self, lines: &str) -> Option<usize> {
+        let whole = |at: usize| (at == 0 || self.text[..at].ends_with('\n')) && (at + lines.len() == self.text.len() || self.text[at + lines.len()..].starts_with('\n'));
+        self.text.match_indices(lines).map(|(at, _)| at).find(|at| whole(*at)).map(|at| long(&self.text[..at]))
+    }
+}
+
+/// The page with an answer taken: other words, none, or a paragraph in another place.
+pub fn with(page: &str, now: &Offer, offer: &str) -> String {
+    let (before, was, after) = (cut(page, 0, now.start), cut(page, now.start, now.end), cut(page, now.end, usize::MAX));
+    if let Some(to) = now.to {
+        let rest = without(&before, &after);
+        // Counted in what is left when it is gone.
+        let to = if to > now.start { to.saturating_sub(long(page.trim_end()) - long(rest.trim_end())) } else { to };
+        let (above, below) = (cut(&rest, 0, to), cut(&rest, to, usize::MAX));
+        let (above, below) = (above.trim_end_matches('\n'), below.trim_start_matches('\n'));
+        return [above, was.trim_matches('\n'), below].into_iter().filter(|p| !p.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
+    }
+    if offer.is_empty() { without(&before, &after) } else { before + offer + &after }
+}
+
+/// What stood on both sides of some words that are gone.
+fn without(before: &str, after: &str) -> String {
+    let (opens, ends) = (before.is_empty() || before.ends_with('\n'), after.is_empty() || after.starts_with('\n'));
+    if opens && ends {
+        // All of a paragraph, and the empty line it had.
+        let (before, after) = (before.trim_end_matches('\n'), after.trim_start_matches('\n'));
+        return if before.is_empty() || after.is_empty() { format!("{before}{after}") } else { format!("{before}\n\n{after}") };
+    }
+    if opens || before.ends_with(' ') && after.starts_with(' ') {
+        return before.to_string() + after.trim_start_matches(' ');
+    }
+    if ends || after.starts_with(['.', ',', ';', ':', '!', '?']) {
+        return before.trim_end_matches(' ').to_string() + after;
+    }
+    before.to_string() + after
+}
+
 #[derive(Default)]
 pub struct Offering {
-    /// What the editor suggested and the writer has not yet answered, each with the part it is
-    /// about as that read.
-    editing: Vec<(String, Suggestion)>,
+    /// What the editor said and the writer has not yet answered.
+    editing: Vec<Edit>,
     /// Words the writer said to keep, and suggestions turned down, for as long as the window is
     /// open.
     mine: HashSet<String>,
@@ -93,22 +223,28 @@ impl Offering {
         self.read.extend(parts.map(String::from));
     }
 
-    /// The editor suggested these, each about a part as it read. They come after the ones that
-    /// are not yet answered. If they were asked for, the first of them is offered at once.
-    pub fn suggested(&mut self, all: Vec<(String, Suggestion)>, asked: bool) {
-        for (part, one) in all {
-            let over = self.editing.iter().any(|(of, s)| *of == part && s.start < one.end && one.start < s.end);
-            let turned = (cut(&part, one.start, one.end), one.offers.clone());
-            if !over && !self.refused.contains(&turned) {
-                self.editing.push((part, one));
+    /// The editor said these. They come after the ones that are not yet answered. If they were
+    /// asked for, the first of them is offered at once.
+    pub fn suggested(&mut self, all: Vec<Edit>, asked: bool) {
+        let answers = all.iter().any(|e| e.asked);
+        for one in all {
+            let turned = (one.was(), one.found.offers.clone());
+            if one.asked {
+                // Asked about once more, it may be said once more. It is offered in place of what
+                // the editor said of these words by itself.
+                self.refused.remove(&turned);
+                self.editing.retain(|e| e.about != one.about || e.asked && (e.to.is_some() != one.to.is_some() || !over(e, &one)));
+                self.editing.push(one);
+            } else if !self.refused.contains(&turned) && !self.editing.iter().any(|e| e.about == one.about && over(e, &one)) {
+                self.editing.push(one);
             }
         }
-        if asked && !self.shown.as_ref().is_some_and(|(o, _)| o.kind == Kind::Edited) {
+        if asked && !self.shown.as_ref().is_some_and(|(o, _)| o.kind == Kind::Edited && (o.asked || !answers)) {
             (self.shown, self.wanted) = (None, true);
         }
     }
 
-    /// Whether the editor has suggested something that is not yet answered.
+    /// Whether the editor has said something that is not yet answered.
     pub fn any(&self) -> bool {
         !self.editing.is_empty()
     }
@@ -124,31 +260,37 @@ impl Offering {
     /// The writer keeps the words as they are.
     pub fn keep(&mut self) {
         let Some((offer, _)) = self.shown.take() else { return };
-        if offer.kind == Kind::Edited {
+        if offer.kind != Kind::Edited {
+            self.mine.insert(offer.was);
+        } else if offer.to.is_some() {
+            self.editing.retain(|e| !(e.to.is_some() && e.was() == offer.was));
+        } else {
             self.refused.insert((offer.was, offer.offers));
             let refused = &self.refused;
-            self.editing.retain(|(part, s)| !refused.contains(&(cut(part, s.start, s.end), s.offers.clone())));
-        } else {
-            self.mine.insert(offer.was);
+            self.editing.retain(|e| e.to.is_some() || !refused.contains(&(e.was(), e.found.offers.clone())));
         }
     }
 
-    /// The writer takes what is offered. If it is the editor's, its others about the same part are
-    /// about the part as it reads with it.
+    /// The writer takes what is offered. If it is the editor's, its others about the same words
+    /// are about them as they read with it.
     pub fn take(&mut self, offer: &str) {
-        let Some((taken, part)) = self.shown.take() else { return };
+        let Some((taken, _)) = self.shown.take() else { return };
         if taken.kind != Kind::Edited {
             return;
         }
-        let Some(at) = self.editing.iter().position(|(of, s)| *of == part && cut(of, s.start, s.end) == taken.was && s.offers == taken.offers && s.why == taken.why) else { return };
-        let (_, taken) = self.editing.remove(at);
-        let now = cut(&part, 0, taken.start) + offer + &cut(&part, taken.end, usize::MAX);
-        self.editing.retain(|(of, s)| *of != part || s.end <= taken.start || s.start >= taken.end);
-        for (of, s) in self.editing.iter_mut().filter(|(of, _)| *of == part) {
-            of.clone_from(&now);
-            if s.start >= taken.end {
-                (s.start, s.end) = (s.start + long(offer) + taken.start - taken.end, s.end + long(offer) + taken.start - taken.end);
-            }
+        let same = |e: &Edit| e.asked == taken.asked && e.to.is_some() == taken.to.is_some() && e.was() == taken.was && e.found.offers == taken.offers && e.found.why == taken.why;
+        let Some(at) = self.editing.iter().position(same) else { return };
+        let one = self.editing.remove(at);
+        if one.to.is_some() {
+            return; // its words read as they did
+        }
+        let (start, end) = (one.found.start, one.found.end);
+        let now = cut(&one.about, 0, start) + offer + &cut(&one.about, end, usize::MAX);
+        self.editing.retain(|e| e.about != one.about || e.to.is_some() || !over(e, &one));
+        for e in self.editing.iter_mut().filter(|e| e.about == one.about) {
+            e.about.clone_from(&now);
+            let by = |place: usize| if place >= end { place + long(offer) + start - end } else { place };
+            (e.found.start, e.found.end) = (by(e.found.start), by(e.found.end));
         }
         self.read.insert(now);
     }
@@ -156,14 +298,11 @@ impl Offering {
     /// What to offer now, with the page as it stands and what the checker found in it. What is
     /// shown stays for as long as it stands. If not, the next one: first in the part that is
     /// written in, the editor's before the checker's, and then anywhere.
-    pub fn settle(&mut self, parts: &Parts, found: &[Offer], from: From, cursor: usize) -> Option<Offer> {
-        self.editing.retain(|(of, _)| parts.iter().any(|(_, text)| text == of));
-        let part = |place: usize| parts.iter().find(|(at, text)| (*at..=at + long(text)).contains(&place));
+    pub fn settle(&mut self, page: &Page, found: &[Offer], from: From, cursor: usize) -> Option<Offer> {
+        self.editing.retain(|e| e.stands(page).is_some());
+        let part = |place: usize| page.parts.iter().find(|(at, text)| (*at..=at + long(text)).contains(&place));
         let within = |place: usize| part(place).map(|(_, text)| text.clone()).unwrap_or_default();
-        let edits: Vec<Offer> = self.editing.iter().filter_map(|(of, s)| {
-            let at = parts.iter().find(|(_, text)| text == of)?.0;
-            Some(Offer { start: at + s.start, end: at + s.end, was: cut(of, s.start, s.end), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited })
-        }).collect();
+        let edits: Vec<Offer> = self.editing.iter().filter_map(|e| e.stands(page)).collect();
         let found: Vec<Offer> = found.iter().filter(|o| !self.mine.contains(&o.was)).cloned().collect();
         if let Some((old, of)) = &self.shown {
             let again = edits.iter().chain(&found).filter(|o| o.same(old) && within(o.start) == *of);
@@ -182,11 +321,19 @@ impl Offering {
             From::After(place) => all.iter().filter(|o| o.start >= place).min_by_key(|o| o.start).or(all.first()).map(|o| (*o).clone()),
             From::Cursor => all.iter().min_by_key(|o| if cursor < o.start { o.start - cursor } else { cursor.saturating_sub(o.end) }).map(|o| (*o).clone()),
         };
-        let asked = if std::mem::take(&mut self.wanted) { next(edits.iter().collect()) } else { None };
+        // What was asked for is answered first, from the top.
+        let first = |all: &mut dyn Iterator<Item = &Offer>| all.min_by_key(|o| o.start).cloned();
+        let asked = first(&mut edits.iter().filter(|o| o.asked)).or_else(|| if self.wanted { next(edits.iter().collect()) } else { None });
+        self.wanted = false;
         let now = asked.or_else(|| next(edits.iter().filter(near).collect())).or_else(|| next(found.iter().filter(near).collect())).or_else(|| next(edits.iter().collect())).or_else(|| next(found.iter().collect()));
         self.shown = now.clone().map(|o| (o.clone(), within(o.start)));
         now
     }
+}
+
+/// Whether two are about some of the same words.
+fn over(a: &Edit, b: &Edit) -> bool {
+    a.found.start < b.found.end && b.found.start < a.found.end
 }
 
 #[cfg(test)]
@@ -198,20 +345,20 @@ mod tests {
     }
 
     fn found(start: usize, was: &str) -> Offer {
-        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand }
+        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, asked: false, to: None }
     }
 
     #[test]
     fn what_is_offered_first_is_what_is_nearest_and_then_the_next() {
         let parts = [(0, "teh one and teh two and teh end".to_string())];
         let all = [found(0, "teh"), found(12, "teh"), found(24, "teh")];
-        let at = |from, cursor| Offering::default().settle(&parts, &all, from, cursor).map(|o| o.start);
+        let at = |from, cursor| Offering::default().settle(&Page::new(&parts[0].1, &parts), &all, from, cursor).map(|o| o.start);
         assert_eq!(at(From::Cursor, 0), Some(0));
         assert_eq!(at(From::Cursor, 14), Some(12));
         assert_eq!(at(From::Cursor, 31), Some(24));
         assert_eq!(at(From::After(3), 0), Some(12));
         assert_eq!(at(From::After(28), 0), Some(0));
-        assert_eq!(Offering::default().settle(&parts, &[], From::Cursor, 0), None);
+        assert_eq!(Offering::default().settle(&Page::new(&parts[0].1, &parts), &[], From::Cursor, 0), None);
     }
 
     #[test]
@@ -220,14 +367,75 @@ mod tests {
         let mut o = Offering::default();
         let parts = |text: &str| vec![(10, text.to_string())];
         o.open(&parts(text));
-        o.suggested(vec![(text.into(), suggestion(13, 21, "used")), (text.into(), suggestion(33, 41, "spent")), (text.into(), suggestion(17, 25, "no"))], false);
+        o.suggested([(13, 21, "used"), (33, 41, "spent"), (17, 25, "no")].map(|(from, to, offer)| Edit::of(text.into(), suggestion(from, to, offer))).into(), false);
         assert_eq!(o.editing.len(), 2, "two about the same words");
-        assert_eq!(o.settle(&parts(text), &[], From::Cursor, 10).unwrap().start, 23);
+        assert_eq!(o.settle(&Page::new(text, &parts(text)), &[], From::Cursor, 10).unwrap().start, 23);
         o.take("used");
         let now = "The lira was used and it was utilised again.";
         assert!(!o.unread(&parts(now)), "its own words are not read again");
-        let next = o.settle(&parts(now), &[], From::After(27), 10).unwrap();
+        let next = o.settle(&Page::new(now, &parts(now)), &[], From::After(27), 10).unwrap();
         assert_eq!((next.start, next.was.as_str()), (39, "utilised"));
+    }
+
+    const PAGE: &str = "# A plan\n\nWe walk in the rain.\n\nWe meet on Friday, again.\n\n## Rain\n\nIt was warm.\n";
+
+    fn place(words: &str) -> usize {
+        long(&PAGE[..PAGE.find(words).unwrap()])
+    }
+
+    /// What the page reads when an answer about these words is taken.
+    fn taken(words: &str, to: Option<usize>, offer: &str) -> String {
+        let start = place(words);
+        let mut o = Offering::default();
+        let parts = [(place("We walk"), "We walk in the rain.".to_string())];
+        let offers = if to.is_some() { vec![] } else { vec![offer.to_string()] };
+        o.suggested(vec![Edit::answer(PAGE, Suggestion { offers, ..suggestion(start, start + long(words), "") }, to).unwrap()], true);
+        let now = o.settle(&Page::new(PAGE, &parts), &[], From::Cursor, 0).unwrap();
+        assert_eq!((now.was.as_str(), now.asked, now.to), (words, true, to));
+        with(PAGE, &now, offer)
+    }
+
+    #[test]
+    fn an_answer_puts_other_words_there_or_none_or_moves_a_paragraph() {
+        assert_eq!(taken("walk in the rain", None, "get wet"), PAGE.replace("walk in the rain", "get wet"));
+        assert_eq!(taken(", again", None, ""), PAGE.replace(", again", ""));
+        assert_eq!(taken("on Friday, ", None, ""), PAGE.replace("on Friday, ", ""));
+        assert_eq!(taken("We meet on ", None, ""), PAGE.replace("We meet on ", ""));
+        assert_eq!(taken("We meet on Friday, again.", None, ""), PAGE.replace("We meet on Friday, again.\n\n", ""));
+        assert_eq!(taken("We meet on Friday, again.\n\n## Rain", None, "And"), PAGE.replace("We meet on Friday, again.\n\n## Rain", "And"));
+        let (one, two) = ("We walk in the rain.\n\n", "We meet on Friday, again.\n\n");
+        assert_eq!(taken(two.trim(), Some(place(one.trim())), ""), PAGE.replace(two, "").replace(one, &(two.to_string() + one)));
+        assert_eq!(taken(one.trim(), Some(place("## Rain")), ""), PAGE.replace(one, "").replace(two, &(two.to_string() + one)));
+        let last = "# A plan\n\nWe meet on Friday, again.\n\n## Rain\n\nIt was warm.\n\nWe walk in the rain.";
+        assert_eq!(taken(one.trim(), Some(long(PAGE.trim_end())), ""), last);
+    }
+
+    #[test]
+    fn words_that_stand_twice_are_the_ones_that_were_asked_about() {
+        let page = "Again.\n\nOne.\n\nAgain.\n\nTwo.";
+        let one = Edit::answer(page, suggestion(14, 20, "Once more."), None).unwrap();
+        let parts = [(0, "Again.".to_string()), (8, "One.".into()), (14, "Again.".into()), (22, "Two.".into())];
+        assert_eq!(one.stands(&Page::new(page, &parts)).unwrap().start, 14);
+        // Something is written above it: it is found where it stands now.
+        let page = format!("New.\n\n{page}");
+        assert_eq!(one.stands(&Page::new(&page, &[])).unwrap().start, 20);
+        assert!(one.stands(&Page::new(&page.replace("Two", "2"), &[])).is_none());
+        assert!(Edit::answer("Short.", suggestion(3, 90, ""), None).is_none());
+    }
+
+    #[test]
+    fn a_paragraph_that_was_changed_can_still_be_moved() {
+        let start = place("We walk");
+        let mut o = Offering::default();
+        let change = Edit::answer(PAGE, suggestion(start, start + 20, "We got wet."), None).unwrap();
+        let up = Edit::answer(PAGE, Suggestion { offers: vec![], ..suggestion(start, start + 20, "") }, Some(long(PAGE.trim_end()))).unwrap();
+        o.suggested(vec![change, up], true);
+        let now = o.settle(&Page::new(PAGE, &[]), &[], From::Cursor, 0).unwrap();
+        o.take("We got wet.");
+        let page = with(PAGE, &now, "We got wet.");
+        let now = o.settle(&Page::new(&page, &[]), &[], From::Cursor, 0).unwrap();
+        assert_eq!((now.was.as_str(), now.to.is_some()), ("We got wet.", true));
+        assert!(with(&page, &now, "").ends_with("It was warm.\n\nWe got wet."));
     }
 
     struct Dice(u64);
@@ -263,7 +471,7 @@ mod tests {
             for step in 0..60 {
                 let parts = laid(&texts);
                 let mut writer = true;
-                match dice.roll(9) {
+                match dice.roll(10) {
                     0 | 1 => {
                         // Types in a part.
                         let p = dice.roll(3);
@@ -282,14 +490,20 @@ mod tests {
                         from = From::After(now.end);
                     },
                     4 => if let Some(now) = &shown {
-                        let p = parts.iter().position(|(at, t)| (*at..=at + long(t)).contains(&now.start)).unwrap();
-                        let (at, text) = &parts[p];
                         fresh += 1;
-                        let offer = format!("{}{fresh}", now.offers[0]);
-                        texts[p] = cut(text, 0, now.start - at) + &offer + &cut(text, now.end - at, usize::MAX);
+                        let offer = now.offers.first().map_or(String::new(), |offer| format!("{offer}{fresh}"));
+                        let page = with(&texts.join("\n\n"), now, &offer);
+                        let before = std::mem::replace(&mut texts, page.split("\n\n").map(String::from).collect());
+                        assert_eq!(texts.len(), 3, "{page}");
+                        if now.to.is_some() {
+                            let sorted = |all: &[String]| { let mut all = all.to_vec(); all.sort(); all };
+                            assert_eq!(sorted(&before), sorted(&texts), "a move changes no word");
+                        }
                         o.take(&offer);
                         if now.kind == Kind::Edited {
-                            sent.insert(texts[p].clone());
+                            // As the window does.
+                            o.sent(texts.iter().filter(|t| !before.contains(t)).map(String::as_str));
+                            sent.extend(texts.iter().filter(|t| !before.contains(t)).cloned());
                         }
                         from = From::After(now.start + long(&offer));
                     },
@@ -312,13 +526,23 @@ mod tests {
                             flight = Some(texts.clone());
                         }
                     }
+                    8 => if model {
+                        // Asks about a part, and is answered at once: other words, or another place.
+                        let (at, text) = &parts[dice.roll(3)];
+                        let page = texts.join("\n\n");
+                        let to = [None, Some(parts[dice.roll(3)].0), Some(long(&page))][dice.roll(3)];
+                        let first = text.split(' ').next().map_or(0, long);
+                        let one = if to.is_some() { Suggestion { offers: vec![], ..suggestion(*at, at + long(text), "") } } else { suggestion(*at, at + first, "Bit") };
+                        down.retain(|(was, offers, _)| !(*was == cut(&page, one.start, one.end) && *offers == one.offers));
+                        o.suggested(Edit::answer(&page, one, to).into_iter().collect(), true);
+                    },
                     _ => {
                         writer = false;
                         if let Some(then) = flight.take().filter(|_| model) {
                             let all = then.iter().filter_map(|t| {
                                 let byte = t.find("utilise").or_else(|| t.find("fell"))?;
                                 let start = long(&t[..byte]);
-                                Some((t.clone(), suggestion(start, start + if t[byte..].starts_with('u') { 7 } else { 4 }, "use")))
+                                Some(Edit::of(t.clone(), suggestion(start, start + if t[byte..].starts_with('u') { 7 } else { 4 }, "use")))
                             }).filter(|_| dice.roll(4) > 0).collect();
                             o.suggested(all, false);
                         }
@@ -328,13 +552,14 @@ mod tests {
                 let slips: Vec<Offer> = parts.iter().filter(|(_, t)| looked.contains(t)).flat_map(|(at, t)| {
                     ["teh", "recieve"].iter().filter_map(move |w| t.find(w).map(|i| found(at + long(&t[..i]), w)))
                 }).collect();
-                let now = o.settle(&parts, &slips, from, cursor);
+                let now = o.settle(&Page::new(&texts.join("\n\n"), &parts), &slips, from, cursor);
+                assert!(now.as_ref().is_some_and(|n| n.asked) || !o.editing.iter().any(|e| e.asked), "AnswersFirst");
                 let at = format!("seed {seed}, step {step}: {shown:?} then {now:?}");
                 if let Some(now) = &now {
                     let page = texts.join("\n\n");
                     assert_eq!(cut(&page, now.start, now.end), now.was, "OnlyWhatStands, {at}");
                     let turned = down.iter().any(|(was, offers, edited)| *was == now.was && (!edited || *offers == now.offers) && *edited == (now.kind == Kind::Edited));
-                    assert!(!turned, "TurnedDown, {at}");
+                    assert!(!turned || now.to.is_some(), "TurnedDown, {at}");
                     assert!(model || now.kind != Kind::Edited, "NothingOfItsStays, {at}");
                 }
                 if !writer && shown.is_some() {

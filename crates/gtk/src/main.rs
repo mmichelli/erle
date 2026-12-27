@@ -82,6 +82,8 @@ struct Ui {
     model: Cell<bool>,
     reading: Cell<bool>,
     asked: Cell<bool>,
+    /// What the writer is about to ask, while they write or say it.
+    asking: RefCell<Option<writing::Asking>>,
     read_at: Cell<Option<std::time::Instant>>,
     pausing: Rc<Cell<Option<glib::SourceId>>>,
     /// The recorder, while the microphone is open, and the file it writes.
@@ -211,6 +213,7 @@ impl Ui {
         self.typing.set(false);
         self.findings.borrow_mut().clear();
         self.offered.replace(None);
+        self.asking.replace(None);
         self.head.set_label("");
         self.tools.set_sensitive(false);
         self.outlined.borrow_mut().clear();
@@ -262,8 +265,24 @@ impl Ui {
         self.speak.remove_css_class("live");
         recording.stop();
         let Some(service) = service() else { return };
-        let after = self.before();
         let on = self.clone();
+        if self.asking.borrow().is_some() {
+            // It is about the page, and not in it.
+            glib::spawn_future_local(async move {
+                let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| service.words(&wav))).await;
+                match (said, on.asking.borrow().as_ref().map(|a| a.field.clone())) {
+                    (Ok(Ok(said)), Some(field)) if !said.is_empty() => {
+                        field.set_text(format!("{} {said}", field.text()).trim());
+                        on.send();
+                    }
+                    (Ok(Err(why)), _) => on.say(&why),
+                    (_, None) => {}
+                    _ => on.say("Nothing was heard"),
+                }
+            });
+            return;
+        }
+        let after = self.before();
         glib::spawn_future_local(async move {
             let said = name.clone();
             let done = gtk::gio::spawn_blocking(move || {
@@ -408,6 +427,7 @@ impl Ui {
             Act::Actions => self.actions(),
             Act::Speak => self.speak(),
             Act::Editor => self.read(true),
+            Act::Ask => self.ask(),
             Act::Order => {
                 // The same page, each line cut where the column ends. The caret stays where it
                 // was, and everything that can be typed or done on the page can be done here.
@@ -680,7 +700,7 @@ fn build(app: &adw::Application) {
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();

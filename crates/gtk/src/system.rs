@@ -166,7 +166,7 @@ headerbar button.on {{ background: {ink}; color: {sheet}; }}
 .files row {{ {aside} min-height: {line20}px; padding: {row}px {INSIDE}px; border-radius: {ROUND}px; }}
 .files row:selected {{ background: {ink}; color: {sheet}; }}
 .seek {{ padding: {JOINED}px {APART}px; }}
-.seek entry {{ {aside} min-height: {BUTTON}px; background: none; outline: none; }}
+.seek entry, .foot entry {{ {aside} min-height: {BUTTON}px; background: none; outline: none; box-shadow: none; }}
 dialog button {{ {press} }}
 dialog button.suggested-action {{ background: {ink}; color: {sheet}; }}
 .keys {{ {aside} font-family: monospace; opacity: 0.7; }}
