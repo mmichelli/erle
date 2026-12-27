@@ -85,9 +85,22 @@ fn pieces(heard: &str) -> Vec<String> {
 
 /// One recording, into the focused window of this machine.
 pub fn say(ears: &dyn Recogniser, cleaner: &dyn Cleaner, keys: &dyn Keys, names: &Table, wav: &Path) -> Option<(String, Landed)> {
-    let written = read(ears, cleaner, names, wav)?;
+    let written = casual(read(ears, cleaner, names, wav)?);
     let landed = keys.put(&written);
     Some((written, landed))
+}
+
+/// The most words that are still a message and not a piece of writing.
+const MESSAGE: usize = 8;
+
+/// What is typed into another window is mostly a message, and one short line of a message ends
+/// without a full stop. What is said into a document or on a walk is writing, and keeps it.
+fn casual(mut written: String) -> String {
+    let line = written.strip_suffix('.').is_some_and(|line| !line.contains(['.', '?', '!', '\n']));
+    if line && written.split_whitespace().count() <= MESSAGE {
+        written.pop();
+    }
+    written
 }
 
 /// The recogniser's request: one file in a form, the shape OpenAI's `/v1/audio/transcriptions` takes.
@@ -96,31 +109,6 @@ pub fn form(boundary: &str, wav: &[u8]) -> Vec<u8> {
     body.extend_from_slice(wav);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     body
-}
-
-const SYSTEM: &str = "You are a text normalizer for speech-to-text transcripts. The input begins with a control line specifying the styling, structure, and context settings; clean the transcript to match those settings and output only the cleaned text.";
-
-/// The cleaner's request, for ollama's `/api/generate`.
-///
-/// The empty thinking block is written by hand. The model's file carries a template that opens a
-/// `<think>` block, the model was trained with thinking off, and asking for it to be off does not
-/// change the template: the model answers with nothing, and no error anywhere.
-pub fn cleaning(model: &str, style: &str, heard: &str) -> serde_json::Value {
-    let prompt = format!(
-        "<|im_start|>system\n{SYSTEM}<|im_end|>\n<|im_start|>user\n[Styling: {style}] [Structure: prose] [Context: general]\n{heard}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
-    );
-    serde_json::json!({
-        "model": model, "stream": false, "raw": true, "prompt": prompt, "keep_alive": "30m",
-        "options": {"temperature": 0, "num_predict": 1024, "stop": ["<|im_end|>"]},
-    })
-}
-
-/// The cleaner's answer. One that ran out of room is no answer: the end of it is missing.
-pub fn answered(answer: &serde_json::Value) -> Result<String, String> {
-    if answer["done_reason"] == "length" {
-        return Err("the answer was cut short".into());
-    }
-    Ok(answer["response"].as_str().unwrap_or("").trim().to_string())
 }
 
 #[cfg(test)]
@@ -165,9 +153,17 @@ mod tests {
     fn heard_then_cleaned_then_typed() {
         let board = Board(Mutex::new(Vec::new()));
         let (written, landed) = say(&Ears(Some("um hello there")), &Clean::new(Some("Hello there.")), &board, &Table::default(), wav()).unwrap();
-        assert_eq!(written, "Hello there.");
+        assert_eq!(written, "Hello there");
         assert_eq!(landed, Landed::Typed("wtype".into()));
-        assert_eq!(*board.0.lock().unwrap(), ["Hello there."]);
+        assert_eq!(*board.0.lock().unwrap(), ["Hello there"]);
+    }
+
+    #[test]
+    fn only_a_short_line_loses_its_full_stop() {
+        assert_eq!(casual("On my way.".into()), "On my way");
+        for stays in ["Are you there?", "Yes. On my way.", "Well...", "One two three four five six seven eight nine.", "The first.\nThe second.", ""] {
+            assert_eq!(casual(stays.into()), stays);
+        }
     }
 
     #[test]
@@ -178,13 +174,6 @@ mod tests {
             assert_eq!(written, "um hello there");
         }
         assert_eq!(board.0.lock().unwrap().len(), 3);
-    }
-
-    #[test]
-    fn an_answer_that_was_cut_short_is_no_answer() {
-        let ask = |why: &str| answered(&serde_json::json!({"response": " Hello there. ", "done_reason": why}));
-        assert_eq!(ask("stop").unwrap(), "Hello there.");
-        assert!(ask("length").is_err());
     }
 
     /// Takes a few hundred words, as the real one does, and leaves out the rest.
@@ -272,13 +261,4 @@ mod tests {
         assert!(text.contains("\r\n\r\nRIFFdata\r\n--XYZ--\r\n"));
     }
 
-    #[test]
-    fn the_cleaner_is_asked_with_thinking_already_closed() {
-        let ask = cleaning("s1-mini", "semi-formal", "um hello");
-        let prompt = ask["prompt"].as_str().unwrap();
-        assert!(prompt.contains("[Styling: semi-formal] [Structure: prose] [Context: general]\num hello<|im_end|>"));
-        assert!(prompt.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
-        assert_eq!(ask["raw"], true);
-        assert_eq!(ask["stream"], false);
-    }
 }

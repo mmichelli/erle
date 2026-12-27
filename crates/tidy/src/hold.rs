@@ -30,7 +30,7 @@ pub fn hold(words: &[&str], path: &[usize]) -> Vec<bool> {
             }
             _ => {
                 let wrong = (from..to).take_while(|&i| WRONG.contains(&path[i])).count();
-                !replaced(&these[..wrong], &next) || answered(&these[..wrong], &these[wrong..])
+                !replaced(&these[..wrong], &next) || one_and_many(before, &next) || answered(&these[..wrong], &these[wrong..])
             }
         };
         // A sentence that ended was a sentence, unless it is said again.
@@ -138,13 +138,34 @@ fn fillers(before: Option<&str>, words: &[&str], next: Option<&str>, out: &mut [
     }
 }
 
-/// "I'd say no, listen", "scratch that itch": these take nothing back.
+/// Words that look as if they take something back, and do not.
 fn answered(wrong: &[&str], back: &[&str]) -> bool {
-    if matches!(&back.iter().map(|w| bare(w)).collect::<Vec<_>>()[..], [.., a, b] if matches!(&a[..], "scratch" | "strike") && b == "that") && !back.last().is_some_and(|w| w.ends_with([',', '.'])) {
-        return true;
-    }
-    let said = wrong.last().is_some_and(|w| matches!(&bare(w)[..], "say" | "says" | "said" | "saying" | "oh" | "like"));
-    said && back.iter().all(|w| no(w))
+    let Some(last) = wrong.last() else { return false };
+    let (word, paused) = (bare(last), last.ends_with([',', '.', '?', '!', '-']));
+    let starts = |with: &[&str]| back.len() >= with.len() && back.iter().zip(with).all(|(b, w)| bare(b) == *w);
+    // "it will scratch that sofa"
+    let scratches = !paused && does(&word) && (starts(&["scratch"]) || starts(&["strike"]));
+    // "you know the one I mean, the blue one"
+    let the_one = !paused && word == "one" && wrong.iter().rev().nth(1).is_none_or(|w| bare(w) == "the") && starts(&["i", "mean"]);
+    // "I'd say no, listen"
+    let says = matches!(&word[..], "say" | "says" | "said" | "saying" | "oh" | "like") && back.iter().all(|w| no(w));
+    scratches || the_one || says
+}
+
+/// A word that wants a verb after it.
+fn does(word: &str) -> bool {
+    word.ends_with("n't")
+        || word.ends_with("'ll")
+        || matches!(
+            word,
+            "will" | "would" | "can" | "could" | "should" | "may" | "might" | "must" | "to" | "not" | "never" | "always" | "please" | "i" | "you" | "we" | "they" | "and" | "or" | "just" | "let's"
+        )
+}
+
+/// "a son, no daughters": "a" does not go with what would come after it, so nothing was replaced.
+fn one_and_many(before: Option<&str>, next: &[&str]) -> bool {
+    let many = |w: &str| w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("is");
+    before.is_some_and(|b| matches!(&bare(b)[..], "a" | "an")) && next.first().is_some_and(|w| many(&bare(w)))
 }
 
 /// "not March, sorry, April" loses its "not" unless what comes instead has one. And a number is
@@ -228,6 +249,11 @@ mod tests {
         assert_eq!(held("That/r that he said"), "That that he said");
         assert_eq!(held("the/r the lira"), "the lira");
         assert_eq!(held("Please/w scratch/c that/c itch"), "Please scratch that itch");
+        assert_eq!(held("The cat will/w scratch/c that/c sofa"), "The cat will scratch that sofa");
+        assert_eq!(held("We ship Monday/w scratch/c that/c Tuesday."), "We ship Tuesday.");
+        assert_eq!(held("You know the/w one/w I/c mean/c the blue one"), "You know the one I mean the blue one");
+        assert_eq!(held("She had a son/w no/c daughters"), "She had a son no daughters");
+        assert_eq!(held("He bought a car/w no/c van"), "He bought a van");
         assert_eq!(held("I/r was/r going,/r um,/f to say it"), "I was going, to say it");
         assert_eq!(held("you,/r you've known"), "you've known");
         assert_eq!(held("mo-,/r more of it"), "more of it");

@@ -20,6 +20,8 @@ pub struct Marks {
 const MARKS: [Option<&str>; 5] = [None, Some(""), Some(","), Some("."), Some("?")];
 const ALL: usize = 9;
 const LEFT: usize = 64;
+/// How likely a mark has to be to stand where only an "um" went.
+const SURE: f64 = 0.9;
 
 impl Marks {
     pub fn new(weights: Weights, mark: f64, case: f64) -> Result<Marks, String> {
@@ -93,6 +95,11 @@ impl Marks {
             })
             .collect();
         // Where words went, the mark that was there says little, so the likeliest one is taken.
+        let um = |w: &str| matches!(&bare(w)[..], "um" | "uh" | "er" | "erm" | "ah" | "hmm");
+        if word.ends_with(',') && words[between.clone()].iter().all(|w| um(w)) && !matches!(sure(&scores, SURE), 2..=4) {
+            // "going, um, to say it": the pause went with the "um" here too.
+            return Some("");
+        }
         MARKS.get(sure(&scores, if seam && has { 0.0 } else { self.mark })).copied().flatten()
     }
 

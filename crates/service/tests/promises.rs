@@ -15,6 +15,8 @@ use tower::ServiceExt;
 const SAID: &str = "um i met ingred in march";
 const CLEANED: &str = "I met Inga in March.";
 const WRITTEN: &str = "I met Ingrid in March.";
+/// The same, typed into a window: a short line of a message ends without a full stop.
+const TYPED: &str = "I met Ingrid in March";
 
 /// Everything that happened around one service.
 #[derive(Default)]
@@ -252,8 +254,8 @@ async fn say_types_here() {
     let d = desk(Setup::default());
     let (code, body) = d.post("/say", Some("right"), clip()).await;
     assert_eq!(code, StatusCode::OK);
-    assert_eq!(body, serde_json::json!({ "text": WRITTEN }).to_string());
-    assert_eq!(d.typed(), [WRITTEN]);
+    assert_eq!(body, serde_json::json!({ "text": TYPED }).to_string());
+    assert_eq!(d.typed(), [TYPED]);
     assert!(d.seen.asked.lock().unwrap().is_empty());
 }
 
@@ -320,7 +322,7 @@ async fn a_cleaner_that_does_not_answer_does_not_lose_the_words() {
 async fn words_on_the_clipboard_are_still_answered() {
     let d = desk(Setup { landing: Landed::Clipboard, ..Setup::default() });
     let (_, body) = d.post("/say", Some("right"), clip()).await;
-    assert!(body.contains(WRITTEN));
+    assert_eq!(body, serde_json::json!({ "text": TYPED }).to_string());
     assert_eq!(d.recordings(), 0);
 }
 
@@ -401,7 +403,7 @@ async fn a_name_the_cleaner_rewrote_is_spelled_from_the_table() {
     // The recogniser heard "ingred", the cleaner made it "Inga", and the table has both.
     let d = desk(Setup::default());
     d.post("/say", Some("right"), clip()).await;
-    assert_eq!(d.typed(), [WRITTEN]);
+    assert_eq!(d.typed(), [TYPED]);
 }
 
 #[tokio::test]
