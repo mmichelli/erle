@@ -86,8 +86,7 @@ FOLLOW = [
   "    /\\ there' = look.m /\\ base' = Agreed(look.m)", {"NothingLost"}),
  ("where both changed, the server's words win", "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(look.o) /\\ pc' = \"there\"",
   "       THEN here' = look.o /\\ base' = Agreed(look.o) /\\ pc' = \"idle\"", {"NothingLost"}),
- ("with no memory of what they were, what only one side has is dropped", "Was(mine, other) == IF base.known THEN base.text ELSE mine \\cap other",
-  "Was(mine, other) == IF base.known THEN base.text ELSE mine \\cup other", {"NothingLost"}),
+ ("with no memory of what they were, what only one side has is dropped", "ELSE here \\cap there]", "ELSE here \\cup there]", {"NothingLost"}),
  ("what was cut on one side comes back from the other", "    {x \\in mine \\cup other : (x \\in mine /\\ x \\in other) \\/ (x \\in mine /\\ x \\notin was) \\/ (x \\in other /\\ x \\notin was)}",
   "    mine \\cup other", {"CutStaysCut"}),
  ("what was written here only is taken as agreed", "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(look.o) /\\ pc' = \"there\"",
@@ -99,6 +98,18 @@ FOLLOW = [
  ("a note is taken away though it was written in since", "    /\\ IF base.known /\\ look.m = base.text\n", "    /\\ IF base.known\n", {"NothingLost"}),
  ("a note nobody agreed on is taken for one taken away", "    /\\ IF base.known /\\ look.o = base.text\n", "    /\\ IF TRUE\n", {"NothingLost"}),
  ("it is taken away over what was typed since the look", "THEN /\\ IF there = look.o THEN there' = Away /\\ base' = None ELSE UNCHANGED <<there, base>>", "THEN /\\ there' = Away /\\ base' = None", {"NothingLost"}),
+ ("what was sent and not answered is not remembered", "    /\\ sent' = Agreed(text)\n    /\\ UNCHANGED <<here, base, look, typed, gone, cut, fresh, cuts, taken, stays, unsure>>",
+  "    /\\ UNCHANGED <<here, base, look, typed, gone, cut, fresh, cuts, taken, stays, unsure, sent>>", {"CutStaysCut", "TakenStays"}),
+ ("what was sent is taken as agreed though it did not arrive", "base' = (IF Pending THEN sent ELSE base) /\\ sent' = (IF Pending THEN None ELSE sent)",
+  "base' = (IF sent.known THEN sent ELSE base) /\\ sent' = None", {"NothingLost", "CutStaysCut"}),
+]
+
+WHOSE = [
+ ("the server's word is taken over what is known here", "Received(text, mine, other) == [text |-> text, knows |-> (mine.knows \\cup other.knows) \\cap text]",
+  "Received(text, mine, other) == [text |-> text, knows |-> ((mine.knows \\ other.text) \\cup other.knows) \\cap text]", {"NotForgotten", "TheSameCount"}),
+ ("a note that reads the same on both is left alone, whatever each knows", "here' = (IF m = o \\/ now # m", "here' = (IF now # m", {"TheSameCount", "NotByMistake"}),
+ ("the server is not told", "there' = (IF m = o \\/ now # o THEN Received(now, there, here)", "there' = (IF now # o THEN Received(now, there, there)", {"TheSameCount", "NotByMistake"}),
+ ("what comes from elsewhere is by hand", "THEN Received(now, here, there) ELSE here)", "THEN Received(now, here, here) ELSE here)", {"TheSameCount", "NotByMistake"}),
 ]
 
 def run(jar, d, name="Erle"):
@@ -125,7 +136,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Whose", WHOSE))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.

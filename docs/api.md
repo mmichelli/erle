@@ -114,8 +114,8 @@ what each changed since they last agreed is kept, and where both changed the sam
 stand. A new note goes to the other side. A note deleted or renamed on one side goes to `.trash`
 on the other, unless it was written in there since: then it comes back. If more than half the
 notes are gone at once, and not there under other names, they come back too. Every note travels: documents, the style sheet, the editor's brief, templates
-and what was heard on walks. Whose words each part is goes with a document; undo does
-not. Hidden folders stay where they are. The address is asked over plain HTTP, as inside a VPN.
+and what was heard on walks. Whose words each part is goes with a document, and each
+side learns what the other knows about it; undo does not travel. Hidden folders stay where they are. The address is asked over plain HTTP, as inside a VPN.
 
 ## Other
 

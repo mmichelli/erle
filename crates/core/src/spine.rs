@@ -25,6 +25,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// What is known about the same words in two places. By hand is also what is said of words
+    /// nobody knows about, so anything else is better known; and the editor's words are not
+    /// called the writer's by either.
+    fn surer(self, other: Kind) -> Kind {
+        let known = |kind| [Kind::Hand, Kind::Said, Kind::Repaired, Kind::Edited].iter().position(|k| *k == kind);
+        if known(other) > known(self) { other } else { self }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Kind::Said => "said",
@@ -267,8 +275,16 @@ impl Spine {
 
     /// The note as it came from another computer, which knew whose the parts were as in `theirs`.
     /// A part that stands there or here as it was is whose it was; the rest is by hand. Undo does
-    /// not go past this, as it does not go past any change made elsewhere.
+    /// not go past this, as it does not go past any change made elsewhere. `spec/Whose.tla`.
     pub fn received(&self, markdown: &str, theirs: &Spine) -> Spine {
+        // By its words, and not by which part it is: brought together, one may stand twice.
+        let whose = |text: &str| self.blocks.iter().chain(&theirs.blocks).filter(|b| b.text == text).fold(Kind::Hand, |kind, b| kind.surer(b.kind));
+        if self.markdown() == markdown {
+            // The words are the same: only what is known about them may be more.
+            let mut next = self.clone();
+            next.blocks.iter_mut().for_each(|b| b.kind = whose(&b.text));
+            return next;
+        }
         let (lead, read) = read(markdown);
         let (mut there, mut here) = (theirs.blocks.clone(), self.blocks.clone());
         let mut next = self.next.max(theirs.next);
@@ -282,22 +298,26 @@ impl Spine {
             .map(|(level, text, gap)| {
                 let was = here.iter().position(|b| b.text == text).map(|at| here.remove(at));
                 changed += usize::from(was.is_none());
-                let (id, kind) = match (there.iter().position(|b| b.text == text), was) {
-                    (Some(at), _) => {
-                        let b = there.remove(at);
-                        (b.id, b.kind)
-                    }
+                let id = match (there.iter().position(|b| b.text == text), was) {
+                    (Some(at), _) => there.remove(at).id,
                     // Its number may be another part's there.
-                    (None, Some(b)) => (if theirs.blocks.iter().any(|t| t.id == b.id) { fresh() } else { b.id }, b.kind),
-                    (None, None) => (fresh(), Kind::Hand),
+                    (None, Some(b)) if theirs.blocks.iter().all(|t| t.id != b.id) => b.id,
+                    _ => fresh(),
                 };
-                Block { id, kind, level, text, gap }
+                Block { id, kind: whose(&text), level, text, gap }
             })
             .collect();
         let mut journal = self.journal.clone();
         journal.iter_mut().for_each(|e| (e.before, e.again) = (None, None));
         journal.push(Entry { line: format!("from another computer: {changed} changed, {} gone", here.len()), before: None, again: None });
         Spine { lead, blocks, next, journal }
+    }
+
+    /// Whether this knows more than `theirs` about whose the parts of a note are that reads the
+    /// same to both.
+    pub fn adds_to(&self, theirs: &Spine) -> bool {
+        let kinds = |spine: &Spine| spine.blocks.iter().map(|b| b.kind).collect::<Vec<_>>();
+        kinds(&theirs.received(&theirs.markdown(), self)) != kinds(theirs)
     }
 
     /// What `keep` wrote. Anything that does not read whole is not read at all.

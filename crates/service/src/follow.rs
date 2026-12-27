@@ -31,7 +31,7 @@ pub struct Listing {
     pub notes: BTreeMap<String, u64>,
 }
 
-/// A note on the server, and whose its parts are, if it is a document it knows.
+/// A note on the server, and whose its parts are if it is a document. An older Erle does not say.
 pub struct Note {
     pub text: String,
     pub marks: Option<Spine>,
@@ -75,6 +75,14 @@ fn common(mine: &str, other: &str) -> String {
     out
 }
 
+fn remember(path: &Path, text: &str) {
+    if std::fs::read_to_string(path).is_ok_and(|was| was == text) {
+        return;
+    }
+    let _ = path.parent().map(std::fs::create_dir_all);
+    let _ = std::fs::write(path, text);
+}
+
 /// A name of its own for this folder, made the first time it is asked for. What two folders
 /// agreed on is worth nothing against a third: a note that is not in it was not taken away.
 fn name_of(root: &Path) -> Option<String> {
@@ -108,13 +116,30 @@ impl Follow {
         self.here.root.join(".erle").join("base").join(format!("{name}.md"))
     }
 
+    /// What was last sent to the server for this note without an answer. If it reads so there the
+    /// next time, it arrived, and that is what the two agreed on.
+    fn sent(&self, name: &str) -> PathBuf {
+        self.here.root.join(".erle").join("sent").join(format!("{name}.md"))
+    }
+
     fn agreed(&self, name: &str, text: &str) {
-        let path = self.base(name);
-        if std::fs::read_to_string(&path).is_ok_and(|was| was == text) {
-            return;
+        remember(&self.base(name), text);
+        let _ = std::fs::remove_file(self.sent(name));
+    }
+
+    /// Write to the server, and what came of it. If no answer comes, what was sent is remembered.
+    fn send(&self, server: &dyn Server, name: &str, was: &str, now: &str) -> Result<bool, String> {
+        remember(&self.sent(name), now);
+        match server.write(name, was, now, self.here.marks(name, now).as_ref())? {
+            Wrote::Down => {
+                self.agreed(name, now);
+                Ok(true)
+            }
+            Wrote::Changed(_) => {
+                let _ = std::fs::remove_file(self.sent(name));
+                Ok(false)
+            }
         }
-        let _ = path.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(path, text);
     }
 
     /// The notes the two folders agreed on. If it was with another folder than this one, none:
@@ -125,8 +150,10 @@ impl Follow {
         if let Some(folder) = folder {
             if std::fs::read_to_string(&with).ok().as_deref() != Some(folder) {
                 self.settled.clear();
-                if base.exists() {
-                    std::fs::remove_dir_all(&base).map_err(|_| "this folder cannot be written in")?;
+                for memory in [&base, &erle.join("sent")] {
+                    if memory.exists() {
+                        std::fs::remove_dir_all(memory).map_err(|_| "this folder cannot be written in")?;
+                    }
                 }
                 std::fs::create_dir_all(&erle).and_then(|()| std::fs::write(&with, folder)).map_err(|_| "this folder cannot be written in")?;
             }
@@ -136,6 +163,7 @@ impl Follow {
 
     fn forget(&self, name: &str) {
         let _ = std::fs::remove_file(self.base(name));
+        let _ = std::fs::remove_file(self.sent(name));
     }
 
     /// Put the server's words in this folder, unless the note was written in here meanwhile.
@@ -167,14 +195,25 @@ impl Follow {
             }
             let (other, theirs) = other.map_or((None, None), |note| (Some(note.text), note.marks));
             let theirs = theirs.as_ref();
+            if let (Some(sent), Some(other)) = (std::fs::read_to_string(self.sent(name)).ok(), other.as_deref()) {
+                if sent == other {
+                    self.agreed(name, &sent);
+                }
+            }
             let base = std::fs::read_to_string(self.base(name)).ok();
             let mut same = false;
             match (mine.as_deref(), other.as_deref()) {
                 (None, None) => self.forget(name),
                 (Some(m), Some(o)) if m == o => {
                     self.agreed(name, m);
-                    if let Some(theirs) = theirs {
-                        self.here.learn(name, theirs);
+                    // Each tells the other what it knows more about whose the words are.
+                    if let (Some(ours), Some(theirs)) = (self.here.marks(name, m), theirs) {
+                        if theirs.adds_to(&ours) {
+                            self.take(name, Some(m), m, Some(theirs));
+                        }
+                        if ours.adds_to(theirs) {
+                            server.write(name, m, m, Some(&ours))?;
+                        }
                     }
                     same = true;
                 }
@@ -194,13 +233,7 @@ impl Follow {
                     }
                 }
                 // Only here: it goes up.
-                (Some(m), None) => match server.write(name, "", m, self.here.marks(name, m).as_ref())? {
-                    Wrote::Down => {
-                        self.agreed(name, m);
-                        done.up += 1;
-                    }
-                    Wrote::Changed(_) => {}
-                },
+                (Some(m), None) => done.up += usize::from(self.send(server, name, "", m)?),
                 // Only there: it comes down.
                 (None, Some(o)) => {
                     if self.take(name, None, o, theirs) {
@@ -216,10 +249,7 @@ impl Follow {
                             done.down += 1;
                         }
                     } else if o == was {
-                        if let Wrote::Down = server.write(name, o, m, self.here.marks(name, m).as_ref())? {
-                            self.agreed(name, m);
-                            done.up += 1;
-                        }
+                        done.up += usize::from(self.send(server, name, o, m)?);
                     } else {
                         // Both changed. Here first, and from then on the server's words are what
                         // was agreed: if it changes again before this arrives, only that is new.
@@ -227,9 +257,7 @@ impl Follow {
                         if self.take(name, Some(m), &both, theirs) {
                             self.agreed(name, o);
                             done.together += 1;
-                            if let Wrote::Down = server.write(name, o, &both, self.here.marks(name, &both).as_ref())? {
-                                self.agreed(name, &both);
-                            }
+                            self.send(server, name, o, &both)?;
                         }
                     }
                 }
@@ -748,6 +776,58 @@ mod tests {
     }
 
     #[test]
+    fn what_was_cut_after_an_answer_was_lost_stays_cut() {
+        /// Does as it is asked, and is not heard.
+        struct Mute<'a>(&'a There);
+        impl Server for Mute<'_> {
+            fn docs(&self) -> Result<Listing, String> {
+                self.0.docs()
+            }
+            fn text(&self, name: &str) -> Result<Option<Note>, String> {
+                self.0.text(name)
+            }
+            fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
+                self.0.write(name, was, now, marks)?;
+                Err("out of reach".into())
+            }
+            fn put_away(&self, _: &str, _: &str) -> Result<Wrote, String> {
+                Err("out of reach".into())
+            }
+        }
+        let (here, there, mut follow, server) = pair();
+        for name in ["Plan", "Gone"] {
+            set(&here, name, "One.\n");
+        }
+        settle(&mut follow, &server, &here, &there);
+        for name in ["Plan", "Gone"] {
+            set(&here, name, "One.\n\nTwo, on the train.\n");
+            // One note a round: the first that is not heard ends it.
+            follow.round(&Mute(&server)).unwrap_err();
+        }
+        assert_eq!(note(&there, "Plan"), "One.\n\nTwo, on the train.\n");
+        set(&here, "Plan", "One.\n");
+        std::fs::remove_file(here.path().join("Gone.md")).unwrap();
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(note(&there, "Plan"), "One.\n");
+        assert_eq!(follow.here.documents(), ["Plan"]);
+    }
+
+    #[test]
+    fn each_side_learns_what_the_other_knows_about_a_note_they_both_had() {
+        let (here, there, mut follow, server) = pair();
+        for dir in [&here, &there] {
+            set(dir, "Plan", "Typed.\n");
+        }
+        say(&follow.here, "Plan", "said at the desk");
+        let text = note(&here, "Plan");
+        set(&there, "Plan", &text);
+        settle(&mut follow, &server, &here, &there);
+        assert_eq!(whose(&server.0, "Plan")[1], ("said at the desk".into(), "said"));
+        assert_eq!(whose(&server.0, "Plan"), whose(&follow.here, "Plan"));
+        assert_eq!((note(&here, "Plan"), note(&there, "Plan")), (text.clone(), text));
+    }
+
+    #[test]
     fn a_note_that_cannot_be_read_was_not_taken_away() {
         let (here, there, mut follow, server) = pair();
         set(&there, "Plan", "One.\n");
@@ -766,8 +846,9 @@ mod tests {
         let _ = there;
     }
 
-    /// The writers of `spec/Follow.tla`, on both real folders: they type, cut and take the note
-    /// away when they like, also between the follower's look and its write.
+    /// The writers of `spec/Follow.tla` and `spec/Whose.tla`, on both real folders: they say and
+    /// type, cut and take the note away when they like, also between the follower's look and its
+    /// write. Some of it is done in Erle, and some in another program.
     struct Writers {
         here: Vault,
         there: Vault,
@@ -777,6 +858,9 @@ mod tests {
         gone: BTreeSet<String>,
         /// Taken away while the other side read as was agreed, and not written in since.
         stays: bool,
+        unsure: bool,
+        /// What was not typed by hand, and whose it is.
+        whose: BTreeMap<String, Kind>,
         trace: Vec<String>,
     }
     impl Writers {
@@ -792,6 +876,9 @@ mod tests {
             let path = side.root.join("Plan.md");
             let (stands, across) = (side.whole("Plan").unwrap(), other.whole("Plan").unwrap());
             let agreed = std::fs::read_to_string(self.here.root.join(".erle/base/Plan.md")).ok();
+            let sent = std::fs::read_to_string(self.here.root.join(".erle/sent/Plan.md")).ok();
+            // Written there before the follower knew that its own had arrived: it cannot find out.
+            self.unsure = (self.unsure && sent.is_some()) || (!at_here && sent.is_some() && sent == stands);
             let mut parts: Vec<String> = words(stands.as_deref());
             let what = self.roll(10);
             let place = self.roll(parts.len() as u64 + 1) as usize;
@@ -799,8 +886,18 @@ mod tests {
                 self.fresh += 1;
                 let word = format!("w{}", self.fresh);
                 self.typed.insert(word.clone());
-                parts.insert(place, word);
                 self.stays = false;
+                let kind = [None, Some(Kind::Said), Some(Kind::Edited)][self.roll(3) as usize];
+                if let (Some(kind), true) = (kind, stands.is_some()) {
+                    // In Erle, which writes down whose it is.
+                    let side = if at_here { &self.here } else { &self.there };
+                    let after = side.open("Plan").unwrap().blocks().get(place).map(|b| b.id);
+                    side.change("Plan", &Op::Add { level: 0, text: word.clone(), kind, after }, "then").unwrap();
+                    self.trace.push(format!("{} {} {word}", if at_here { "here" } else { "there" }, kind.name()));
+                    self.whose.insert(word, kind);
+                    return;
+                }
+                parts.insert(place, word);
             } else if parts.is_empty() {
                 return;
             } else if what < 9 {
@@ -808,7 +905,7 @@ mod tests {
                 self.stays = false;
             } else {
                 self.gone.extend(parts);
-                self.stays = if across.is_none() { self.stays } else { agreed.is_some() && across == agreed };
+                self.stays = !self.unsure && if across.is_none() { self.stays } else { agreed.is_some() && (across == agreed || (at_here && across.is_some() && across == sent)) };
                 std::fs::remove_file(&path).unwrap();
                 self.trace.push(format!("{} away", if at_here { "here" } else { "there" }));
                 return;
@@ -822,6 +919,15 @@ mod tests {
             assert!(stand.is_subset(&self.typed), "nobody typed all of {stand:?}\n{:#?}", self.trace);
             let lost: Vec<_> = self.typed.iter().filter(|w| !self.gone.contains(*w) && !stand.contains(*w)).collect();
             assert!(lost.is_empty(), "lost {lost:?}\n{:#?}", self.trace);
+        }
+        /// At rest both sides say of every part whose it is.
+        fn count(&self) {
+            for side in [&self.here, &self.there] {
+                for block in side.open("Plan").iter().flat_map(|doc| doc.blocks()) {
+                    let whose = self.whose.get(&block.text).copied().unwrap_or(Kind::Hand);
+                    assert_eq!(block.kind, whose, "{} in {}\n{:#?}", block.text, side.root.display(), self.trace);
+                }
+            }
         }
     }
     fn words(text: Option<&str>) -> Vec<String> {
@@ -838,6 +944,12 @@ mod tests {
             if writers.roll(12) == 0 { Err("out of reach".into()) } else { Ok(()) }
         }
     }
+    impl Busy {
+        /// It was done, and the answer may not arrive.
+        fn heard(&self) -> Result<(), String> {
+            self.meanwhile()
+        }
+    }
     impl Server for Busy {
         fn docs(&self) -> Result<Listing, String> {
             self.1.docs()
@@ -849,14 +961,13 @@ mod tests {
         fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
             self.meanwhile()?;
             let wrote = self.1.write(name, was, now, marks);
-            // Written, and the answer did not arrive.
-            self.meanwhile()?;
+            self.heard()?;
             wrote
         }
         fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
             self.meanwhile()?;
             let wrote = self.1.put_away(name, was);
-            self.meanwhile()?;
+            self.heard()?;
             wrote
         }
     }
@@ -866,7 +977,7 @@ mod tests {
         for seed in 1..=300u64 {
             let (here, there, mut follow, server) = pair();
             let vault = |dir: &tempfile::TempDir| Vault { root: dir.path().to_path_buf() };
-            let writers = Writers { here: vault(&here), there: vault(&there), dice: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), fresh: 0, typed: BTreeSet::new(), gone: BTreeSet::new(), stays: false, trace: vec![format!("seed {seed}")] };
+            let writers = Writers { here: vault(&here), there: vault(&there), dice: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), fresh: 0, typed: BTreeSet::new(), gone: BTreeSet::new(), stays: false, unsure: false, whose: BTreeMap::new(), trace: vec![format!("seed {seed}")] };
             let busy = Busy(writers.into(), server);
             for _ in 0..40 {
                 if busy.0.borrow_mut().roll(2) == 0 {
@@ -881,6 +992,7 @@ mod tests {
             settle(&mut follow, &busy.1, &here, &there);
             let writers = busy.0.borrow();
             writers.promises();
+            writers.count();
             assert!(!writers.stays || follow.here.every().is_empty(), "it came back\n{:#?}", writers.trace);
         }
     }
