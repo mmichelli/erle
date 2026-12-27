@@ -1,0 +1,32 @@
+name: Android
+# The Android app is built, and its tests are run. The helper and the typing model are not in the
+# repository, and neither is needed for this. Nothing is signed for release here.
+on:
+  push: { paths: ["apps/android/**", "crates/core/tests/cases/**", "Cargo.toml", ".github/workflows/android.yml"] }
+  pull_request: { paths: ["apps/android/**", "crates/core/tests/cases/**", "Cargo.toml", ".github/workflows/android.yml"] }
+# Every commit on main is built. On a branch only the newest is.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: ./gradlew --console=plain testDebugUnitTest
+      - run: ./gradlew --console=plain assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Erle-android-tests
+          path: apps/android/app/build/reports/tests
+          if-no-files-found: ignore
+permissions:
+  contents: read
