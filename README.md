@@ -113,15 +113,20 @@ the door as `X-Erle-Key` does.
 | `ERLE_URL` | | where other devices reach it, if something with https is in front, such as `https://erle.example`: what `erle add` puts in a code |
 | `ERLE_PORT` | `8439` | |
 | `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
+| `ERLE_FOLDER` | *none* | the folder your documents are notes in |
+| `ERLE_SERVER` | *none* | the server this computer follows, such as `https://erle.example`. Needs `ERLE_SERVER_KEY` and `ERLE_FOLDER` too |
+| `ERLE_SERVER_KEY` | *none* | the key there |
 | `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | where ollama is, for the model below |
 | `ERLE_FIND_MODEL` | `bge-m3` | the ollama model that finds documents by what they are about |
 | `ERLE_EDITOR_URL` | *none* | the model that reads and suggests: any server with the OpenAI `/v1/chat/completions` shape, such as ollama (`127.0.0.1:11434`), LM Studio, `api.openai.com`, `api.mistral.ai` or `https://openrouter.ai/api/v1`. It is sent the text it reads |
 | `ERLE_EDITOR_MODEL` | *none* | which model there |
 | `ERLE_EDITOR_KEY` | *none* | its key, if it wants one |
+| `ERLE_EDITOR` | *none* | `0` turns the editor off, whatever else is set. `1` with no `ERLE_EDITOR_URL`: see `docs/design.md` |
+| `ERLE_EDITOR_BRIEF` | `Erle/Editor.md` in the folder, or `~/.config/erle/editor.md` | what the editor is told besides, in your words |
 | `ERLE_TYPERS` | `wtype,xdotool` | on Linux: tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
-| `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
+| `ERLE_NAMES` | `Style sheet.md` in the folder, or `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
-| `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/erle.apk` |
+| `ERLE_APK` | `apps/android/app/build/outputs/apk/debug/app-debug.apk` | the app handed out at `/erle.apk`, and at `/saydesk.apk` for the old app |
 | `ERLE_LOG_TEXT` | `0` | log the words, while you debug your own setup |
 | `ERLE_MAX_UPLOAD` | `8388608` | bytes |
 
@@ -143,10 +148,17 @@ spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
 ## Layout
 
 - `crates/core`: what Erle knows and decides, with no network, microphone or keyboard.
-- `crates/service`: the laptop end, the binary `erle`.
+- `crates/vault`: the folder, where every document is a plain note.
 - `crates/tidy`: takes the "um"s out of speech.
+- `crates/service`: the laptop end, the binary `erle`.
+- `crates/mcp`: what lets an assistant adjust Erle, the binary `erle-mcp`.
+- `crates/phone`: the checks the phone does itself, the binary `erle-phone`.
+- `crates/gtk`: the laptop app on Linux and Windows, the binary `erle-app`.
+- `apps/mac`: the Mac app.
+- `apps/android`: the Android app.
 - `spec/`: the TLA+ specification.
-- `packaging/linux`: the systemd user service, and the entry for the app menu.
+- `packaging/linux`: the systemd user service, the package, and the entry for the app menu.
+- `packaging/windows`: the installer.
 
 MIT.
 
