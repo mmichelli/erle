@@ -1,5 +1,6 @@
 //! The laptop app speaking to Erle's service on the same machine, for the two things that need
 //! it: the editor, and turning a recording into words. Everything else the app does itself.
+use erle_core::check::{self, Found};
 use erle_core::words;
 use serde_json::Value;
 use std::path::Path;
@@ -138,6 +139,13 @@ impl Service {
         let Ok((200, answer)) = self.answer("/docs/find", "application/json", body.as_bytes(), 10) else { return Vec::new() };
         let text = |f: &Value, what: &str| f[what].as_str().map(String::from);
         answer["found"].as_array().into_iter().flatten().filter_map(|f| Some((text(f, "name")?, text(f, "line")?))).collect()
+    }
+
+    /// What it finds wrong in these words, with the model that knows which word was meant. Nothing
+    /// if it is not there, or has no such model yet.
+    pub fn check(&self, words: &str) -> Option<Vec<Found>> {
+        let Ok((200, answer)) = self.answer("/check", "text/plain", words.as_bytes(), 10) else { return None };
+        answer["typed"].as_bool()?.then(|| check::heard(&answer["found"]))
     }
 
     /// Ask with a JSON body. The editor, or another computer, can take a while.

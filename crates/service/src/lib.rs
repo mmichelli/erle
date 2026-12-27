@@ -64,6 +64,8 @@ pub struct App {
     pub decoder: Arc<dyn Decoder>,
     pub ears: Arc<dyn Recogniser>,
     pub cleaner: Arc<dyn Cleaner>,
+    /// Knows which word was meant where one was typed wrong. Without it the dictionary answers alone.
+    pub typist: Option<Arc<dyn check::Typist>>,
     pub keys: Arc<dyn Keys>,
     pub assistant: Option<Arc<dyn Assistant>>,
     /// Off unless it was turned on: this is the one thing here that sends words off the machine.
@@ -231,12 +233,12 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
         "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" => follow::asked(app, path, &raw),
-        // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
+        // Words, to be checked for spelling and grammar here. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
-            let found = check::check(&words, &Table::load(&app.names));
+            let (found, typed) = check::check_typing(&words, &Table::load(&app.names), app.typist.as_deref());
             (app.log)(format!("  checked  {}, {} found", told(app, &words), found.len()));
-            json(StatusCode::OK, serde_json::json!({"found": check::told(&found)}))
+            json(StatusCode::OK, serde_json::json!({"found": check::told(&found), "typed": typed}))
         }
         // Words, for the editor to read. It suggests; nothing here is changed or typed.
         "/edit" => {

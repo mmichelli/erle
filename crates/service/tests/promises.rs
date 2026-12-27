@@ -113,7 +113,7 @@ fn desk(s: Setup) -> Desk {
         here: "127.0.0.1:8439".into(),
         decoder: around.clone(),
         ears: around.clone(),
-        cleaner: around.clone(),
+        cleaner: around.clone(), typist: None,
         keys: around.clone(),
         assistant: s.assistant.then(|| around.clone() as Arc<dyn Assistant>),
         editor: s.editor.then(|| around.clone() as Arc<dyn erle_service::Editor>),

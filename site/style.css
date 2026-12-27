@@ -88,15 +88,35 @@ figure { margin: 0; } figcaption { font: var(--meta); color: var(--soft); margin
 .three b { font: var(--heading); display: block; margin-bottom: var(--close); } .three p { margin: 0; color: var(--soft); font: var(--meta); }
 code { font: .875em ui-monospace, monospace; }
 footer { border-top: var(--hair) solid var(--line); padding: var(--part) 0 var(--section); color: var(--soft); font: var(--meta); display: flex; flex-wrap: wrap; gap: var(--close) var(--group); justify-content: space-between; }
+main:has(> .tint:last-child) + footer { border-top: 0; }
 footer a { margin-right: var(--apart); }
 
+.why { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--group) var(--section); }
+.why h2 { margin: 0; } .why p { font: var(--said); margin: 0 0 var(--apart); max-width: 36rem; } .why p + p { font: var(--text); color: var(--soft); margin: 0; }
+
+/* How Erle compares: one table, then each app in words. */
+.opening { padding: var(--part) 0 var(--section); } .opening .lede { max-width: 38rem; margin: 0; }
+.compare { width: 100%; border-collapse: collapse; font: var(--meta); }
+.compare th, .compare td { text-align: left; vertical-align: top; padding: var(--apart) var(--apart) var(--apart) 0; border-bottom: var(--hair) solid var(--line); }
+.compare thead th { font: var(--label); color: var(--soft); vertical-align: bottom; }
+.compare tbody th { font: var(--name); white-space: nowrap; }
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: var(--group) var(--part); padding: var(--group) 0; border-top: var(--hair) solid var(--line); }
+.versus h3 { font: var(--title); letter-spacing: var(--tight); margin: 0; } .versus b { font: var(--label); color: var(--soft); display: block; margin-bottom: var(--close); }
+.versus p { margin: 0; }
+.checked { font: var(--meta); color: var(--soft); margin: var(--part) 0 0; }
+
 @media (max-width: 64rem) {
-  .hero, .step, .step.flip, .rule .wrap { grid-template-columns: minmax(0, 1fr); gap: var(--part); }
+  .hero, .step, .step.flip, .rule .wrap, .why, .versus { grid-template-columns: minmax(0, 1fr); gap: var(--part); }
   .step.flip .shot { order: 2; }
   .pair { width: 100%; height: auto; display: flex; justify-content: center; } .pair .window { display: none; } .pair .device { position: relative; zoom: .78; }
   .three, .pairshots { grid-template-columns: 1fr; }
   .bar nav a:not(:last-child) { display: none; }
   section.part { padding: 4rem 0; }
+  /* The table, a card's worth of lines for each app. */
+  .compare thead { display: none; } .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; }
+  .compare tr { padding: var(--group) 0; border-bottom: var(--hair) solid var(--line); }
+  .compare tbody th { font: var(--heading); padding: 0 0 var(--close); border: 0; }
+  .compare td { display: grid; grid-template-columns: clamp(8rem, 24vw, 11rem) minmax(0, 1fr); gap: var(--apart); padding: var(--joined) 0; border: 0; } .compare td::before { content: attr(data-label); color: var(--soft); }
 }
 @media (max-width: 26rem) { .step .device, .pair .device { zoom: .68; } }
 

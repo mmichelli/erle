@@ -238,7 +238,7 @@ mod tests {
             std::fs::write(folder.join("Plan.md"), "First.\n").unwrap();
             Arc::new(App {
                 key: "k".into(), max_upload: 100_000, log_text: false, names: folder.join("Style sheet.md"), apk: "none".into(), here: String::new(),
-                decoder: Arc::new(Whole), ears: Arc::new(Can(AtomicBool::new(hears))), cleaner: Arc::new(Same), keys: Arc::new(NoKeys), assistant: None, editor: None,
+                decoder: Arc::new(Whole), ears: Arc::new(Can(AtomicBool::new(hears))), cleaner: Arc::new(Same), typist: None, keys: Arc::new(NoKeys), assistant: None, editor: None,
                 house: "none".into(), folder: Some(folder), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log: Arc::new(|_| {}), people: None,
             })
         };
@@ -272,7 +272,7 @@ mod tests {
             let log: Log = Arc::new(|_| {});
             let app = Arc::new(App {
                 key: "k".into(), max_upload: 100_000, log_text: false, names: disk.path().join("Style sheet.md"), apk: "none".into(), here: String::new(),
-                decoder: Arc::new(Whole), ears: can.clone(), cleaner: Arc::new(Same), keys: Arc::new(NoKeys), assistant: None, editor: None,
+                decoder: Arc::new(Whole), ears: can.clone(), cleaner: Arc::new(Same), typist: None, keys: Arc::new(NoKeys), assistant: None, editor: None,
                 house: "none".into(), folder: Some(vault.root.clone()), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log, people: None,
             });
             let doc = || vault.open("Plan").unwrap_or_default();

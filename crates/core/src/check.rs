@@ -46,9 +46,39 @@ pub fn told(found: &[Found]) -> serde_json::Value {
     })).collect()
 }
 
+/// The other way: what a service told, for a window on the same computer.
+pub fn heard(told: &serde_json::Value) -> Vec<Found> {
+    let one = |f: &serde_json::Value| {
+        Some(Found {
+            start: f["start"].as_u64()? as usize,
+            end: f["end"].as_u64()? as usize,
+            why: f["why"].as_str()?.into(),
+            offers: f["offers"].as_array()?.iter().filter_map(|o| Some(o.as_str()?.to_string())).collect(),
+            sure: f["sure"].as_bool().unwrap_or(false),
+            kind: match f["kind"].as_str()? { "spelling" => Kind::Spelling, "marks" => Kind::Marks, "yours" => Kind::Yours, _ => Kind::Grammar },
+        })
+    };
+    told.as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+/// A model that says which word was meant where one was typed wrong. Nothing while it is not here.
+pub trait Typist: Send + Sync {
+    fn typed(&self, text: &str) -> Option<Vec<Found>>;
+}
+
 /// Everything found in `text`, in the order it stands. Nothing of it is kept in memory.
 pub fn check(text: &str, names: &Table) -> Vec<Found> {
     Checker::default().check(text, names)
+}
+
+/// The same, with what `typist` says of it, and whether it said anything.
+pub fn check_typing(text: &str, names: &Table, typist: Option<&dyn Typist>) -> (Vec<Found>, bool) {
+    let mut checker = Checker::default();
+    let found = checker.check(text, names);
+    match typist.and_then(|t| t.typed(text)) {
+        Some(typed) => (checker.with_typing(text, found, typed, names), true),
+        None => (found, false),
+    }
 }
 
 /// Rules about how somebody else would have put it. Nothing they find is a mistake, and what is
@@ -469,6 +499,13 @@ mod tests {
                 assert_eq!(one.check(text, names), check(text, names), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn what_is_told_is_what_is_heard() {
+        let found = check("Teh lira droped, i think.", &Table::parse("lira = Lira"));
+        assert!(found.len() > 2);
+        assert_eq!(heard(&told(&found)), found);
     }
 
     #[test]
