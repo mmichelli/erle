@@ -64,7 +64,7 @@ screens = [
          for t, line, held, soft in [("08:02", "The lira dropped twenty per cent.", False, False), ("08:09", "The hiring bit is way too long.", True, False), ("08:03", "I don’t want to touch prices before April.", False, False), ("08:14", "um, where was I", False, True)]) + "</div>", MIC)),
     ("Fix", "One at a time.",
      phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing} I don’t want to touch prices before April, <u class="found">becuase</u> half our customers are on yearly deals.</p>',
-           '<div class="offers"><span class="button">because</span><span class="button">became</span><span class="button">Keep mine</span></div>' + MIC)),
+           '<div class="offers"><span class="button">because</span><span class="button">became</span><span class="button bare" aria-label="Dismiss">×</span></div>' + MIC)),
     ("Write", "Tap. Type. It’s a page.",
      phone("Speak", title() + f'<p class="heading">Pricing</p><p class="text">{pricing} I’d rather not touch prices before April<i class="caret"></i></p><p class="heading">Go-live</p><p class="text">Istanbul goes live on the ninth.</p>', KEYS)),
     ("Changed at the desk", "Both stay. Cut one.",

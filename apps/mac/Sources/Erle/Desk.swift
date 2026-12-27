@@ -13,7 +13,7 @@ enum Act: String, CaseIterable, Identifiable {
     case heading = "Paragraph: Change heading level"
     case cut = "Paragraph: Cut"
     case accept = "Suggestion: Accept"
-    case keepMine = "Suggestion: Keep mine"
+    case dismiss = "Suggestion: Dismiss"
     case undo = "Undo"
     case redo = "Redo"
     case next = "Go: Next document"
@@ -34,7 +34,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .heading: return "⇧⌘H"
         case .cut: return "⇧⌘K"
         case .accept: return "⌘."
-        case .keepMine: return "⇧⌘."
+        case .dismiss: return "⇧⌘."
         case .undo: return "⌘Z"
         case .redo: return "⇧⌘Z"
         case .next: return "⇧⌘]"
@@ -566,7 +566,7 @@ final class Desk: ObservableObject {
         case .accept:
             guard let offer, let first = offer.answer?.moves == true ? "" : offer.found.offers.first else { return tell("There's no suggestion here") }
             take(first)
-        case .keepMine:
+        case .dismiss:
             guard offer != nil else { return tell("There's no suggestion here") }
             keep()
         case .undo, .redo:

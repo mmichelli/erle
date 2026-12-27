@@ -119,7 +119,7 @@ to reading; it has the keys below and not the rest of Vim's.
 | undo | Ctrl+Z | `u` | C-/ |
 | redo | Ctrl+Shift+Z | Ctrl+R | C-? |
 | take the first offer | Ctrl+. | `z=` | M-$ |
-| keep mine | Ctrl+Shift+. | `zg` | C-c C-k |
+| dismiss | Ctrl+Shift+. | `zg` | C-c C-k |
 | speak | Ctrl+Shift+Space | Space | C-c C-SPC |
 | order: each part on one line | Ctrl+Shift+O | `go` | C-c C-o |
 | the editor | Ctrl+Shift+E | `ge` | C-c C-e |

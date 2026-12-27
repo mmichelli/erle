@@ -9,7 +9,7 @@ pub fn cut(text: &str, start: usize, end: usize) -> String {
     text.chars().skip(start).take(end.saturating_sub(start)).collect()
 }
 
-/// The words a finding is about, which is what "Keep mine" remembers.
+/// The words a finding is about, which is what is remembered when it is dismissed.
 pub fn about(text: &str, found: &Found) -> String {
     cut(text, found.start, found.end)
 }

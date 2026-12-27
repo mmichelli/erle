@@ -279,7 +279,7 @@ html = f"""<!doctype html>
   <p class="kicker">At the desk</p>
   <h2 id="laptop">The same document, with a keyboard</h2>
   <p class="lead">What you said on the walk is already there.</p>
-  <figure>{window("linux-app", "Erle on a laptop: documents on the left, a board paper in the middle with one misspelled word underlined, and under it three spellings to choose from beside a button that says Keep mine.")}</figure>
+  <figure>{window("linux-app", "Erle on a laptop: documents on the left, a board paper in the middle with one misspelled word underlined, and under it three spellings to choose from beside a cross that leaves it as it is.")}</figure>
   <div class="pairshots">
     <figure>{window("linux-app-order", "The same document with each part on one line, for putting it in order.")}<figcaption>Order: each part on one line.</figcaption></figure>
     <figure>{window("linux-app-actions", "A bar listing what Erle can do, each with its keys.")}<figcaption>Everything by name, with its keys.</figcaption></figure>

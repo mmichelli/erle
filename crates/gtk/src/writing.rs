@@ -486,7 +486,7 @@ impl Ui {
     }
 
     /// What is offered now, on the line above the bar: the words, what could stand there, and
-    /// "Keep mine". One at a time. Nothing found, and the line is not there.
+    /// a cross to leave them as they are. One at a time. Nothing found, and the line is not there.
     pub fn footer(self: &Rc<Self>) {
         let text = self.sheet.text();
         let now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
@@ -516,11 +516,15 @@ impl Ui {
             self.press(if offer.is_empty() { "Remove" } else { offer }, move || on.take(&taken));
         }
         let on = self.clone();
-        self.press("Keep mine", move || on.keep());
+        self.answer(gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text("Dismiss").build(), move || on.keep());
     }
 
     fn press(&self, name: &str, act: impl Fn() + 'static) {
-        let button = gtk::Button::builder().label(name).focus_on_click(false).build();
+        self.answer(gtk::Button::with_label(name), act);
+    }
+
+    fn answer(&self, button: gtk::Button, act: impl Fn() + 'static) {
+        button.set_focus_on_click(false);
         button.add_css_class("offer");
         button.connect_clicked(move |_| act());
         self.foot.append(&button);

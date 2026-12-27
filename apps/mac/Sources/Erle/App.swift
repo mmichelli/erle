@@ -42,7 +42,7 @@ struct ErleApp: App {
                 Button("Sync With Another Computer…") { desk.pairing = true }
                 Divider()
                 Button("Accept Suggestion") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
-                Button("Keep Mine") { desk.run(.keepMine) }.keyboardShortcut(".", modifiers: [.command, .shift])
+                Button("Dismiss Suggestion") { desk.run(.dismiss) }.keyboardShortcut(".", modifiers: [.command, .shift])
             }
         }
     }
@@ -332,7 +332,7 @@ struct Marks: View {
     }
 }
 
-/// What is offered now, on a line above the bar: the words, what could stand there, "Keep mine".
+/// What is offered now, on a line above the bar: the words, what could stand there, and a cross to leave them.
 struct Offers: View {
     @EnvironmentObject var desk: Desk
     let offer: Offer
@@ -350,7 +350,8 @@ struct Offers: View {
             ForEach(Array(fixes), id: \.self) { fix in
                 Button(fix.isEmpty ? "Remove" : fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
             }
-            Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).fixedSize()
+            Button { desk.keep() } label: { Image(systemName: "xmark").frame(width: Sys.button, height: Sys.button).contentShape(Rectangle()) }
+                .buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.soft).help("Dismiss").accessibilityLabel("Dismiss")
         }
         .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
         .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))

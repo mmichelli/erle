@@ -109,7 +109,7 @@ struct Ui {
     habit: Cell<Habit>,
     /// The presses of a binding not yet finished: the `d` of `dd`.
     so_far: RefCell<Vec<String>>,
-    /// What "Take the first offer" and "Keep mine" would press now.
+    /// What "Accept" and "Dismiss" would press now.
     offers: RefCell<Vec<gtk::Button>>,
     /// The notes that say how Erle behaves, under the documents, and which is which row.
     /// The bar at the bottom: each thing it does, with the keys that do the same.
@@ -472,7 +472,7 @@ impl Ui {
             Act::Undo | Act::Redo => {
                 if act == Act::Undo { self.sheet.undo() } else { self.sheet.redo() }
             }
-            Act::Accept | Act::KeepMine => {
+            Act::Accept | Act::Dismiss => {
                 let offers = self.offers.borrow().clone();
                 let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
                 match button {

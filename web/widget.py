@@ -41,7 +41,7 @@ def phone(field, widget, strip="", below=KEYS, at=""):
 
 caret = '<i class="caret"></i>'
 strip = lambda inner: f'<div class="strip">{inner}</div>'
-offers = strip('<span class="was">birtday</span><span class="button">birthday</span><span class="button">birthdays</span><span class="button">Keep mine</span>')
+offers = strip('<span class="was">birtday</span><span class="button">birthday</span><span class="button">birthdays</span><span class="button bare" aria-label="Dismiss">×</span>')
 dock = ('<div class="dock"><p class="text">Friday above, Thursday here. Which?</p>'
         '<div class="two"><span class="button wide">Friday</span><span class="button wide">Thursday</span></div></div>')
 
@@ -79,7 +79,7 @@ spec = [
     ]),
     ("Fixing", [
         "A strip over the keyboard’s own suggestions, 48 dp. Never over your text.",
-        "What stood, in soft ink. Up to three fixes. Keep mine.",
+        "What stood, in soft ink. Up to three fixes. A cross to leave it.",
         "Tap one: fixed, and the next comes. Empty: the strip leaves.",
         "Undo stands in the strip for 4 s after the last one.",
         "In the field: a thin soft wave under each word, where the app says where its letters are.",
