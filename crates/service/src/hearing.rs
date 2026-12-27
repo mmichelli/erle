@@ -56,6 +56,9 @@ struct Waiting {
 /// They are held in memory and never on the disk, so they are gone if the service ends first.
 static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
 
+/// Whether somebody is trying to have them heard.
+static RUNS: Mutex<bool> = Mutex::new(false);
+
 /// Together no more than this is held: more than an hour of speech.
 const MOST: usize = 150_000_000;
 
@@ -97,7 +100,9 @@ pub fn say(app: &Arc<App>, query: &str, raw: Vec<u8>) -> Response {
                 return why;
             }
             waiting.push(Waiting { app: app.clone(), query: query.to_string(), after, raw: Arc::new(raw) });
-            if waiting.len() == 1 {
+            drop(waiting);
+            // The walk below tries them itself.
+            if !cfg!(test) && !std::mem::replace(&mut *RUNS.lock().unwrap_or_else(PoisonError::into_inner), true) {
                 std::thread::spawn(until_heard);
             }
             json(StatusCode::OK, serde_json::json!({"later": true}))
@@ -112,37 +117,192 @@ fn anew(app: &App, query: &str) -> Result<(), Trouble> {
     Vault { root }.create(&asked(query, "name").unwrap_or_default(), None, &(app.now)()).map(|_| ())
 }
 
+enum Went {
+    /// Nothing can hear it yet, or the folder cannot be written in.
+    Not,
+    /// Its document had to be made first.
+    Again,
+    Down,
+}
+
+/// The oldest one is tried.
+fn oldest() -> Option<Went> {
+    let Waiting { app, query, after, raw } = WAITING.lock().unwrap_or_else(PoisonError::into_inner).first().cloned()?;
+    let wait = match say_into(&app, &query, after, &raw, true) {
+        Err(why) => why.status() == StatusCode::SERVICE_UNAVAILABLE,
+        Ok(Err(Trouble::Folder(_))) => true,
+        // Deleted since, or called something else. What was said is not lost with it.
+        Ok(Err(Trouble::NotThere)) => match anew(&app, &query) {
+            Ok(()) => return Some(Went::Again),
+            Err(why) => matches!(why, Trouble::Folder(_)),
+        },
+        Ok(_) => false,
+    };
+    if wait {
+        return Some(Went::Not);
+    }
+    WAITING.lock().unwrap_or_else(PoisonError::into_inner).remove(0);
+    Some(Went::Down)
+}
+
 /// The oldest first, until none is left.
 fn until_heard() {
     const SOON: Duration = Duration::from_secs(2);
     let mut pause = SOON;
     loop {
         std::thread::sleep(pause);
-        let first = WAITING.lock().unwrap_or_else(PoisonError::into_inner).first().cloned();
-        let Some(Waiting { app, query, after, raw }) = first else { return };
-        let wait = match say_into(&app, &query, after, &raw, true) {
-            Err(why) => why.status() == StatusCode::SERVICE_UNAVAILABLE,
-            Ok(Err(Trouble::Folder(_))) => true,
-            // Deleted since, or called something else. What was said is not lost with it.
-            Ok(Err(Trouble::NotThere)) => {
-                let made = anew(&app, &query);
-                if made.is_ok() {
-                    pause = Duration::ZERO;
+        pause = match oldest() {
+            Some(Went::Not) => (pause * 2).clamp(SOON, SOON * 15),
+            Some(Went::Again | Went::Down) => Duration::ZERO,
+            None => {
+                // Whoever holds the next one starts this again, unless it did so just now.
+                let mut runs = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+                if !WAITING.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
                     continue;
                 }
-                matches!(made, Err(Trouble::Folder(_)))
+                *runs = false;
+                return;
             }
-            Ok(_) => false,
-        };
-        if wait {
-            pause = (pause * 2).clamp(SOON, SOON * 15);
-            continue;
         }
-        pause = Duration::ZERO;
-        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
-        waiting.remove(0);
-        if waiting.is_empty() {
-            return;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Decoder, Log};
+    use erle_core::spine::{Kind, Op};
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Can(AtomicBool);
+    impl Recogniser for Can {
+        fn hear(&self, wav: &Path) -> Option<String> {
+            let raw = std::fs::read(wav).unwrap();
+            self.0.load(Ordering::SeqCst).then(|| format!("Said number {}.", raw[raw.len() - 1]))
+        }
+    }
+    struct Same;
+    impl Cleaner for Same {
+        fn clean(&self, heard: &str) -> Option<String> {
+            Some(heard.into())
+        }
+    }
+    struct Whole;
+    impl Decoder for Whole {
+        fn decode(&self, raw: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), raw).unwrap();
+            Ok(file)
+        }
+    }
+    struct NoKeys;
+    impl erle_core::pipe::Keys for NoKeys {
+        fn put(&self, _: &str) -> erle_core::typing::Landed {
+            unreachable!("nothing is typed")
+        }
+    }
+
+    fn roll(seed: &mut u64, sides: usize) -> usize {
+        *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (*seed >> 33) as usize % sides
+    }
+
+    /// Whatever is said, cut and typed while something to hear with comes and goes, the promises
+    /// of spec/Held.tla hold.
+    #[test]
+    fn whatever_is_said_while_nothing_can_hear_the_code_keeps_what_the_spec_promises() {
+        for start in 0..60 {
+            let mut seed = start;
+            let disk = tempfile::tempdir().unwrap();
+            let vault = Vault { root: disk.path().to_path_buf() };
+            std::fs::write(disk.path().join("Plan.md"), ["", "First.\n", "First.\n\nLast.\n"][roll(&mut seed, 3)]).unwrap();
+            let can = Arc::new(Can(AtomicBool::new(false)));
+            let log: Log = Arc::new(|_| {});
+            let app = Arc::new(App {
+                key: "k".into(), max_upload: 100_000, log_text: false, names: disk.path().join("Style sheet.md"), apk: "none".into(), here: String::new(),
+                decoder: Arc::new(Whole), ears: can.clone(), cleaner: Arc::new(Same), keys: Arc::new(NoKeys), assistant: None, editor: None,
+                house: "none".into(), folder: Some(vault.root.clone()), near: None, now: Arc::new(|| "2026-12-27 10:00".into()), log,
+            });
+            let doc = || vault.open("Plan").unwrap_or_default();
+            // Which part each was said after and in which turn, and the parts that were cut.
+            let mut place: Vec<(Option<u32>, u32)> = Vec::new();
+            let (mut caret, mut turn, mut typed) = (None, 0, 0);
+            let mut gone: HashSet<String> = HashSet::new();
+            let mut deleted = false;
+            for step in 0..40 {
+                let now = doc();
+                let ids: Vec<u32> = now.blocks().iter().map(|b| b.id).collect();
+                match roll(&mut seed, 12) {
+                    0..=3 if place.len() < 12 => {
+                        let mut raw = vec![0; 3000];
+                        *raw.last_mut().unwrap() = place.len() as u8 + 1;
+                        place.push((caret.or(ids.last().copied()), turn));
+                        let at = caret.map_or(String::new(), |id: u32| format!("&after={id}"));
+                        let answer = say(&app, &format!("name=Plan&later=1{at}"), raw);
+                        if answer.status() == StatusCode::NOT_FOUND {
+                            place.pop(); // the app is told, and nothing is held
+                        } else {
+                            assert_eq!(answer.status(), StatusCode::OK);
+                            let new = doc().blocks().iter().map(|b| b.id).max();
+                            if caret.is_some() && doc().blocks().len() > ids.len() {
+                                caret = new;
+                            }
+                        }
+                    }
+                    4 => {
+                        caret = (!ids.is_empty() && roll(&mut seed, 4) > 0).then(|| ids[roll(&mut seed, ids.len())]);
+                        turn += 1;
+                    }
+                    5 if !ids.is_empty() => {
+                        let cut = &now.blocks()[roll(&mut seed, ids.len())];
+                        vault.change("Plan", &Op::Cut { id: cut.id }, "now").unwrap();
+                        gone.insert(cut.text.clone());
+                        if caret == Some(cut.id) {
+                            caret = None;
+                        }
+                    }
+                    6 if !deleted => {
+                        typed += 1;
+                        let after = (!ids.is_empty()).then(|| ids[roll(&mut seed, ids.len())]);
+                        vault.change("Plan", &Op::Add { after, level: 0, text: format!("Typed {typed}."), kind: Kind::Hand }, "now").unwrap();
+                    }
+                    7 | 8 => can.0.store(roll(&mut seed, 2) == 0, Ordering::SeqCst),
+                    9 if roll(&mut seed, 12) == 0 && !deleted => {
+                        gone.extend(now.blocks().iter().map(|b| b.text.clone()));
+                        std::fs::remove_file(disk.path().join("Plan.md")).unwrap();
+                        (deleted, caret) = (true, None);
+                    }
+                    _ => {
+                        oldest();
+                        deleted = deleted && !disk.path().join("Plan.md").exists();
+                    }
+                }
+                if step == 39 {
+                    // Something can hear for long enough.
+                    can.0.store(true, Ordering::SeqCst);
+                    while oldest().is_some() {}
+                }
+                let now = doc();
+                let stands = |n: usize| now.blocks().iter().position(|b| b.text == format!("Said number {n}."));
+                let waits: Vec<usize> = WAITING.lock().unwrap().iter().map(|w| usize::from(w.raw[w.raw.len() - 1])).collect();
+                let at = format!("seed {start}, step {step}: {waits:?} wait, {:?}\n{}", place, now.markdown());
+                assert!(step < 39 || waits.is_empty(), "InTheEnd, {at}");
+                for (n, (after, turn)) in (1..).zip(&place) {
+                    let there = now.blocks().iter().filter(|b| b.text == format!("Said number {n}.")).count();
+                    let count = there + waits.iter().filter(|w| **w == n).count() + usize::from(gone.contains(&format!("Said number {n}.")));
+                    assert_eq!(count, 1, "SaidOnce, {n}, {at}");
+                    let Some(x) = stands(n) else { continue };
+                    if let Some(p) = now.blocks().iter().position(|b| Some(b.id) == *after).filter(|_| gone.is_empty()) {
+                        assert!(p < x, "InPlace, {n}, {at}");
+                    }
+                    for (m, (_, other)) in (1..).zip(&place).skip(n) {
+                        if let Some(y) = stands(m).filter(|_| other == turn && gone.is_empty()) {
+                            assert!(x < y, "InOrder, {n} and {m}, {at}");
+                        }
+                    }
+                }
+            }
         }
     }
 }
