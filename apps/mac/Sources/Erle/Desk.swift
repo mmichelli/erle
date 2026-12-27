@@ -20,7 +20,7 @@ enum Act: String, CaseIterable, Identifiable {
     case new = "New document"
     case folder = "Choose the folder your notes are in"
     case follow = "Keep this folder the same as another computer's"
-    case editorOff = "Editor: Turn it off"
+    case model = "Suggestions: Which model"
     var id: String { rawValue }
     var keys: String {
         switch self {
@@ -38,7 +38,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .next: return "⇧⌘]"
         case .previous: return "⇧⌘["
         case .new: return "⌘N"
-        case .folder, .follow, .editorOff: return ""
+        case .folder, .follow, .model: return ""
         }
     }
 }
@@ -126,7 +126,13 @@ final class Desk: ObservableObject {
     }
     @Published var open: Doc? {
         didSet {
-            if oldValue?.name != open?.name { found = [:]; checked = [:]; editing = [] }
+            if oldValue?.name != open?.name {
+                found = [:]; checked = [:]; editing = []
+                // What was there when it was opened is not read by itself: only what is written now.
+                read = Set(open?.blocks.map(\.text) ?? [])
+            } else if unread {
+                readSoon()
+            }
             Task { await check() }
         }
     }
@@ -143,7 +149,16 @@ final class Desk: ObservableObject {
     /// What the editor suggested and the writer has not yet answered.
     @Published private var editing: [Edit] = []
     @Published var reading = false
-    @Published var editorOn = false
+    /// Which model suggests, and where it is. None, and nothing is suggested or sent.
+    @Published var model: String?
+    @Published var choosing = false
+    /// The parts the editor has read, as they read then.
+    private var read: Set<String> = []
+    private var readAt = Date.distantPast
+    private var pauses = 0
+    /// Suggestions the writer turned down.
+    private var refused: Set<String> = []
+    private var looks = 0
     /// The part to bring into view.
     @Published var showing: Int?
     /// What is being typed in a part and is not yet kept: the document, the part, the words.
@@ -177,7 +192,6 @@ final class Desk: ObservableObject {
             folder = URL(fileURLWithPath: kept)
         }
         server = Settings.read()["ERLE_SERVER"]
-        editorOn = Settings.read()["ERLE_EDITOR"] == "1"
         guard folder != nil else { return }
         Task { await serve() }
     }
@@ -240,6 +254,7 @@ final class Desk: ObservableObject {
         if let address, let key { body = ["server": address, "key": key] }
         _ = try? await service?.ask("/follow/set", body)
         server = address
+        await whoReads()
     }
 
     /// Start the service beside the app, with its own key and this folder, and wait for it.
@@ -270,6 +285,7 @@ final class Desk: ObservableObject {
             }
         }
         await list()
+        await whoReads()
         // What was changed last is what is being worked on.
         if open == nil, let first = documents.max(by: { (changed[$0] ?? 0) < (changed[$1] ?? 0) }) {
             await show(first)
@@ -311,6 +327,9 @@ final class Desk: ObservableObject {
     /// Show a change made elsewhere: on the phone, in Obsidian, by an assistant. Not while a
     /// part is being written here.
     private func look() async {
+        // The server may have been given a model, or another one, since.
+        looks += 1
+        if looks % 15 == 0 { Task { await whoReads() } }
         guard writing == nil, fresh == nil, let listing = await listing() else { return }
         took(listing)
         guard let name = open?.name else { return }
@@ -387,13 +406,23 @@ final class Desk: ObservableObject {
     /// The first of the editor's suggestions still about words that stand, or the first thing
     /// found in the part the caret is in. One at a time.
     var offer: Offer? {
-        for edit in editing {
-            if let block = open?.blocks.first(where: { $0.id == edit.block }), block.text == edit.text {
-                return Offer(block: block, found: edit.found, was: Desk.words(edit.text, edit.found.start, edit.found.end), edited: true)
-            }
+        // The part being written in comes first, so that the line is about what is looked at.
+        let standing = editing.compactMap { edit -> Offer? in
+            guard let block = self.open?.blocks.first(where: { $0.id == edit.block }), block.text == edit.text else { return nil }
+            return Offer(block: block, found: edit.found, was: Desk.words(edit.text, edit.found.start, edit.found.end), edited: true)
         }
-        guard let id = writing, let block = open?.blocks.first(where: { $0.id == id }), checked[id] == block.text, let first = found[id]?.first else { return nil }
-        return Offer(block: block, found: first, was: Desk.words(block.text, first.start, first.end))
+        if let here = standing.first(where: { $0.block.id == self.writing }) { return here }
+        if let id = writing, let block = open?.blocks.first(where: { $0.id == id }), checked[id] == block.text, let first = found[id]?.first {
+            return Offer(block: block, found: first, was: Desk.words(block.text, first.start, first.end))
+        }
+        return standing.first
+    }
+
+    /// Bring what is offered into view.
+    func reveal() {
+        guard let id = offer?.block.id else { return }
+        showing = nil
+        DispatchQueue.main.async { self.showing = id }
     }
 
     /// What to mark in a part: what was found, and the editor's suggestion while it is offered.
@@ -430,8 +459,9 @@ final class Desk: ObservableObject {
                 let on = edit.found.start >= offer.found.end ? by : 0
                 return Edit(block: edit.block, text: now, found: edit.found.moved(on))
             }
+            read.insert(now)
             open = doc
-            showing = self.offer?.edited == true ? self.offer?.block.id : nil
+            if self.offer?.edited == true { reveal() }
             seen = await listing()?.changed?[name]
         } catch {
             tell((error as? Trouble)?.why ?? "It could not be changed")
@@ -439,87 +469,97 @@ final class Desk: ObservableObject {
         }
     }
 
-    /// Ask the editor to read the document. The first time, the writer says whether it may.
-    private func suggest() async {
+    /// Whether something has been written that the editor has not read.
+    private var unread: Bool {
+        open?.blocks.contains { $0.level == 0 && !read.contains($0.text) } ?? false
+    }
+
+    /// Read what was written once the writing has paused, and not more than three times a minute.
+    private func readSoon() {
+        pauses += 1
+        let mine = pauses
+        Task {
+            let wait = max(4, 20 - Date().timeIntervalSince(readAt))
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            if mine == pauses, unread { await suggest(asked: false) }
+        }
+    }
+
+    /// Have the editor read the document. What it suggests is offered one at a time, on the same
+    /// line as what the checker finds. By itself it says nothing when it has nothing to say.
+    func suggest(asked: Bool) async {
         guard let name = open?.name, !reading else { return }
-        await flush(leaving: false)
-        if !editorOn {
-            guard await turnOn(name) else { return }
+        if asked { await flush(leaving: false) }
+        guard model != nil else {
+            if asked { choosing = true }
+            return
         }
-        guard let asked = open, asked.name == name else { return }
+        guard let service, let doc = open, doc.name == name else { return }
         reading = true
-        defer { reading = false }
+        readAt = Date()
+        // Also when it fails: it is tried again when something more is written.
+        read.formUnion(doc.blocks.map(\.text))
         do {
-            let all: [Suggestion]
-            do {
-                all = try await read(name)
-            } catch let trouble as Trouble where trouble.why == Service.noSignIn {
-                // Asked for only when it is needed: `ant auth login` is found by itself.
-                guard child != nil, let key = askKey() else { throw trouble }
-                Settings.set("ANTHROPIC_API_KEY", key)
-                await restart()
-                all = try await read(name)
-            }
-            guard open?.name == name else { return }
-            editing = all.compactMap { one in
-                guard let text = asked.blocks.first(where: { $0.id == one.block })?.text else { return nil }
-                return Edit(block: one.block, text: text, found: Found(start: one.start, end: one.end, kind: one.sort, why: one.why, offers: one.offers))
-            }
-            if editing.isEmpty { tell("Nothing to suggest") }
-            showing = offer?.edited == true ? offer?.block.id : nil
+            struct Read: Decodable { let suggestions: [Suggestion] }
+            let all = try JSONDecoder().decode(Read.self, from: try await service.ask("/doc/edit", ["name": name])).suggestions
+            if open?.name == name { offered(all, about: doc) }
+            if asked { editing.isEmpty ? tell("Nothing to suggest") : reveal() }
         } catch {
-            tell((error as? Trouble)?.why ?? "The editor did not answer")
+            if asked { tell((error as? Trouble)?.why ?? "The editor did not answer") }
+        }
+        reading = false
+        if unread { readSoon() }
+    }
+
+    /// Put these after the ones that are not yet answered, so that what is on offer stays.
+    private func offered(_ all: [Suggestion], about doc: Doc) {
+        let now = open?.blocks ?? []
+        editing.removeAll { edit in !now.contains { $0.id == edit.block && $0.text == edit.text } }
+        for one in all {
+            guard let text = doc.blocks.first(where: { $0.id == one.block })?.text else { continue }
+            let edit = Edit(block: one.block, text: text, found: Found(start: one.start, end: one.end, kind: one.sort, why: one.why, offers: one.offers))
+            let over = editing.contains { $0.block == edit.block && $0.text == text && $0.found.start < one.end && one.start < $0.found.end }
+            if !over, !refused.contains(Desk.words(text, one.start, one.end) + "\n" + one.offers.joined(separator: "\n")) { editing.append(edit) }
         }
     }
 
-    private func read(_ name: String) async throws -> [Suggestion] {
-        struct Read: Decodable { let suggestions: [Suggestion] }
+    /// Ask which model reads: this computer's, or the server's.
+    func whoReads() async {
+        struct About: Decodable { let model: String; let at: String }
+        struct Who: Decodable { let editor: About? }
+        guard let service, let said = try? await service.ask("/editor") else { return }
+        let who = (try? JSONDecoder().decode(Who.self, from: said))?.editor
+        let now = who.map { "\($0.model) on \($0.at)" }
+        if now != model { model = now }
+    }
+
+    /// Have this model read from now on. It is asked to read a line first, so that what is
+    /// written down is known to work.
+    func use(_ address: String, _ name: String, _ key: String) async throws {
         guard let service else { throw Trouble(why: "Erle's service is not running") }
-        return try JSONDecoder().decode(Read.self, from: try await service.ask("/doc/edit", ["name": name])).suggestions
+        _ = try await service.ask("/editor/ask", ["address": address, "model": name, "key": key])
+        await readBy([address, name, key])
+        choosing = false
+        await suggest(asked: true)
     }
 
-    /// The editor sends the document to Anthropic, so the writer turns it on, once.
-    private func turnOn(_ name: String) async -> Bool {
-        let ask = NSAlert()
-        ask.messageText = "Send “\(name)” to Anthropic?"
-        ask.informativeText = "The editor reads there. A document goes when you press Suggest."
-        ask.addButton(withTitle: "Send")
-        ask.addButton(withTitle: "Cancel")
-        guard ask.runModal() == .alertFirstButtonReturn else { return false }
-        guard child != nil else {
-            tell("Turn the editor on where Erle's service was started")
-            return false
+    /// Write down which model reads, or that none does, and start the service with it.
+    func readBy(_ chosen: [String]?) async {
+        Settings.set("ERLE_EDITOR", nil)
+        for (at, name) in ["ERLE_EDITOR_URL", "ERLE_EDITOR_MODEL", "ERLE_EDITOR_KEY"].enumerated() {
+            Settings.set(name, chosen.flatMap { $0[at].isEmpty ? nil : $0[at] })
         }
-        Settings.set("ERLE_EDITOR", "1")
-        await restart()
-        editorOn = child?.isRunning == true
-        // A sign-in that is there and cannot be used stops the service: go on without the editor.
-        if !editorOn {
-            tell(Service.noSignIn)
-            Settings.set("ERLE_EDITOR", nil)
-            await restart()
-        }
-        return editorOn
-    }
-
-    private func askKey() -> String? {
-        let ask = NSAlert()
-        ask.messageText = "Your Anthropic key"
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        ask.accessoryView = field
-        ask.addButton(withTitle: "Use it")
-        ask.addButton(withTitle: "Cancel")
-        ask.window.initialFirstResponder = field
-        guard ask.runModal() == .alertFirstButtonReturn else { return nil }
-        let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return key.isEmpty || key.contains("\n") ? nil : key
+        if chosen == nil { editing = [] }
+        if child == nil { tell("Start Erle's service again") } else { await restart() }
+        await whoReads()
     }
 
     func keep() {
         guard let offer else { return }
         if offer.edited {
+            refused.insert(offer.was + "\n" + offer.found.offers.joined(separator: "\n"))
             editing.removeAll { $0.block == offer.block.id && $0.found == offer.found }
-            showing = self.offer?.edited == true ? self.offer?.block.id : nil
+            if self.offer?.edited == true { reveal() }
             return
         }
         mine.insert(offer.was)
@@ -551,12 +591,10 @@ final class Desk: ObservableObject {
         switch act {
         case .speak: await speak()
         case .order: ordering.toggle()
-        case .editor: await suggest()
-        case .editorOff:
-            Settings.set("ERLE_EDITOR", nil)
-            editorOn = false
-            editing = []
-            await restart()
+        case .editor: await suggest(asked: true)
+        case .model:
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            choosing = true
         case .next: await step(1)
         case .previous: await step(-1)
         case .new: break

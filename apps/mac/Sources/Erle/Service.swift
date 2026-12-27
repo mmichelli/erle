@@ -86,8 +86,6 @@ struct Service {
         return (try? JSONDecoder().decode(Checked.self, from: answer))?.found ?? []
     }
 
-    static let noSignIn = "Nobody is signed in to Anthropic on this Mac"
-
     /// What went wrong, in words for the writer.
     static func words(_ error: String, _ status: Int) -> String {
         switch error {
@@ -99,8 +97,7 @@ struct Service {
         case "name": return "That name cannot be used"
         case "not there": return "It is not there any more"
         case "editor": return "The editor did not answer"
-        case "no sign-in": return noSignIn
-        case "no editor": return "The editor is off"
+        case "no editor": return "No model is chosen"
         case "no folder": return "Choose the folder first"
         case "": return "Erle's service answered \(status)"
         default: return error.prefix(1).uppercased() + error.dropFirst()

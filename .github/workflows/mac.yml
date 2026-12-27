@@ -46,14 +46,20 @@ jobs:
           osascript -e 'tell application "System Events" to keystroke "." using command down'
           sleep 4; shot fixed
           grep -q "has received it yet" "/tmp/vault/Board paper.md"
-          # The editor. Where Anthropic would answer there is a stand-in on this machine, so no
-          # words leave it. It is asked nothing until the writer says so.
-          python3 scripts/ci-editor.py 8460 "dropped" "fell" "Say it plainly" /tmp/editor.log &
-          printf 'ANTHROPIC_BASE_URL=http://127.0.0.1:8460\nANTHROPIC_API_KEY=not-a-key\n' >> "$HOME/Library/Application Support/Erle/env"
-          osascript -e 'tell application "System Events" to keystroke "e" using {command down, shift down}'
-          sleep 3; shot asked; test ! -e /tmp/editor.log
+          # The editor: a model is chosen once, and from then on it suggests by itself. Here it is a
+          # stand-in on this machine.
+          python3 scripts/ci-editor.py 8460 key-for-the-test /tmp/editor.log dropped=fell rained=poured &
+          osascript -e 'tell application "System Events"' -e 'keystroke "e" using {command down, shift down}' -e 'delay 2' -e 'keystroke "127.0.0.1:8460"' -e 'key code 48' -e 'delay 1' -e 'keystroke "stand-in"' -e 'key code 48' -e 'delay 1' -e 'keystroke "key-for-the-test"' -e 'delay 1' -e 'end tell'
+          shot model; test ! -e /tmp/editor.log
           osascript -e 'tell application "System Events" to key code 36'
-          sleep 8; shot suggested; test -s /tmp/editor.log
+          sleep 10; shot suggested; cat /tmp/editor.log
+          grep -q "ERLE_EDITOR_MODEL=stand-in" "$HOME/Library/Application Support/Erle/env"
+          # What is written now is read when the typing pauses. Nothing is pressed.
+          osascript -l JavaScript scripts/ci-type.js "A new paragraph."
+          sleep 1; osascript -e 'tell application "System Events" to keystroke " It rained."'
+          sleep 28; shot seamless; grep -q "It rained" /tmp/editor.log
+          osascript -e 'tell application "System Events" to keystroke "." using command down'
+          sleep 3; grep -q "^A new paragraph. It poured.$" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "." using command down'
           sleep 3; shot taken; grep -q "The lira fell twenty" "/tmp/vault/Board paper.md"
           osascript -e 'tell application "System Events" to keystroke "z" using command down'
