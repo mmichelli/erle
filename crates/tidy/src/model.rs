@@ -122,7 +122,7 @@ fn numbers(t: &TensorProto) -> Option<Vec<f32>> {
     let raw = &t.raw_data;
     Some(match DataType::try_from(t.data_type).ok()? {
         DataType::Float if raw.is_empty() => t.float_data.clone(),
-        DataType::Float => raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+        DataType::Float => raw.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
         DataType::Int8 | DataType::Uint8 if raw.is_empty() => t.int32_data.iter().map(|&v| v as f32).collect(),
         DataType::Int8 => raw.iter().map(|&b| f32::from(b as i8)).collect(),
         DataType::Uint8 => raw.iter().map(|&b| f32::from(b)).collect(),
