@@ -1,0 +1,100 @@
+# Updates
+
+Erle keeps itself up to date. Nobody is asked, nothing is announced, and nobody is stopped in the
+middle of a sentence. This is the design. None of it is built yet.
+
+## What the writer sees
+
+Nothing, nearly always. The next time Erle opens, it is the new one. The version is in the settings.
+
+There are two exceptions:
+
+- **The first time on Android,** the phone has to allow Erle to install. Home has one row, "Update
+  Erle", which opens Android's own switch. After that Android is not expected to ask again.
+- **When an update cannot be put in,** the same row, "Update Erle", opens the download. It is shown
+  only after three days of trying, so a bad network is not a message.
+
+There is no window with news, no badge, no "later" and no choice of channel.
+
+## When
+
+Erle looks once a day, and when it opens if a day has passed. It downloads at once on a network that is
+not metered. It installs only when nothing would be lost:
+
+- nothing is being recorded, heard or typed;
+- everything typed is written down;
+- the app is closed, or has not been touched for ten minutes with its window out of sight.
+
+What waits to be sent (recordings, words) is on disk before the old one stops, and the new one
+sends it. A new Erle reads everything the version before it left.
+
+## What it trusts
+
+A release has one more file, `latest.json`: the version, and for each download its size and SHA-256.
+Beside it is `latest.sig`, made with a key that is only on the release computer, never on GitHub.
+The public half is in the program.
+
+1. The signature is checked before anything in the file is read.
+2. Only a higher version is taken. An old release cannot be offered as a new one.
+3. The download has to have the size and the sum in the file, or it is deleted.
+
+So somebody who takes over the GitHub account can stop updates, and cannot send one.
+On Android the system checks too: it refuses an app that is not signed with the same key.
+
+If the key is lost, no installed Erle can ever be updated by itself again. It needs a copy that is
+not on the release computer.
+
+## What leaves the computer
+
+A request to GitHub for `latest.json`, and the download. GitHub sees the address it came from, as
+it does when a person downloads Erle. No version, name, key or count is sent. `ERLE_UPDATES=off`
+in the settings file stops it, for those who look after their computers themselves.
+
+## Each system
+
+| | How | Asked |
+|---|---|---|
+| **Android** | The app hands the file to Android as an update of itself, and says no question is needed. A receiver puts the floating button back afterwards if it was there. | Once, to allow it. On Android 10 and 11, every time. |
+| **Windows** | The service runs `Erle-setup.exe /S` when the window is closed. It is under the person's own programs, so no administrator is needed. | Never. |
+| **Linux, from the package** | An apt source of ours, signed, that the package adds. Erle comes with the system's updates. Erle does not replace files that belong to apt. | As the system does. |
+| **Linux, in `~/.local/bin`** | The service unpacks the new programs beside the old, changes them with a rename and starts again. | Never. |
+| **Mac** | The new `Erle.app` is unpacked beside the old, checked, and changed with a rename when the app closes. | See below. |
+
+**The Mac's permissions.** Erle is not signed by Apple's rules today, so each build looks like a
+new program, and macOS will probably ask for the microphone and typing again after every update.
+There are two ways out. One is an Apple developer account, which also removes the warning at the
+first install. The other is our own certificate, the same for every build, which costs nothing and
+may be enough for the permissions, but not for the warning. That has to be tried on a real Mac
+first. Until one of them works, the Mac shows the row "Update Erle" and does not do it by itself:
+being asked twice after every update is worse than an old version.
+
+## If the new one does not work
+
+On Windows, the Mac and in `~/.local/bin` the version before stays beside the new one. If the new
+service has not answered within a minute of starting, twice, the old one is put back, and that version is not
+tried again. Android and apt look after this themselves.
+
+## The phone and the computer
+
+They update on different days. So each version has to work with the one before it, on both sides.
+A test runs the service of the last release against the app of this one, and the other way round.
+Only when a phone is too old to be understood does the computer say so, and the phone shows
+"Update Erle".
+
+## The promises, to be written as a specification first
+
+- **Never in the middle.** No install starts while something is recorded, heard or unsaved.
+- **Nothing lost.** What waited before an update waits after it, or has arrived.
+- **Only ours.** Nothing is run that the key did not sign.
+- **Never back,** except to the version that worked, after the new one failed.
+- **It ends.** A version that failed is not tried again and again.
+
+## In this order
+
+1. The signed list and the check, in `crates/core`, used by all.
+2. Android, tried from one version to the next on an emulator, with a recording waiting.
+3. Windows and `~/.local/bin`, with a version that is broken on purpose.
+4. The apt source.
+5. The Mac, after the certificate has been tried.
+
+The first version that can update itself has to be installed by hand once.
