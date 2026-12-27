@@ -1,0 +1,15 @@
+[package]
+name = "erle-tidy"
+description = "Takes the ums, restarts and corrections out of speech. It marks words to leave out and never writes one."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tract-onnx = { version = "=0.23.11", default-features = false }
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }

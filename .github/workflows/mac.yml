@@ -10,7 +10,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test -p erle-core -p erle-vault -p erle-mcp
+      - run: cargo test -p erle-core -p erle-vault -p erle-mcp -p erle-tidy
+      - run: scripts/ci-tidy.sh
       - run: swift test --package-path apps/mac
       - run: apps/mac/make-app.sh
       - name: Open it on a folder, change a document, and take pictures

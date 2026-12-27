@@ -9,6 +9,7 @@ mod hearing;
 pub mod native;
 pub mod near;
 pub mod real;
+pub mod tidier;
 
 use axum::body::Body;
 use axum::extract::{Request, State};

@@ -1,0 +1,41 @@
+//! Against the model itself: `ERLE_TIDY=<its folder> cargo test -p erle-tidy -- --ignored`.
+
+use erle_tidy::Tidy;
+
+fn open() -> Tidy {
+    Tidy::open(std::env::var("ERLE_TIDY").expect("ERLE_TIDY is the folder the model is in").as_ref()).unwrap()
+}
+
+#[test]
+#[ignore = "needs the model"]
+fn said_and_written() {
+    let tidy = open();
+    for (heard, written) in [
+        ("um so the the lira dropped twenty per cent in march and uh we ate all of it", "So the lira dropped twenty per cent in march and we ate all of it."),
+        ("Let's meet on Tuesday, sorry, Wednesday at three.", "Let's meet on Wednesday at three."),
+        ("i don't want to touch prices before april no wait before may", "I don't want to touch prices before may."),
+        ("we should we should tell Ingrid before the ninth", "We should tell Ingrid before the ninth."),
+        ("Nobody on the board knows yet, you know.", "Nobody on the board knows yet."),
+        ("That's how the that's how the light gets in", "That's how the light gets in."),
+        // How somebody talks, and not a slip.
+        ("I mean what I say and I say what I mean.", "I mean what I say and I say what I mean."),
+        ("You know the one I mean the blue one by the harbour.", "You know the one I mean the blue one by the harbour."),
+        ("She had had enough.", "She had had enough."),
+        ("It's kind of a mess but it's my mess.", "It's kind of a mess but it's my mess."),
+        ("Not March, not April.", "Not March, not April."),
+        ("", ""),
+        ("Um.", "Um."),
+    ] {
+        assert_eq!(tidy.tidy(heard).unwrap(), written);
+    }
+}
+
+#[test]
+#[ignore = "needs the model"]
+fn a_long_one_is_read_to_its_end() {
+    let tidy = open();
+    let one = "We went down to the harbour and um the boats were in. ";
+    let written = tidy.tidy(&one.repeat(80)).unwrap();
+    assert_eq!(written.matches("harbour").count(), 80);
+    assert_eq!(written.matches("um").count(), 0);
+}

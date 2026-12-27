@@ -23,9 +23,12 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 ## What you need
 
 On the laptop, none of it from this project: a speech recogniser with the OpenAI
-`/v1/audio/transcriptions` shape, an [ollama](https://ollama.com) model that turns speech into
-prose (the default is s1-mini), `ffmpeg`, and on Linux one of `wtype` (Wayland), `xdotool`
+`/v1/audio/transcriptions` shape, `ffmpeg`, and on Linux one of `wtype` (Wayland), `xdotool`
 (X11) or `ydotool`. A Mac asks once whether Erle may type.
+
+The "um"s, false starts and "Tuesday, no, Wednesday"s are taken out by a small model that Erle
+fetches once (27 MB, from GitHub) and runs itself. It can only leave words out
+([`crates/tidy`](crates/tidy)).
 
 A second computer that follows the laptop needs none of it. It hears with the laptop's recogniser
 and reads with its editor.
@@ -84,13 +87,13 @@ the door as `X-Erle-Key` does.
 | `ERLE_BIND` | `127.0.0.1` | address to listen on |
 | `ERLE_PORT` | `8439` | |
 | `ERLE_ASR` | `http://127.0.0.1:8732/v1/audio/transcriptions` | the recogniser |
-| `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | the cleaner |
-| `ERLE_CLEAN_MODEL` | `hf.co/superwhisper/s1-mini-GGUF:latest` | |
+| `ERLE_OLLAMA` | `http://127.0.0.1:11434/api/generate` | where ollama is, for the two models below |
+| `ERLE_CLEAN_MODEL` | *none* | an ollama model to take the "um"s out with, such as `hf.co/superwhisper/s1-mini-GGUF:latest`, instead of Erle's own |
 | `ERLE_FIND_MODEL` | `bge-m3` | the ollama model that finds documents by what they are about |
 | `ERLE_EDITOR_URL` | *none* | the model that reads and suggests: any server with the OpenAI `/v1/chat/completions` shape, such as ollama (`127.0.0.1:11434`), LM Studio, `api.openai.com`, `api.mistral.ai` or `https://openrouter.ai/api/v1`. It is sent the text it reads |
 | `ERLE_EDITOR_MODEL` | *none* | which model there |
 | `ERLE_EDITOR_KEY` | *none* | its key, if it wants one |
-| `ERLE_STYLE` | `semi-formal` | or `formal`; the casual ones keep the "um"s |
+| `ERLE_STYLE` | `semi-formal` | for `ERLE_CLEAN_MODEL`: or `formal`; the casual ones keep the "um"s |
 | `ERLE_TYPERS` | `wtype,xdotool` | on Linux: tried in order, then the clipboard. `ydotool` works too, but only types right on a US keyboard layout |
 | `ERLE_NAMES` | `~/.config/erle/names.txt` | the table of names |
 | `ERLE_ASSISTANT` | *none* | where `/bobby` is passed on to, over plain HTTP |
@@ -117,6 +120,7 @@ spec/mutants.py /path/to/tla2tools.jar      # and breaking one is noticed
 
 - `crates/core`: what Erle knows and decides, with no network, microphone or keyboard.
 - `crates/service`: the laptop end, the binary `erle`.
+- `crates/tidy`: takes the "um"s out of speech.
 - `spec/`: the TLA+ specification.
 - `packaging/linux`: the systemd user service, and the entry for the app menu.
 

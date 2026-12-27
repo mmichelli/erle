@@ -12,6 +12,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev xvfb xdotool dbus
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: scripts/ci-tidy.sh
       - name: Ask for things in the app's own window
         run: |
           cargo build -p erle-app -p erle-service

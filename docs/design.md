@@ -525,7 +525,7 @@ no model.
 | helper | does | today |
 |---|---|---|
 | `erle-ears` | speech into words, as said, "um" included | parakeet in Python; canary over HTTP |
-| `erle-writer` | words into prose; proposes `Op`s | s1-mini in ollama; `pi` and deepseek |
+| `erle-writer` | words into prose; proposes `Op`s | words into prose is `crates/tidy`, in the service itself; `pi` and deepseek |
 | `erle-voice` | prose into speech | piper in Python |
 
 Each can also be "somewhere else over HTTP" (the first stage does this for ears and writer). A

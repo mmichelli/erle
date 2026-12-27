@@ -254,7 +254,8 @@ fn load(raw: &[u8]) -> Option<BTreeMap<String, Kept>> {
 
 /// Where a person's caches are.
 pub fn cache() -> Option<PathBuf> {
-    std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
+    let set = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    set("XDG_CACHE_HOME").or_else(|| Some(set("HOME")?.join(".cache"))).or_else(|| set("LOCALAPPDATA"))
 }
 
 /// Start keeping up, on a thread of its own.
