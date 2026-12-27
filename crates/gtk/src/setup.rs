@@ -182,7 +182,9 @@ impl Ui {
         self.stack.set_visible_child_name("page");
         self.clear();
         self.empty();
-        self.page.append(&label("Settings", "title"));
+        let title = label("Settings", "title");
+        self.page.append(&title);
+        self.may_need_updating(title);
         let group = |name: &str| {
             self.page.append(&label(name, "part"));
             let group = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -218,6 +220,26 @@ impl Ui {
         }
         self.page.append(&server);
         if following { self.elsewhere(&server) } else { self.this_one(&server, times) }
+    }
+
+    /// Erle puts in its own new versions. Only where that has not worked for days is there
+    /// something to press.
+    fn may_need_updating(self: &Rc<Self>, title: gtk::Label) {
+        let Some(service) = service() else { return };
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let stuck = ask(&service, "/update", json!({})).await.is_ok_and(|now| now["stuck"] == true);
+            if !stuck || title.root().is_none() {
+                return;
+            }
+            let group = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            group.add_css_class("group");
+            let get = offer("Download");
+            let window = on.window.clone();
+            get.connect_clicked(move |_| gtk::UriLauncher::new("https://erle.michelli.no").launch(Some(&window), gtk::gio::Cancellable::NONE, |_| {}));
+            row(&group, "Update Erle", "", Some(&get)).set_visible(false);
+            on.page.insert_child_after(&group, Some(&title));
+        });
     }
 
     /// This computer, or another one. What is picked is what there is help with.
