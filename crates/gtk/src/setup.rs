@@ -22,6 +22,10 @@ fn line(typed: &str) -> String {
 
 /// An invitation, as the address and the key in it.
 fn invited(pasted: &str) -> Option<(String, String)> {
+    // What stands before an @ would be shown as if it were the address.
+    if pasted.trim().contains(|c: char| c.is_whitespace() || "@?#\\".contains(c)) {
+        return None;
+    }
     let (address, key) = pasted.trim().strip_prefix("erle://")?.trim_end_matches('/').split_once('/')?;
     let whole = !address.is_empty() && !key.is_empty() && !key.contains('/');
     whole.then(|| (address.to_string(), key.to_string()))
@@ -534,7 +538,7 @@ mod tests {
         let two = |a: &str, k: &str| Some((a.to_string(), k.to_string()));
         assert_eq!(invited(" erle://100.64.0.12:8439/a-Key_1\n"), two("100.64.0.12:8439", "a-Key_1"));
         assert_eq!(invited("erle://[fd7a::1]:8439/k/"), two("[fd7a::1]:8439", "k"));
-        for not in ["100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k", "erle://a/b/c"] {
+        for not in ["100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k", "erle://a/b/c", "erle://100.64.0.12@there.example/k", "erle://a/k?x", "erle://a/k k"] {
             assert_eq!(invited(not), None, "{not}");
         }
     }
