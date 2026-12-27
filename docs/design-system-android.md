@@ -90,7 +90,7 @@ edge white at 14 %). `mark` in the tokens is no longer used.
   ring bends by itself while the laptop works, is green when nothing was found, and pale when the
   laptop is out of reach. The number of finds stands on it.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
-  it is on. All stands beside the control when there are two answers or more to take.
+  it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
 - **A row in Order:** the time in `small` in the first column, the line in `text`.
 - **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
