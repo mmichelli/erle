@@ -93,6 +93,7 @@ edge white at 14 %). `mark` in the tokens is no longer used.
   arrow when it is a request, which is sent. Filled ink with the arrow when a note is written. The
   ring bends by itself while the laptop works, is green when nothing was found, and pale when the
   laptop is out of reach. The number of finds stands on it.
+  Over other apps it comes and goes with the keyboard.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
   it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.

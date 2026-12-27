@@ -51,6 +51,9 @@ class Bubble : Service() {
         private const val SOON = 120L
         private const val SETTLED = 600L
         private const val UNDO = 4000L
+
+        /** A keyboard that is away no longer than this has not been put away. */
+        private const val BLINK = 400L
         private const val AGAIN = 3000L
 
         /** More than this is not checked while it is typed. */
@@ -62,13 +65,13 @@ class Bubble : Service() {
         private const val ABOVE = 3f
         private const val NUMBER = 32f
 
-        /** Whether it belongs on screen. A recording is never taken away because focus moved. */
-        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false, hidden: Boolean = false): Boolean = when {
+        /** Whether it belongs on screen: with the keyboard. A recording is never taken away because focus moved. */
+        fun wanted(focused: Boolean, mood: Halo.Mood, watching: Boolean, here: Boolean = false, hidden: Boolean = false, keys: Boolean = true): Boolean = when {
             mood == Halo.Mood.LISTENING || mood == Halo.Mood.WORKING -> true
             // Erle's own pages have a ring of their own.
             here || hidden -> false
             !watching -> true
-            else -> focused
+            else -> focused && keys
         }
 
         private var live: Bubble? = null
@@ -155,8 +158,15 @@ class Bubble : Service() {
     /** Words the writer has kept, by app. In memory only: they are out of somebody's messages. */
     private val kept = HashMap<String, MutableSet<String>>()
 
-    private fun told(now: Field?) {
+    /** The keyboard, until it has been away for a moment. */
+    private var keys: Box? = null
+    private val keysGone = Runnable { keys = null; field = field?.copy(keys = null); draw() }
+
+    private fun told(seen: Field?) {
         val was = field
+        if (seen?.keys != null) { ui.removeCallbacks(keysGone); keys = seen.keys }
+        else if (keys != null && !ui.hasCallbacks(keysGone)) ui.postDelayed(keysGone, BLINK)
+        val now = seen?.copy(keys = keys)
         field = now
         if (now == null) {
             if (was != null) { forget(); leftAt = SystemClock.elapsedRealtime() }
@@ -314,7 +324,7 @@ class Bubble : Service() {
             frame.addView(pill)
         }
         val now = field
-        if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app))) { takeDown(); return }
+        if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app), now?.keys != null)) { takeDown(); return }
 
         val found = shown()
         control.mood = state
