@@ -13,8 +13,8 @@ use std::path::Path;
 const TEST: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA0o+wADg3h+K2mNGxIxKdDTsMCypar0XnKQhy/n0kZE2Jv632sLkMZgRZkeZ7Hsd1+tuA4N/msRxwMxFQrICCw==";
 
 /// The public half of the key that signs releases, as `openssl pkey -pubout` writes it, on one
-/// line. **Put the real one here,** and in `Release.kt`.
-const KEY: &str = TEST;
+/// line. The same is in `Release.kt`.
+const KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbDal9LupfSet1F/bfD5xt+Pm5lO1aDFuRQ8yyjfMDFhiYBWdromLLFc2bd9/krnwWVj9NA+QG7vX39B+Oqu1bA==";
 
 /// What a release has for this system.
 #[derive(Debug, Clone, PartialEq)]

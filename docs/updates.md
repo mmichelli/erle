@@ -1,7 +1,7 @@
 # Updates
 
 Erle keeps itself up to date. Nobody is asked, nothing is announced, and nobody is stopped in the
-middle of a sentence. This is the design. The Linux package is built, and the rest is not yet.
+middle of a sentence. The signed list, Android and the Linux package are built.
 
 ## What the writer sees
 
@@ -9,10 +9,13 @@ Nothing, nearly always. The next time Erle opens, it is the new one. The version
 
 There are two exceptions:
 
-- **The first time on Android,** the phone has to allow Erle to install. Home has one row, "Update
-  Erle", which opens Android's own switch. After that Android is not expected to ask again.
+- **When the phone has to allow it.** The first time there is an update on Android, Erle has to be
+  allowed to install. Home has one row, "Update Erle", which opens Android's own switch. After that
+  Android 12 and newer do not ask again. Android 10 and 11 ask for every update, and other phones may
+  too if they want: then the row is there when the download is, and opens Android's question.
 - **When an update cannot be put in,** the same row, "Update Erle", opens the download. It is shown
-  only after three days of trying, so a bad network is not a message.
+  only when a newer version has been known for three days, so a bad network is not a message. A list
+  that is not signed is never known, so it never leads to a download.
 
 There is no window with news, no badge, no "later" and no choice of channel.
 
@@ -23,7 +26,14 @@ not metered. It installs only when nothing would be lost:
 
 - nothing is being recorded, heard or typed;
 - everything typed is written down;
-- the app is closed, or has not been touched for ten minutes with its window out of sight.
+- the app is closed, or has not been touched for ten minutes with its window out of sight. On
+  Android the keyboard and the floating button count as the app;
+- on Android, the floating button could be put back: see below.
+
+What was handed to Android is taken back when the writer begins something before it is in. Android
+takes a second or less from there, and for the last part of it nothing can be taken back: a recording that
+is begun in that moment is lost, as when a phone runs out of power. That is the one hole in "never in
+the middle".
 
 What waits to be sent (recordings, words) is on disk before the old one stops, and the new one
 sends it. A new Erle reads everything the version before it left.
@@ -34,6 +44,12 @@ A release has one more file, `latest.json`: the version, and for each download i
 Beside it is `latest.sig`, made with a key that is only on the release computer, never on GitHub.
 The public half is in the program.
 
+```json
+{"version": "0.1.3", "files": {"erle.apk": {"size": 41943040, "sha256": "…"}}}
+```
+
+The signature is ECDSA P-256 with SHA-256, as DER, because Android 10 has no Ed25519.
+
 1. The signature is checked before anything in the file is read.
 2. Only a higher version is taken. An old release cannot be offered as a new one.
 3. The download has to have the size and the sum in the file, or it is deleted.
@@ -41,14 +57,19 @@ The public half is in the program.
 So somebody who takes over the GitHub account can stop updates, and cannot send one.
 On Android the system checks too: it refuses an app that is not signed with the same key.
 
+A version that the list says is there, and whose download is another file, or that Android does not
+take, is tried three times, a day apart. One that Android says it can never take is tried once.
+
 If the key is lost, no installed Erle can ever be updated by itself again. It needs a copy that is
 not on the release computer.
 
 ## What leaves the computer
 
 A request to GitHub for `latest.json`, and the download. GitHub sees the address it came from, as
-it does when a person downloads Erle. No version, name, key or count is sent. `ERLE_UPDATES=off`
-in the settings file stops it, for those who look after their computers themselves.
+it does when a person downloads Erle. No version, name, key or count is sent, and not the name of the
+phone, which Android adds to a request by itself. `ERLE_UPDATES=off`
+in the settings file stops it, for those who look after their computers themselves. Android has no
+such setting: there the switch that allows Erle to install does it.
 
 ## Each system
 
@@ -68,6 +89,13 @@ may be enough for the permissions, but not for the warning. That has to be tried
 first. Until one of them works, the Mac shows the row "Update Erle" and does not do it by itself:
 being asked twice after every update is worse than an old version.
 
+**The floating button after an update.** The new Erle starts in the background, and Android 14 and
+newer refuse the microphone to a service that begins there. There are two ways it is given, both tried
+on Android 15: the accessibility service runs, or a window of Erle's can be seen. So without the
+accessibility service the update waits while the phone is locked, where no window can be seen, and
+an empty window is shown for a second until the button is there. If it is refused all the same, the
+button is back when Erle is opened.
+
 ## If the new one does not work
 
 It is tried before it is put in, and not after. On Windows, the Mac and in `~/.local/bin` the new
@@ -83,7 +111,9 @@ A test runs the service of the last release against the app of this one, and the
 Only when a phone is too old to be understood does the computer say so, and the phone shows
 "Update Erle".
 
-## The promises, to be written as a specification first
+## The promises
+
+They are in `spec/Update.tla`.
 
 - **Never in the middle.** No install starts while something is recorded, heard or unsaved.
 - **Nothing lost.** What waited before an update waits after it, or has arrived.
@@ -93,10 +123,27 @@ Only when a phone is too old to be understood does the computer say so, and the 
 
 ## In this order
 
-1. The signed list and the check, in `crates/core`, used by all.
-2. Android, tried from one version to the next on an emulator, with a recording waiting.
+1. The signed list and the check. Built: `crates/service/src/update.rs` for the computers, since
+   only the service installs, and `Release.kt` for the phone. Both are tried on the same cases.
+2. Android, tried from one version to the next on an emulator, with a recording waiting. Built:
+   `Update.kt`.
 3. Windows and `~/.local/bin`, with a version that is broken on purpose.
 4. The apt source.
 5. The Mac, after the certificate has been tried.
 
 The first version that can update itself has to be installed by hand once.
+
+## At a release
+
+The key is made once: `openssl ecparam -name prime256v1 -genkey -noout -out key.pem`. Its public half,
+`openssl pkey -in key.pem -pubout -outform DER | base64 -w0`, is `KEY` in `update.rs` and in
+`Release.kt`. As long as the test key is there, a release does not look for updates at all.
+
+1. Build everything, with the version in `Cargo.toml`.
+2. Put all the files of the release in one folder, under the names they have there: the phone looks
+   for `erle.apk`.
+3. `scripts/release-list.py folder key.pem` writes `latest.json` and `latest.sig` beside them. It refuses
+   a key that is not the one the programs have.
+4. Publish them all as a draft, and only then as the latest release, so that nobody sees half of it.
+
+A version that turns out to be bad is followed by a higher one. It cannot be called back.

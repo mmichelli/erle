@@ -49,6 +49,7 @@ class Home : AppCompatActivity() {
     private lateinit var below: View
     private lateinit var words: LinearLayout
     private lateinit var handle: Handle
+    private lateinit var update: TextView
 
     /** One row: a document, or what was typed as a new one. [line] is where in it the words are. */
     private data class Row(val name: String, val changed: Long, val line: String? = null, val new: Boolean = false)
@@ -81,6 +82,7 @@ class Home : AppCompatActivity() {
         Shelf.warm(this)
         Bubble.asWanted(this)
         Bubble.here(true)
+        Update.daily(this)
         Shelf.told += told
         told()
         ui.post(watch)
@@ -117,6 +119,7 @@ class Home : AppCompatActivity() {
         fresh.visibility = list.visibility
         above.visibility = if (has) View.GONE else View.VISIBLE
         below.visibility = above.visibility
+        update.visibility = if (Update.row(this) == null) View.GONE else View.VISIBLE
     }
 
     /** Lay out the rows. What stands first stays first, unless it is another list ([fromTop]). */
@@ -359,6 +362,17 @@ class Home : AppCompatActivity() {
             addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(handle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
+        update = Look.answer(this, "Update Erle", Look.ink(this)) { Update.press(this) }.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24f), 0, dp(24f), 0)
+            setBackgroundResource(Look.pressed(context))
+        }
+        val foot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            addView(update, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
+        }
         above = View(this)
         below = View(this)
         return LinearLayout(this).apply {
@@ -374,10 +388,10 @@ class Home : AppCompatActivity() {
             addView(above, LinearLayout.LayoutParams(0, 0, 1f))
             addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(below, LinearLayout.LayoutParams(0, 0, 1f))
-            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
+            addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             Look.clear(this) { keyboard ->
                 // Looking for something: the room is for what is found.
-                bottom.visibility = if (keyboard && Shelf.has(context)) View.GONE else View.VISIBLE
+                foot.visibility = if (keyboard && Shelf.has(context)) View.GONE else View.VISIBLE
             }
         }
     }

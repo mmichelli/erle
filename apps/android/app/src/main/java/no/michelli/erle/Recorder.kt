@@ -295,6 +295,7 @@ class Recorder : Service() {
 
     private fun become(next: State) {
         state = next
+        Middle.touched()
         if (next != State.LISTENING) {
             ui.removeCallbacks(pulse)
             Widget.forget()

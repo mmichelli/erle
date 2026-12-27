@@ -20,9 +20,9 @@ object Release {
 
     /**
      * The public half of the key that signs releases, as `openssl pkey -pubout` writes it, on one
-     * line. **Put the real one here,** and in update.rs.
+     * line. The same is in update.rs.
      */
-    const val KEY = TEST
+    const val KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbDal9LupfSet1F/bfD5xt+Pm5lO1aDFuRQ8yyjfMDFhiYBWdromLLFc2bd9/krnwWVj9NA+QG7vX39B+Oqu1bA=="
 
     /** The key to check with, or null where nothing may be updated. */
     fun key(debug: Boolean, key: String = KEY): String? = key.takeIf { it != TEST || debug }
