@@ -14,7 +14,7 @@ jobs:
       - run: cargo test -p erle-core -p erle-vault -p erle-mcp -p erle-tidy
       - run: scripts/ci-tidy.sh
         shell: bash
-      - run: cargo build -p erle-service
+      - run: cargo test -p erle-service --no-fail-fast
   # The laptop app on Windows: the same program as on Linux, built with the Windows parts of GTK.
   windows-app:
     runs-on: windows-latest

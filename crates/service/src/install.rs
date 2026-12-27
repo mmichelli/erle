@@ -680,6 +680,11 @@ pub fn trial(version: &str) -> Result<(), String> {
     if version != self::version() {
         return Err(format!("this is {}", self::version()));
     }
+    // Another program may take the port that was free a moment ago. That says nothing about this one.
+    answers().or_else(|_| answers()).or_else(|_| answers())
+}
+
+fn answers() -> Result<(), String> {
     let own = tempfile::tempdir().map_err(short)?;
     let notes = own.path().join("notes");
     std::fs::create_dir_all(&notes).map_err(short)?;

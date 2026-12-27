@@ -8,6 +8,7 @@ use axum::Router;
 use erle_core::wav;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,14 +76,22 @@ impl Home {
     }
 
     async fn start(&self) -> Running {
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let child = self.erle().env("ERLE_PORT", free.port().to_string()).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
-        let running = Running(child, free.to_string());
-        for _ in 0..100 {
-            if std::net::TcpStream::connect(free).is_ok() {
+        // Another program may take the port that was free a moment ago, and then this one ends.
+        for _ in 0..5 {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+            let mut child = self.erle().env("ERLE_PORT", free.port().to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+            let mut says = BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok);
+            let running = Running(child, free.to_string());
+            let listens = tokio::task::spawn_blocking(move || {
+                let listens = says.any(|line| line.starts_with("erle on "));
+                // The rest is read too, or it would have nowhere to write.
+                std::thread::spawn(move || says.for_each(drop));
+                // It answers once it has taken up what waited.
+                listens && !matches!(ureq::get(format!("http://{free}/")).call(), Err(ureq::Error::Io(_)))
+            });
+            if listens.await.unwrap() {
                 return running;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         panic!("it does not start");
     }

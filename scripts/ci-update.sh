@@ -22,7 +22,8 @@ end() {
 trap end EXIT
 
 # Built for tests it can be told where releases are and which key to trust. A real one cannot.
-service() { cargo build --release -p erle-service --config 'profile.release.package.erle-service.debug-assertions=true'; }
+# The app is named too, so that what both are built on is the same as before and is not built again.
+service() { cargo build --release -p erle-app -p erle-service --config 'profile.release.package.erle-service.debug-assertions=true'; }
 setup() { makensis -V2 "-DVERSION=$1" "-DFROM=target\\updating\\$2\\*" "-DOUT=$3" packaging/windows/erle.nsi; }
 cp -r target/Erle-windows "$T/a"; cp -r target/Erle-windows "$T/b"; cp -r target/Erle-windows "$T/c"
 service; cp target/release/erle.exe "$T/a/bin/erle-service.exe"; touch "$T/a/share/only the old one has this"

@@ -117,7 +117,8 @@ fn open(app: &Arc<App>) -> std::io::Result<PathBuf> {
         with.mode(0o600);
     }
     make.recursive(true).create(&place)?;
-    let lock = with.create(true).append(true).open(place.join("lock"))?;
+    // Read as well: Windows locks no file that is open for adding alone.
+    let lock = with.create(true).read(true).append(true).open(place.join("lock"))?;
     lock.try_lock()?;
     take_up(app, &place)?;
     mine.push((place.clone(), lock));
@@ -487,7 +488,7 @@ mod tests {
         assert!(read("Ola").contains("number 2") && read("Ola").contains("number 3") && !read("Kari").contains("number"));
         // Kari's is still there after a restart, and counts towards what may wait for her.
         stop();
-        open(&kari).unwrap();
+        again(&kari);
         assert_eq!(locked(&WAITING).len(), 1);
         assert!(hold(&kari, "name=Plan", None, vec![0; MOST - 3000]).is_ok());
         assert!(hold(&kari, "name=Plan", None, vec![0; 1]).is_err());
@@ -500,6 +501,18 @@ mod tests {
         locked(&WAITING).clear();
         locked(&LANDED).clear();
         locked(&MINE).clear();
+    }
+
+    /// It starts again. A program that another test starts has the lock for a moment as well, so
+    /// this is tried more than once, as `go_on` does.
+    fn again(app: &Arc<App>) {
+        for _ in 0..200 {
+            if open(app).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the place is still another's");
     }
 
     fn on_disk(place: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -589,7 +602,7 @@ mod tests {
                             put(&place_held, "about", &serde_json::json!([id(file), said, 0, false])).unwrap();
                         }
                         stop();
-                        open(&app).unwrap();
+                        again(&app);
                         deleted = deleted && !disk.path().join("Plan.md").exists();
                     }
                     _ => {
