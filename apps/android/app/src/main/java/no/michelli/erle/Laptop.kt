@@ -93,13 +93,7 @@ object Laptop {
                 200 -> Reply.Body(conn.inputStream.bufferedReader().readText())
                 else -> {
                     val said = conn.errorStream?.use { it.bufferedReader().readText() } ?: ""
-                    val error = Json.field(said, "error") ?: ""
-                    val why = when (error) {
-                        NOT_YOURS -> "Only the owner can do that"
-                        NOT_HEARD -> "Couldn’t turn that recording into text"
-                        else -> why(code, where(base))
-                    }
-                    Reply.Failed(why, code = code, error = error)
+                    Reply.Failed(why(code, said, where(base)), code = code, error = Json.field(said, "error") ?: "")
                 }
             }
         } catch (e: MalformedURLException) {
@@ -125,11 +119,20 @@ object Laptop {
     /** The laptop has the recording and nothing to listen to it with just now. */
     const val NOT_HEARD = "not heard"
 
-    fun why(code: Int, host: String): String = when (code) {
-        403 -> "That key isn’t right"
-        404 -> "Your laptop needs a newer Erle"
-        413 -> "That recording is too long"
-        502, 503, 504 -> "Erle isn’t running on $host"
-        else -> "Something went wrong on $host ($code)"
+    /** Why not, as the laptop [said] it. One of before 0.1.2 sends only the code, and what is no Erle neither. */
+    fun why(code: Int, said: String, host: String): String {
+        Json.field(said, "say")?.let { return it.replace('\'', '’') }
+        val error = Json.field(said, "error")
+        return when {
+            error == "key" -> "That key isn’t right"
+            error == "no editor" -> "The AI editor is off"
+            error == NOT_HEARD -> "Couldn’t turn that recording into text"
+            error == "nothing said" -> "Didn’t catch that. Try again"
+            error == "no folder" -> "Erle doesn’t know where your notes are yet"
+            error == null && code == 404 -> "Your laptop needs a newer Erle"
+            error == null && code == 413 -> "That’s too long to send"
+            error == null && code in 502..504 -> "Erle isn’t running on $host"
+            else -> "Something went wrong ($code)"
+        }
     }
 }

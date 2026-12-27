@@ -588,7 +588,7 @@ pub fn asked(app: &crate::App, path: &str, raw: &[u8]) -> axum::response::Respon
         }
         _ => {
             let state = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            crate::json(StatusCode::OK, serde_json::json!({"server": server().map(|s| s.address), "state": state}))
+            crate::json(StatusCode::OK, serde_json::json!({"server": server().map(|s| s.address), "say": erle_core::words::standing(&state), "state": state}))
         }
     }
 }

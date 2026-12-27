@@ -170,17 +170,7 @@ fn named(button: &gtk::Button, name: &str) {
 }
 
 fn why(trouble: Trouble) -> String {
-    match trouble {
-        Trouble::Name => "That name won't work".into(),
-        Trouble::NotThere => "It's no longer there".into(),
-        Trouble::Taken => "That name's already taken".into(),
-        Trouble::Changed => "That part has changed since. Take another look".into(),
-        Trouble::Refused(refused) => {
-            let why = refused.why();
-            why[..1].to_uppercase() + &why[1..]
-        }
-        Trouble::Folder(_) => "Couldn't open or save to your notes folder".into(),
-    }
+    erle_core::words::say(trouble.code())
 }
 
 impl Ui {

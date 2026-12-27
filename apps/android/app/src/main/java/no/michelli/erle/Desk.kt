@@ -59,13 +59,7 @@ object Desk {
     }
 
     private fun read(text: String, reply: Laptop.Reply): Suggested {
-        if (reply is Laptop.Reply.Failed) return Suggested(null, when (reply.error) {
-            "no editor" -> "The AI editor is off"
-            "no sign-in" -> "Erle isn’t signed in to its AI"
-            "" -> reply.why
-            "editor" -> "The editor didn’t answer"
-            else -> reply.error.replaceFirstChar { it.uppercase() }
-        }, reply.reached)
+        if (reply is Laptop.Reply.Failed) return Suggested(null, reply.why, reply.reached)
         val all = try { Finds.edits(text, (reply as Laptop.Reply.Body).text) } catch (e: Exception) { return Suggested(null, "The editor didn’t answer") }
         return Suggested(all, if (all.isEmpty()) "No suggestions" else null)
     }
