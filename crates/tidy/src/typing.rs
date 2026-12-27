@@ -26,6 +26,15 @@ const WORDS: &str = "words.json";
 const AT_ONCE: usize = 256;
 /// Words put right can make the ones beside them clear, so a line is read again, this often.
 const PASSES: usize = 3;
+/// How many words the answers are weighed for at once.
+const TOGETHER: usize = 8;
+/// Fewer words than this are not worth another thread.
+const LEAST_EACH: usize = 4;
+
+/// How many threads read at once.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+}
 
 /// How much surer it has to be of its word than of the one that stands there, and how sure at
 /// least. A word that exists is more likely to be meant.
@@ -148,11 +157,10 @@ impl Typing {
         }
         let rows = std::iter::once(file.keep).chain(file.words.iter().map(|w| w.1));
         let answers = rows.flat_map(|at| table.row(at)).collect();
-        let hands = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
         Ok(Typing {
             pieces: Pieces::read(&file.pieces.to_string()).map_err(|e| format!("{WORDS}: {e}"))?,
             layers: layers(&folder.join(LAYERS), file.wide)?,
-            hands: Executor::multithread_with_name(hands, "typing"),
+            hands: Executor::multithread_with_name(threads(), "typing"),
             wide: file.wide,
             table,
             answers,
@@ -223,12 +231,19 @@ impl Typing {
             let look: Vec<(usize, usize)> = (from..to).zip(first).filter(|(n, at)| !words[*n].done && core(&words[*n].now).is_some() && *at < ids.len()).collect();
             if !look.is_empty() {
                 let states = self.states(&ids)?;
-                for (n, at) in look {
-                    if let Some(now) = self.meant(&words[n].now, &states[at * self.wide..(at + 1) * self.wide]) {
-                        words[n].done = now.contains(' ');
-                        words[n].now = now;
-                        any = true;
-                    }
+                let read = |some: &[(usize, usize)]| -> Vec<(usize, String)> {
+                    let of: Vec<&[f32]> = some.iter().map(|(_, at)| &states[at * self.wide..(at + 1) * self.wide]).collect();
+                    some.iter().zip(self.scores(&of)).filter_map(|((n, _), scores)| Some((*n, self.meant(&words[*n].now, scores)?))).collect()
+                };
+                let part = look.len().div_ceil(threads()).max(LEAST_EACH);
+                let new: Vec<(usize, String)> = std::thread::scope(|work| {
+                    let parts: Vec<_> = look.chunks(part).map(|part| work.spawn(|| part.chunks(TOGETHER).flat_map(read).collect::<Vec<_>>())).collect();
+                    parts.into_iter().map(|part| part.join().map_err(|_| "a word could not be read")).collect::<Result<Vec<_>, _>>()
+                })?.concat();
+                for (n, now) in new {
+                    words[n].done = now.contains(' ');
+                    words[n].now = now;
+                    any = true;
                 }
             }
             from = to;
@@ -261,13 +276,24 @@ impl Typing {
         Ok(out.to_vec())
     }
 
-    /// The word that was meant, signs and capitals as they stand, if it is another and it is believed.
-    fn meant(&self, word: &str, state: &[f32]) -> Option<String> {
+    /// How well each answer fits each of these states. The answers are more than a processor keeps
+    /// at hand, so they are gone through once for all the states and not once for each.
+    fn scores(&self, states: &[&[f32]]) -> Vec<Vec<f32>> {
+        let mut all = vec![Vec::with_capacity(self.lean.len()); states.len()];
+        for (row, lean) in self.answers.chunks_exact(self.wide).zip(&self.lean) {
+            for (scores, state) in all.iter_mut().zip(states) {
+                scores.push(times(row, state) + lean);
+            }
+        }
+        all
+    }
+
+    /// The word that was meant, signs and capitals as they stand, if it is another and it is
+    /// believed. `p` is how well each answer fits.
+    fn meant(&self, word: &str, mut p: Vec<f32>) -> Option<String> {
         let (from, to) = core(word)?;
         let bare = &word[from..to];
         let a = small(bare);
-        let score = |(row, lean): (&[f32], &f32)| times(row, state) + lean;
-        let mut p: Vec<f32> = self.answers.chunks_exact(self.wide).zip(&self.lean).map(score).collect();
         let most = p.iter().copied().fold(f32::MIN, f32::max);
         p.iter_mut().for_each(|v| *v = (*v - most).exp());
         let all: f32 = p.iter().sum();
