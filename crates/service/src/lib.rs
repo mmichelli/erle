@@ -19,7 +19,7 @@ use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
 use erle_core::find::Looking;
 use erle_core::spine::Kind;
-use erle_core::{check, editor};
+use erle_core::{answer, check, editor};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use sha2::{Digest, Sha256};
@@ -109,7 +109,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -211,7 +211,7 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             json(StatusCode::OK, answer)
         }
         // The documents in the folder, and one of them, and changes to it.
-        "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
+        "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" => documents(app, path, &raw),
         // Keeping this folder the same as another computer's.
         "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" => follow::asked(app, path, &raw),
         // Words, to be checked for spelling and grammar here, by rules. Nothing leaves.
@@ -250,13 +250,10 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
             if asked.text.trim().is_empty() || (request.marks.is_empty() && request.note.trim().is_empty()) {
                 return refuse(StatusCode::BAD_REQUEST, "nothing asked");
             }
-            let started = std::time::Instant::now();
-            let said = match reads(app, editor_for(app).as_deref(), &asked.text, Some(&editor::told(&asked.text, &request))) {
-                Ok(said) => said,
+            let shown = match asks(app, &asked.text, &request) {
+                Ok(shown) => shown,
                 Err(refused) => return refused,
             };
-            let shown = editor::admit_asked(&asked.text, &request, &said);
-            (app.log)(format!("  asked    {}, {} marks, {} suggested, {} shown, in {:.1}s", told(app, &request.note), request.marks.len(), said.len(), shown.len(), started.elapsed().as_secs_f32()));
             let shown: Vec<_> = shown.iter().map(|s| serde_json::json!({
                 "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers, "to": s.to,
             })).collect();
@@ -408,6 +405,15 @@ fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) 
     Ok(done)
 }
 
+/// The editor answers what the writer asked about this text.
+fn asks(app: &App, text: &str, request: &editor::Request) -> Result<Vec<editor::Suggestion>, Response> {
+    let started = std::time::Instant::now();
+    let said = reads(app, editor_for(app).as_deref(), text, Some(&editor::told(text, request)))?;
+    let shown = editor::admit_asked(text, request, &said);
+    (app.log)(format!("  asked    {}, {} marks, {} suggested, {} shown, in {:.1}s", told(app, &request.note), request.marks.len(), said.len(), shown.len(), started.elapsed().as_secs_f32()));
+    Ok(shown)
+}
+
 /// What `/ask` is sent: the page, and what the writer marked and said about it.
 #[derive(serde::Deserialize)]
 struct Asking {
@@ -470,6 +476,77 @@ fn read_document(app: &App, folder: &vault::Vault, name: &str) -> Response {
         "block": block, "sort": s.sort.name(), "start": s.start, "end": s.end, "why": s.why, "offers": s.offers,
     })).collect();
     json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": shown}))
+}
+
+/// The writer asks the editor about places in a document, each a part and characters in it. The
+/// answers say the same of what they are about, and are taken with `/doc/accept`.
+fn ask_document(app: &App, folder: &vault::Vault, name: &str, asked: &serde_json::Value) -> Response {
+    #[derive(serde::Deserialize)]
+    struct Within {
+        block: u32,
+        start: usize,
+        end: usize,
+    }
+    let doc = match folder.open(name) {
+        Ok(doc) => doc,
+        Err(trouble) => return answer(app, "ask", name, Err(trouble)),
+    };
+    let marks = asked.get("marks").cloned().unwrap_or(serde_json::json!([]));
+    let Ok(marks) = serde_json::from_value::<Vec<Within>>(marks) else {
+        return refuse(StatusCode::BAD_REQUEST, "marks");
+    };
+    let note = asked.get("note").and_then(|n| n.as_str()).unwrap_or_default().to_string();
+    let (places, head) = (answer::places(&doc), answer::head(&doc));
+    let text: String = doc.markdown().chars().skip(head).collect();
+    let mut request = editor::Request { marks: Vec::new(), note };
+    for mark in marks {
+        let Some(place) = places.iter().find(|p| p.id == mark.block && p.from >= head && mark.start <= mark.end && p.words + mark.end <= p.end) else {
+            return refuse(StatusCode::CONFLICT, "changed");
+        };
+        request.marks.push(editor::Mark { start: place.words + mark.start - head, end: place.words + mark.end - head, to: None });
+    }
+    if text.trim().is_empty() || (request.marks.is_empty() && request.note.trim().is_empty()) {
+        return refuse(StatusCode::BAD_REQUEST, "nothing asked");
+    }
+    let shown = match asks(app, &text, &request) {
+        Ok(shown) => shown,
+        Err(refused) => return refused,
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let shown: Vec<_> = shown.iter().filter_map(|s| {
+        let (start, end) = (s.start + head, s.end + head);
+        let about: Vec<_> = places.iter().filter(|p| p.from < end && start < p.end).collect();
+        let marks: Vec<_> = about.iter().map(|p| serde_json::json!({"block": p.id, "start": start.max(p.words) - p.words, "end": end.clamp(p.words, p.end) - p.words})).collect();
+        let mut told = serde_json::json!({
+            "sort": s.sort.name(), "marks": marks, "from": start - about.first()?.from, "was": chars[s.start..s.end].iter().collect::<String>(), "why": s.why, "offers": s.offers,
+        });
+        if let Some(to) = s.to {
+            told["before"] = places.iter().find(|p| p.from >= to + head).map(|p| p.id).into();
+        }
+        Some(told)
+    }).collect();
+    json(StatusCode::OK, serde_json::json!({"name": name, "suggestions": shown}))
+}
+
+/// The writer takes an answer to what they asked: other words for those that begin `from`
+/// characters into a part, none, or those parts to before another, or last.
+fn take_answer(folder: &vault::Vault, name: &str, asked: &serde_json::Value, when: &str) -> Result<erle_core::spine::Spine, vault::Trouble> {
+    use vault::Trouble;
+    let doc = folder.open(name)?;
+    let places = answer::places(&doc);
+    let place = |id: &serde_json::Value| places.iter().find(|p| id.as_u64() == Some(u64::from(p.id))).ok_or(Trouble::Changed);
+    let was = asked["was"].as_str().filter(|was| !was.is_empty()).ok_or(Trouble::Changed)?;
+    let start = asked["from"].as_u64().and_then(|n| usize::try_from(n).ok()).and_then(|from| from.checked_add(place(&asked["block"]).ok()?.from)).ok_or(Trouble::Changed)?;
+    let end = start + was.chars().count();
+    if start < answer::head(&doc) || !doc.markdown().chars().skip(start).take(end - start).eq(was.chars()) {
+        return Err(Trouble::Changed);
+    }
+    let to = match asked.get("before") {
+        None => None,
+        Some(serde_json::Value::Null) => Some(doc.markdown().chars().count()),
+        Some(id) => Some(place(id)?.from),
+    };
+    folder.change(name, &answer::change(&doc, start, end, to, asked["offer"].as_str().unwrap_or_default()), when)
 }
 
 /// The writer accepts one suggestion: its offer goes where it said, and the block is marked as
@@ -602,6 +679,10 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
         drop(one);
         return read_document(app, &folder, name);
     }
+    if path == "/doc/ask" {
+        drop(one);
+        return ask_document(app, &folder, name, &asked);
+    }
     // The notes that say how Erle behaves: the style sheet, the editor's brief, the templates.
     if path.starts_with("/note") {
         let done = match path {
@@ -623,6 +704,7 @@ fn documents(app: &App, path: &str, raw: &[u8]) -> Response {
     // What was written is by hand, unless it is a suggestion of the editor's that was accepted.
     let kind = if asked.get("edited").and_then(|e| e.as_bool()) == Some(true) { Kind::Edited } else { Kind::Hand };
     let done = match path {
+        "/doc/accept" if asked.get("from").is_some() => take_answer(&folder, name, &asked, &(app.now)()),
         "/doc/accept" => accept(&folder, name, &asked, &(app.now)()),
         "/doc" if asked.get("brief").and_then(|b| b.as_bool()) == Some(true) => {
             return match folder.text(name) {

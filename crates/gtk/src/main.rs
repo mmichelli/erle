@@ -82,6 +82,8 @@ struct Ui {
     model: Cell<bool>,
     reading: Cell<bool>,
     asked: Cell<bool>,
+    /// What the writer is about to ask, while they write or say it.
+    asking: RefCell<Option<writing::Asking>>,
     read_at: Cell<Option<std::time::Instant>>,
     pausing: Rc<Cell<Option<glib::SourceId>>>,
     /// The recorder, while the microphone is open, and the file it writes.
@@ -211,6 +213,7 @@ impl Ui {
         self.typing.set(false);
         self.findings.borrow_mut().clear();
         self.offered.replace(None);
+        self.asking.replace(None);
         self.head.set_label("");
         self.tools.set_sensitive(false);
         self.outlined.borrow_mut().clear();
@@ -253,6 +256,16 @@ impl Ui {
                     self.recording.replace(Some((recording, wav)));
                     named(&self.speak, "Stop");
                     self.speak.add_css_class("live");
+                    // One that ends by itself is not shown as listening. What it heard is kept.
+                    let on = Rc::downgrade(self);
+                    glib::timeout_add_seconds_local(1, move || {
+                        let Some(on) = on.upgrade() else { return glib::ControlFlow::Break };
+                        let over = on.recording.borrow_mut().as_mut().map(|(recording, _)| recording.over());
+                        if over == Some(true) {
+                            on.speak();
+                        }
+                        if over == Some(false) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+                    });
                 }
                 Err(why) => self.say(&why),
             }
@@ -262,8 +275,25 @@ impl Ui {
         self.speak.remove_css_class("live");
         recording.stop();
         let Some(service) = service() else { return };
-        let after = self.before();
         let on = self.clone();
+        if self.asking.borrow().is_some() {
+            // It is about the page, and not in it.
+            glib::spawn_future_local(async move {
+                let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| service.words(&wav))).await;
+                let field = on.asking.borrow().as_ref().map(|a| a.field.clone());
+                match (said, field) {
+                    (Ok(Ok(said)), Some(field)) if !said.is_empty() => {
+                        field.set_text(format!("{} {said}", field.text()).trim());
+                        on.send();
+                    }
+                    (Ok(Err(why)), _) => on.say(&why),
+                    (_, None) => {}
+                    _ => on.say("Nothing was heard"),
+                }
+            });
+            return;
+        }
+        let after = self.before();
         glib::spawn_future_local(async move {
             let said = name.clone();
             let done = gtk::gio::spawn_blocking(move || {
@@ -408,6 +438,7 @@ impl Ui {
             Act::Actions => self.actions(),
             Act::Speak => self.speak(),
             Act::Editor => self.read(true),
+            Act::Ask => self.ask(),
             Act::Order => {
                 // The same page, each line cut where the column ends. The caret stays where it
                 // was, and everything that can be typed or done on the page can be done here.
@@ -675,12 +706,32 @@ fn build(app: &adw::Application) {
     });
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&split));
-    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).content(&toasts).build();
-    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(system::NARROW), adw::LengthUnit::Px));
-    narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
-    window.add_breakpoint(narrow);
+    let window = adw::ApplicationWindow::builder().application(app).title("Erle").default_width(system::WIDE).default_height(system::TALL).width_request(system::LEAST.0).height_request(system::LEAST.1).content(&toasts).build();
+    // The last that fits is the one that holds, so the narrower comes after.
+    for (width, collapsed) in [(system::TIGHT, false), (system::NARROW, true)] {
+        let under = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(width), adw::LengthUnit::Px));
+        under.add_setter(&split, "collapsed", Some(&collapsed.to_value()));
+        for (keys, _) in &shown_keys {
+            under.add_setter(keys, "visible", Some(&false.to_value()));
+        }
+        window.add_breakpoint(under);
+    }
+    // While the window changes from one to the other nothing in it is shown for a moment, and the
+    // caret would go to the list, which opens what it is on. It stays where it is.
+    let (held, of) = (Rc::new(RefCell::new(None::<glib::WeakRef<gtk::Widget>>)), window.downgrade());
+    let (hold, from) = (held.clone(), of.clone());
+    toasts.connect_unmap(move |_| {
+        hold.replace(from.upgrade().and_then(|window| gtk::prelude::GtkWindowExt::focus(&window)).map(|focus| focus.downgrade()));
+    });
+    toasts.connect_map(move |_| {
+        if let (Some(window), Some(focus)) = (of.upgrade(), held.take().and_then(|focus| focus.upgrade())) {
+            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&focus));
+            // GTK still moves it on from there, once, right after this.
+            glib::idle_add_local_once(move || gtk::prelude::GtkWindowExt::set_focus(&window, Some(&focus)));
+        }
+    });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -855,7 +906,7 @@ fn say() -> Result<(), String> {
     let mut listening = Recording::start(&wav)?;
     let began = std::time::Instant::now();
     // A microphone that was forgotten is closed.
-    while !stop.exists() && began.elapsed().as_secs() < 30 * 60 {
+    while !stop.exists() && !listening.over() && began.elapsed().as_secs() < 30 * 60 {
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
     let _ = std::fs::remove_file(&stop);
@@ -888,11 +939,25 @@ fn faces() {
 #[cfg(not(windows))]
 fn faces() {}
 
+/// A few seconds of a small window, where the desktop has no notices to send.
+fn tell(why: String) {
+    let app = adw::Application::builder().application_id("no.michelli.Erle.Say").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    app.connect_activate(move |app| {
+        let text = gtk::Label::builder().label(&why).wrap(true).margin_top(24).margin_bottom(24).margin_start(24).margin_end(24).build();
+        let window = gtk::Window::builder().application(app).title("Erle").default_width(320).resizable(false).child(&text).build();
+        window.present();
+        glib::timeout_add_seconds_local_once(4, move || window.close());
+    });
+    app.run_with_args::<&str>(&[]);
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("say") {
         if let Err(why) = say() {
             eprintln!("{why}");
-            let _ = std::process::Command::new("notify-send").args(["Erle", &why]).status();
+            if !std::process::Command::new("notify-send").args(["Erle", &why]).status().is_ok_and(|done| done.success()) {
+                tell(why);
+            }
             std::process::exit(1);
         }
         return;

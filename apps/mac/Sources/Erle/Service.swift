@@ -44,6 +44,28 @@ struct Suggestion: Decodable {
     let offers: [String]
 }
 
+/// Words in a part.
+struct Place: Codable, Equatable {
+    let block: Int
+    let start: Int
+    let end: Int
+}
+
+/// An answer to what the writer asked. It may be about several parts, one after the other.
+struct Answer: Decodable, Equatable {
+    let sort: String
+    let marks: [Place]
+    /// Where it begins in the first part, counted with the sign of a heading.
+    let from: Int
+    let was: String
+    let why: String
+    let offers: [String]
+    /// For what would go to another place, the part it would stand before. None is last.
+    let before: Int?
+
+    var moves: Bool { sort == "move" }
+}
+
 struct Trouble: Error {
     let why: String
 }

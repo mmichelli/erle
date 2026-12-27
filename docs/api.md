@@ -79,6 +79,7 @@ nothing of Erle's to take back", "there is nothing to put back", "there is nothi
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
 | `/editor` | `{}` | `{"editor": {"model", "at"}}`: which model reads, and the machine it is on. `null` for none |
 | `/editor/ask` | `{"address", "model", "key"}` | `{}` if that model answers as an editor. It is not kept: that is the settings' work. 502 with why not, such as `the key was refused` |
+| `/doc/ask` | `{"name", "marks": [{"block", "start", "end"}], "note"}` | the same as `/ask`, about a document and by its parts: `{"suggestions": [{"sort", "marks": [{"block", "start", "end"}], "from", "was", "why", "offers", "before"?}]}` |
 | `/doc/accept` | `{"name", "block", "start", "end", "was", "offer"}` | the document, with that block marked `edited` |
 
 `start` and `end` count characters, inside the text or inside the block. `sort` is `correction`,
@@ -87,6 +88,13 @@ nothing of Erle's to take back", "there is nothing to put back", "there is nothi
 An answer to `/ask` is a `query`, a `change` or a `move`, and only about paragraphs with a mark in
 them. An offer that is empty leaves the words out. A `move` has no offers: what is between `start`
 and `end` goes to stand before `to`.
+
+An answer to `/doc/ask` may be about several parts, and `marks` says which words of each. It begins
+`from` characters into the first, counted with the sign of a heading, and `was` is what stands
+there. A `move` has `before`: the part it would stand before, or `null` for last. It is taken with
+`/doc/accept` and `{"name", "block", "from", "was", "offer"}`, or for a move with `before` and no
+offer. Taking one is one change, which `undo` takes back whole. 409 `changed` if it no longer
+stands there.
 
 The editor is off unless a model is chosen (`ERLE_EDITOR_URL`, `ERLE_EDITOR_MODEL`): 503 `no editor`. If it did not answer: 502 with why. With `ERLE_EDITOR=1` alone and nobody signed in, or
 a key that is not taken: 503 `no sign-in`. On a computer that follows a server it is the

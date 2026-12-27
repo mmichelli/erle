@@ -11,6 +11,7 @@ pub enum Act {
     Speak,
     Order,
     Editor,
+    Ask,
     Next,
     Previous,
     MoveUp,
@@ -90,6 +91,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Side, "Sidebar: Hide or show", ["Ctrl+b | F9", "g b | F9", "Ctrl+x d | F9"], false),
     action(Act::Order, "Document: Order it, each part on one line, or read it again", ["Ctrl+Shift+o", "g o", "Ctrl+c Ctrl+o"], true),
     action(Act::Editor, "Document: Suggest changes", ["Ctrl+Shift+e", "g e", "Ctrl+c Ctrl+e"], true),
+    action(Act::Ask, "Document: Ask about these words, or the page", ["Ctrl+i", "g a", "Ctrl+c Ctrl+a"], true),
     action(Act::Next, "Go: Next line", ["", "j", "Ctrl+n"], false),
     action(Act::Previous, "Go: Previous line", ["", "k", "Ctrl+p"], false),
     action(Act::NextDocument, "Go: Next document", ["Ctrl+Page_Down", "g t", "Ctrl+x Right"], false),
@@ -103,7 +105,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Undo, "Undo", ["Ctrl+z", "u", "Ctrl+/"], false),
     action(Act::Redo, "Redo", ["Ctrl+Shift+z", "Ctrl+r", "Ctrl+?"], false),
     action(Act::Accept, "Finding: Take the first offer", ["Ctrl+.", "z =", "Alt+$"], false),
-    action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+.", "z g", "Ctrl+c Ctrl+k"], false),
+    action(Act::KeepMine, "Finding: Keep mine", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
     action(Act::NewKind, "New kind of document (a template)", ["", "", ""], false),
     action(Act::Whose, "Document: Whose words", ["", "", ""], true),
@@ -312,6 +314,19 @@ mod tests {
         assert_eq!(press(true, false, true, Some(' '), "space"), "Ctrl+Shift+Space");
         assert_eq!(press(true, false, false, Some('/'), "slash"), "Ctrl+/");
         assert_eq!(press(true, false, true, Some('>'), "greater"), "Ctrl+>");
+    }
+
+    /// With Shift held a sign arrives as the other one on its key, which is not the same one on
+    /// every keyboard.
+    #[test]
+    fn every_binding_can_be_pressed() {
+        let sign = |press: &&str| press.contains("Shift+") && press.chars().last().is_some_and(|c| !c.is_alphanumeric());
+        for one in ACTIONS {
+            for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
+                let ways: Vec<_> = one.ways(habit).collect();
+                assert!(ways.is_empty() || ways.iter().any(|way| !way.iter().any(sign)), "{}", one.name);
+            }
+        }
     }
 
     #[test]

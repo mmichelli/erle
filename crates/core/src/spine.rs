@@ -98,6 +98,9 @@ pub enum Op {
     Cut { id: BlockId },
     /// The note was changed outside Erle. What differs is now by hand.
     Absorb { markdown: String },
+    /// The writer took an answer of the editor's that is about more than one part, or that is
+    /// where a part stands. The note reads so, and what is new in it is the editor's.
+    Answer { markdown: String },
     Undo,
     /// What was last taken back stands again. Only while nothing else has changed since.
     Redo,
@@ -515,6 +518,17 @@ pub fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused> {
             next.journal.push(Entry { line: format!("by hand, outside: {changed} changed, {} gone", left.len()), before: None, again: None });
             return Ok(next);
         }
+        Op::Answer { markdown } => {
+            let read = apply(spine, &Op::Absorb { markdown: markdown.clone() })?;
+            if read.blocks == spine.blocks {
+                return Err(Refused::Empty);
+            }
+            let stood = |b: &Block| spine.blocks.iter().any(|was| was.id == b.id && was.text == b.text);
+            next.blocks = read.blocks;
+            next.next = read.next;
+            next.blocks.iter_mut().filter(|b| !stood(b)).for_each(|b| b.kind = Kind::Edited);
+            format!("answer, {} parts to {}", spine.blocks.len(), next.blocks.len())
+        }
         Op::Undo => {
             // The last change of Erle's still standing. A note of an earlier taking or putting
             // back is passed over: it is no change itself.
@@ -650,7 +664,7 @@ mod tests {
                     2 => markdown.lines().skip(dice(4)).collect::<Vec<_>>().join("\n"),
                     _ => markdown.replacen("the", "a", 1),
                 };
-                let op = match dice(16) {
+                let op = match dice(17) {
                     0..=2 => Op::Add { after, level: 0, text: words, kind },
                     3 => Op::Add { after, level: 1 + dice(3) as u8, text: words, kind },
                     4 | 5 => Op::Rework { id: one, text: words, kind },
@@ -661,6 +675,12 @@ mod tests {
                     9 => Op::Cut { id: one },
                     10 => Op::Absorb { markdown: outside },
                     11..=13 => Op::Undo,
+                    16 if !s.blocks.is_empty() => {
+                        let places = crate::answer::places(&s);
+                        let (a, b) = (dice(places.len()), dice(places.len()));
+                        let to = (dice(2) == 0).then(|| places[dice(places.len())].from);
+                        crate::answer::change(&s, places[a.min(b)].from, places[a.max(b)].end, to.filter(|to| *to < places[a.min(b)].from), ["", "Other words."][dice(2)])
+                    }
                     _ => Op::Redo,
                 };
                 trace.push(format!("{op:?}"));
@@ -713,13 +733,20 @@ mod tests {
                             assert!(was.kind != Kind::Hand, "{}", told());
                             assert!(*kind != Kind::Repaired || yours::added(&was.text, text).is_empty(), "{}", told());
                         }
+                        if let Op::Answer { markdown } = op {
+                            let lead = |text: &str| text.trim_start_matches(['\n', '\r']).to_string();
+                            assert_eq!(lead(&next.markdown()), lead(markdown), "{}", told());
+                            for b in &next.blocks {
+                                assert!(b.kind == Kind::Edited || s.blocks.iter().any(|was| (was.id, was.kind, &was.text) == (b.id, b.kind, &b.text)), "{}", told());
+                            }
+                        }
                         // And no other part is touched.
                         let aimed = match op {
                             Op::Rework { id, .. } | Op::Move { id, .. } | Op::Promote { id, .. } | Op::Cut { id } => *id,
                             _ => s.next,
                         };
                         let rest = |s: &Spine| s.blocks.iter().filter(|b| b.id != aimed).map(|b| (b.id, b.kind, b.level, b.text.clone())).collect::<Vec<_>>();
-                        assert_eq!(rest(&next), rest(&s), "{}", told());
+                        assert!(matches!(op, Op::Answer { .. }) || rest(&next) == rest(&s), "{}", told());
                     }
                 }
                 let mut ids: Vec<_> = next.blocks.iter().map(|b| b.id).collect();

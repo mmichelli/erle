@@ -29,6 +29,7 @@ struct ErleApp: App {
                 Button("Speak") { desk.run(.speak) }.keyboardShortcut(.space, modifiers: [.command, .shift])
                 Button("Order") { desk.run(.order) }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Suggest") { desk.run(.editor) }.keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Ask") { desk.run(.ask) }.keyboardShortcut("i", modifiers: .command)
                 Divider()
                 Button("Move Part Up") { desk.run(.moveUp) }.keyboardShortcut(.upArrow, modifiers: .option)
                 Button("Move Part Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
@@ -75,7 +76,7 @@ struct Window: View {
                             .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
                             .overlay(Capsule().stroke(Sys.line))
                     }
-                    if let offer = desk.offer { Offers(offer: offer) }
+                    if desk.asking != nil { Wish() } else if let offer = desk.offer { Offers(offer: offer) }
                     Bar()
                 }
                 .padding(.bottom, Sys.group)
@@ -155,6 +156,12 @@ struct Page: View {
     let doc: Doc
     @FocusState private var writing: Bool
 
+    /// The part that what is on offer would go to stand before, or -1 for last.
+    private var goes: Int? {
+        guard let answer = desk.offer?.answer, answer.moves, desk.asking == nil else { return nil }
+        return answer.before ?? -1
+    }
+
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
@@ -163,6 +170,10 @@ struct Page: View {
                     if desk.fresh == -1 { Fresh(at: -1) }
                     ForEach(doc.blocks) { block in
                         Part(name: doc.name, block: block).id(block.id)
+                            .overlay(alignment: goes == block.id ? .top : .bottom) {
+                                // Where a part on offer would go to.
+                                if goes == block.id || goes == -1 && block.id == doc.blocks.last?.id { Rectangle().fill(Sys.ink).frame(height: 1) }
+                            }
                         if desk.fresh == block.id { Fresh(at: block.id) }
                     }
                     // Below the text the page is still the page: a click puts the caret there.
@@ -233,7 +244,7 @@ struct Part: View {
                 if #available(macOS 15, *) {
                     let marks = desk.marks(block)
                     if settled, !marks.isEmpty {
-                        Marks(text: block.text, found: marks, offered: desk.offer?.block.id == block.id ? desk.offer?.found : nil)
+                        Marks(text: block.text, found: marks, offered: desk.offered(block))
                             .font(face).lineLimit(desk.ordering ? 1 : 1000).lineSpacing(block.level == 0 ? 6 : 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -332,8 +343,11 @@ struct Offers: View {
             // The editor says why. A slip needs no reason.
             Text(offer.edited && !offer.found.why.isEmpty ? offer.found.why : offer.was).font(Sys.aside).foregroundStyle(Sys.soft).lineLimit(1).layoutPriority(-1)
                 .onTapGesture { desk.reveal() }
+            if offer.answer?.moves == true {
+                Button("Move it") { desk.take("") }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
+            }
             ForEach(Array(fixes), id: \.self) { fix in
-                Button(fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
+                Button(fix.isEmpty ? "Leave out" : fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
             }
             Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).fixedSize()
         }
@@ -341,6 +355,27 @@ struct Offers: View {
         .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
         .overlay(Capsule().stroke(Sys.line))
         .frame(maxWidth: Sys.column + 2 * Sys.margin)
+    }
+}
+
+/// What the writer wants, written or said, on the line above the bar.
+struct Wish: View {
+    @EnvironmentObject var desk: Desk
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(spacing: Sys.apart) {
+            TextField("", text: $desk.wish).textFieldStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).focused($typing)
+                .accessibilityLabel("What do you want there?")
+                .onSubmit { Task { await desk.send() } }
+                .onExitCommand { desk.asking = nil }
+            Button("Ask") { Task { await desk.send() } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
+        }
+        .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
+        .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
+        .overlay(Capsule().stroke(Sys.line))
+        .frame(maxWidth: Sys.column - 2 * Sys.margin)
+        .onAppear { DispatchQueue.main.async { typing = true } }
     }
 }
 

@@ -1,13 +1,21 @@
 name: Linux
 on: [push, pull_request]
+# Every commit on main is built. On a branch only the newest is.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev xvfb xdotool dbus
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Ask for things in the app's own window
+        run: |
+          cargo build -p erle-app -p erle-service
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1120x760x24" scripts/ci-window.sh target/debug
       - run: cargo build --release -p erle-service
       - uses: actions/setup-java@v4
         with:

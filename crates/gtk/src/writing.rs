@@ -1,7 +1,8 @@
 //! Writing in the open document: it is on the page as it stands in the folder, what is typed is
 //! written down on its own, and what is written elsewhere is brought in around the cursor.
 use super::*;
-use crate::offering::long;
+use crate::offering::{long, Edit, Page};
+use erle_core::answer;
 use erle_core::merge;
 use erle_vault::Written;
 use std::collections::VecDeque;
@@ -22,6 +23,14 @@ const PAUSED: Duration = Duration::from_secs(4);
 const EVERY: Duration = Duration::from_secs(20);
 /// How long a program that is writing a note leaves it empty, at most.
 const EMPTIED: Duration = Duration::from_millis(50);
+
+/// What the writer is about to ask: the page as it read, the words selected in it, and where they
+/// say what they want.
+pub struct Asking {
+    text: String,
+    marks: Vec<(usize, usize)>,
+    pub field: gtk::Entry,
+}
 
 /// The open document, as the window knows it.
 #[derive(Default)]
@@ -303,14 +312,33 @@ impl Ui {
         if !self.save() {
             return false;
         }
-        let asked = self.server().and_then(|s| s.change("/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(op)})));
-        let done = self.vault.borrow().as_ref().map(|v| match asked {
-            Some(done) => done.and_then(|_| v.open(&name).map_err(why)),
-            None => v.change(&name, op, &erle_vault::clock()).map_err(why),
+        self.done(&name, "/doc/change", &serde_json::json!({"name": name, "change": erle_vault::asked(op)}), |v| v.change(&name, op, &erle_vault::clock()))
+    }
+
+    /// Have the page read so, and mark what is new in it as words of this kind.
+    fn rewrite(self: &Rc<Self>, page: &str, kind: Kind) -> bool {
+        let Some(name) = self.open.borrow().clone() else { return false };
+        if !self.save() {
+            return false;
+        }
+        let (was, now) = {
+            let open = self.note.borrow();
+            (open.was.clone(), format!("{}{}{}", open.head, page.trim_end_matches('\n'), open.tail))
+        };
+        let asked = serde_json::json!({"name": name, "was": was, "now": now, "together": true, "edited": kind == Kind::Edited});
+        self.done(&name, "/doc/write", &asked, |v| v.write_together(kind, &name, &was, &now, &erle_vault::clock()))
+    }
+
+    /// The service does it, or this window where there is none, and what stands is shown.
+    fn done(self: &Rc<Self>, name: &str, path: &str, asked: &serde_json::Value, here: impl FnOnce(&erle_vault::Vault) -> Result<Spine, erle_vault::Trouble>) -> bool {
+        let there = self.server().and_then(|s| s.change(path, asked));
+        let done = self.vault.borrow().as_ref().map(|v| match there {
+            Some(done) => done.and_then(|_| v.open(name).map_err(why)),
+            None => here(v).map_err(why),
         });
         match done {
             Some(Ok(doc)) => {
-                self.seen.set(self.changed(&name));
+                self.seen.set(self.changed(name));
                 self.join(&doc.markdown());
                 self.note.borrow_mut().doc = doc;
                 self.edited();
@@ -396,7 +424,7 @@ impl Ui {
                 let Some(found) = checked.get(text) else { continue };
                 let offering = self.offering.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
-                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand,
+                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, asked: false, to: None,
                 })
                 // The word being typed is not finished yet.
                 .filter(|o| !offering.mine(&o.was) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
@@ -460,10 +488,13 @@ impl Ui {
     /// What is offered now, on the line above the bar: the words, what could stand there, and
     /// "Keep mine". One at a time. Nothing found, and the line is not there.
     pub fn footer(self: &Rc<Self>) {
-        let now = self.offering.borrow_mut().settle(&parts(&self.sheet.text()), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
+        let text = self.sheet.text();
+        let now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
         self.sheet.offered(now.as_ref().map(|o| (o.start, o.end)));
         let was = self.offered.replace(now.clone());
-        if was.is_none() && now.is_none() || was.zip(now.as_ref()).is_some_and(|(a, b)| a.same(b)) {
+        self.sheet.goes(now.as_ref().and_then(|o| o.to));
+        // The line is where the writer says what they want, until that is sent.
+        if self.asking.borrow().is_some() || was.is_none() && now.is_none() || was.zip(now.as_ref()).is_some_and(|(a, b)| a.same(b)) {
             return;
         }
         self.bare();
@@ -476,9 +507,13 @@ impl Ui {
         about.set_max_width_chars(48);
         about.set_tooltip_text(Some(&now.why));
         self.foot.append(&about);
+        if now.to.is_some() {
+            let on = self.clone();
+            self.press("Move it", move || on.take(""));
+        }
         for offer in now.offers.iter().take(3) {
             let (on, taken) = (self.clone(), offer.clone());
-            self.press(offer, move || on.take(&taken));
+            self.press(if offer.is_empty() { "Leave out" } else { offer }, move || on.take(&taken));
         }
         let on = self.clone();
         self.press("Keep mine", move || on.keep());
@@ -496,7 +531,18 @@ impl Ui {
     fn take(self: &Rc<Self>, offer: &str) {
         let Some(now) = self.standing() else { return };
         let next = now.start + long(offer);
-        if now.kind == Kind::Edited {
+        if now.asked {
+            // Whole paragraphs, or a paragraph to another place: the page is written as it reads
+            // with it.
+            let was = self.sheet.text();
+            let page = answer::taken(&was, now.start, now.end, now.to, offer);
+            self.offering.borrow_mut().take(offer);
+            if !self.rewrite(&page, if now.to.is_some() { Kind::Hand } else { Kind::Edited }) {
+                return;
+            }
+            let before: HashSet<String> = parts(&was).into_iter().map(|(_, text)| text).collect();
+            self.offering.borrow_mut().sent(parts(&page).iter().map(|(_, text)| text.as_str()).filter(|text| !before.contains(*text)));
+        } else if now.kind == Kind::Edited {
             // The editor's words, and marked as that.
             self.save();
             let rework = {
@@ -594,6 +640,91 @@ impl Ui {
         });
     }
 
+    /// The writer asks the editor about the words that are selected, or with none, about the page.
+    /// What they want is written on the line above the bar, or said.
+    pub fn ask(self: &Rc<Self>) {
+        if self.asking.borrow().is_some() {
+            return self.unask();
+        }
+        if self.open.borrow().is_none() {
+            return;
+        }
+        let text = self.sheet.text();
+        let marks: Vec<(usize, usize)> = self.sheet.selected().into_iter().collect();
+        let field = gtk::Entry::builder().width_chars(44).has_frame(false).build();
+        field.update_property(&[gtk::accessible::Property::Label("What do you want there?")]);
+        self.bare();
+        self.offered.replace(None);
+        self.foot.set_visible(true);
+        self.foot.append(&field);
+        let on = self.clone();
+        self.press("Ask", move || on.send());
+        self.asking.replace(Some(Asking { text, marks, field: field.clone() }));
+        let on = self.clone();
+        field.connect_activate(move |_| on.send());
+        let on = self.clone();
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key != gdk::Key::Escape {
+                return glib::Propagation::Proceed;
+            }
+            on.unask();
+            glib::Propagation::Stop
+        });
+        field.add_controller(keys);
+        field.grab_focus();
+    }
+
+    /// Nothing is asked after all.
+    pub fn unask(self: &Rc<Self>) {
+        if self.asking.take().is_some() {
+            self.bare();
+            self.offered.replace(None);
+            self.sheet.view.grab_focus();
+            self.footer();
+        }
+    }
+
+    /// What the writer wants is sent, and the answers are offered one at a time.
+    pub fn send(self: &Rc<Self>) {
+        if self.asking.borrow().is_some() && self.recording.borrow().is_some() {
+            return self.speak(); // what is being said is part of it, and is sent when it is heard
+        }
+        let Some((text, marks, note)) = self.asking.borrow().as_ref().map(|a| (a.text.clone(), a.marks.clone(), a.field.text().trim().to_string())) else { return };
+        if marks.is_empty() && note.is_empty() {
+            return;
+        }
+        let (Some(name), Some(service)) = (self.open.borrow().clone(), service()) else { return self.say("Erle's service is not set up on this laptop") };
+        self.unask();
+        self.sheet.unselect();
+        named(&self.editor, "Reading");
+        self.editor.add_css_class("on");
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let marks: Vec<_> = marks.iter().map(|(start, end)| serde_json::json!({"start": start, "end": end})).collect();
+            let asked = serde_json::json!({"text": text, "marks": marks, "note": note});
+            let answer = gtk::gio::spawn_blocking(move || service.ask("/ask", &asked)).await;
+            if !on.asked.get() {
+                named(&on.editor, "Suggest");
+                on.editor.remove_css_class("on");
+            }
+            if on.open.borrow().as_deref() != Some(name.as_str()) {
+                return;
+            }
+            match answer {
+                Ok(Ok(answer)) => {
+                    let all: Vec<Edit> = client::answers(&answer).into_iter().filter_map(|(found, to)| Edit::answer(&text, found, to)).collect();
+                    let none = all.is_empty();
+                    on.offering.borrow_mut().suggested(all, !none);
+                    on.check();
+                    if none { on.say("Nothing to suggest") } else { on.in_view() }
+                }
+                Ok(Err(why)) => on.say(&why),
+                Err(_) => on.say("The editor did not answer"),
+            }
+        });
+    }
+
     /// Have the editor read the open document. By itself it says nothing when it has nothing to
     /// say, and nothing when it cannot be reached.
     pub fn read(self: &Rc<Self>, asked: bool) {
@@ -634,7 +765,7 @@ impl Ui {
             match answer {
                 Ok(Ok(answer)) if asked || on.model.get() => {
                     let part = |id: BlockId| then.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone());
-                    let all = client::suggestions(&answer).into_iter().filter_map(|s| Some((part(s.block)?, s))).collect();
+                    let all = client::suggestions(&answer).into_iter().filter_map(|s| Some(Edit::of(part(s.block)?, s))).collect();
                     on.offering.borrow_mut().suggested(all, asked);
                     on.check();
                     if asked && !on.offering.borrow().any() {

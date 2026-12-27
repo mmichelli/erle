@@ -72,6 +72,13 @@ Accept(i) ==
     /\ next' = next
     /\ Wrote("accept")
 
+\* The writer takes an answer that is about two blocks: one stands instead, and it is one change.
+AcceptOver(i) ==
+    /\ Room /\ i \in DOMAIN doc /\ i + 1 \in DOMAIN doc /\ next <= MaxBlocks
+    /\ doc' = SubSeq(doc, 1, i - 1) \o <<[id |-> next, kind |-> "edited", text |-> 0, foreign |-> FALSE]>> \o SubSeq(doc, i + 2, Len(doc))
+    /\ next' = next + 1
+    /\ Wrote("accept")
+
 \* The first block goes last. No word changes.
 Move ==
     /\ Room /\ Len(doc) > 1
@@ -117,7 +124,7 @@ Redo ==
 Next ==
     \/ \E k \in {"said", "hand"} : Add(k)
     \/ \E i \in 1..MaxBlocks : \E b \in BOOLEAN : Repair(i, b)
-    \/ \E i \in 1..MaxBlocks : Hand(i) \/ Accept(i) \/ Absorb(i)
+    \/ \E i \in 1..MaxBlocks : Hand(i) \/ Accept(i) \/ AcceptOver(i) \/ Absorb(i)
     \/ Move \/ Cut \/ Undo \/ Redo
 
 Spec == Init /\ [][Next]_vars
