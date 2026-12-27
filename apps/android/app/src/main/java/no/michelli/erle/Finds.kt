@@ -113,20 +113,33 @@ object Finds {
         return finds.filter { find -> rows.any { find.start >= it.start + it.sign && find.end <= it.end } }
     }
 
+    private fun begins(text: String, at: Int) = at == 0 || text[at - 1] == '\n'
+
+    /** Whether [find] is about words of [text]. A paragraph that goes is whole, and goes to where a line begins, or last. */
+    private fun stands(text: String, find: Find): Boolean {
+        if (find.start < 0 || find.end - find.start != find.was.length || !text.startsWith(find.was, find.start)) return false
+        val to = find.to ?: return true
+        return find.start < find.end && begins(text, find.start) && (find.end == text.length || text[find.end] == '\n') &&
+            to in 0..text.length && (begins(text, to) || to >= text.trimEnd('\n').length)
+    }
+
     /** Those of [finds] that still stand when [from] has become [to], where they stand now. */
     fun still(from: String, to: String, finds: List<Find>): List<Find> {
         val (start, end, put) = Sheet.change(from, to) ?: return finds
         val moved = put.length - (end - start)
         fun now(at: Int) = if (at >= end) at + moved else at
+        // What is written at the beginning of a paragraph is a part of it, unless it is one itself.
+        fun place(at: Int) = if (at == start && !begins(to, now(at)) && now(at) < to.length) at else now(at)
         return finds.mapNotNull {
-            // A paragraph that would move can be written in meanwhile. Its place cannot go.
-            val goes = it.to != null && it.to !in start + 1 until end && start >= it.start && end <= it.end
+            val goes = it.to?.let(::place)
             when {
-                it.end < start || it.start > end -> it.copy(start = now(it.start), end = now(it.end), to = it.to?.let(::now))
-                goes -> it.copy(end = it.end + moved, was = to.substring(it.start, it.end + moved), to = it.to?.let(::now))
+                it.to in start + 1 until end -> null
+                it.end < start || it.start > end -> it.copy(start = now(it.start), end = now(it.end), to = goes)
+                // A paragraph that would move can be written in meanwhile.
+                it.to != null && start >= it.start && end <= it.end -> it.copy(end = it.end + moved, was = to.substring(it.start, it.end + moved), to = goes)
                 else -> null
             }
-        }
+        }.filter { stands(to, it) }
     }
 
     /** Those of [finds] about [from] that are still about something in [to], however much was written since. */
@@ -144,14 +157,15 @@ object Finds {
             if (!to.startsWith(find.was, start)) return@mapNotNull null
             val goes = find.to?.let { if (it >= from.trimEnd().length) to.length else place(it) ?: return@mapNotNull null }
             find.copy(start = start, end = start + find.was.length, to = goes)
-        }
+        }.filter { stands(to, it) }
     }
 
     /**
      * The text when [find] is taken, with [offer] in its place or moved to where it goes, and
-     * where the [others] stand then.
+     * where the [others] stand then. If its words or that place are not there any more, the text stays as it is.
      */
     fun taken(text: String, find: Find, offer: String, others: List<Find>): Pair<String, List<Find>> {
+        if (!stands(text, find)) return text to others.filter { it != find }
         if (find.to != null) return moved(text, find, others)
         // Words that are left out take a space with them, or their paragraph. The same as `without`
         // in crates/core/src/answer.rs.
@@ -178,10 +192,11 @@ object Finds {
         val words = text.substring(find.start, find.end)
         var after = find.end
         while (after < text.length && text[after] == '\n') after++
+        if (find.to!! in find.start..after) return text to others.filter { it != find }      // it is there
         val gap = text.substring(find.end, after)
         val last = after == text.length
         val rest = text.removeRange(find.start, after)
-        val to = if (find.to!! >= after) find.to - (after - find.start) else find.to
+        val to = if (find.to >= after) find.to - (after - find.start) else find.to
         // The note ends as it did, whichever paragraph comes last.
         val before = rest.substring(0, to).trimEnd('\n')
         val behind = rest.substring(to).trimStart('\n')
@@ -195,11 +210,10 @@ object Finds {
                 if (left < to) left else left + (now.length - end.length) - rest.trimEnd('\n').length
             }
         }
-        return now to others.filter { it != find }.mapNotNull { other ->
+        return now to others.filter { it != find }.map { other ->
             val start = place(other.start)
-            if (start + other.was.length > now.length || !now.startsWith(other.was, start)) null
-            else other.copy(start = start, end = start + other.was.length, to = other.to?.let { minOf(place(it), now.length) })
-        }
+            other.copy(start = start, end = start + other.was.length, to = other.to?.let { minOf(place(it), now.length) })
+        }.filter { stands(now, it) }
     }
 
     /** The one to offer: under the cursor, or else the last one before it on its line. */

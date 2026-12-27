@@ -41,12 +41,11 @@ class WalkTest {
             val steps = mutableListOf("\"$text\" $finds")
             fun stands() = finds.forEach {
                 assertTrue("seed $seed\n${steps.joinToString("\n")}\n\"$text\" $it", it.start in 0 until it.end && text.startsWith(it.was, it.start) && it.end - it.start == it.was.length)
+                // A paragraph that goes is whole, and goes to where one begins, or last.
+                val to = it.to ?: return@forEach
+                fun begins(at: Int) = at == 0 || text[at - 1] == '\n'
+                assertTrue("seed $seed\n${steps.joinToString("\n")}\n\"$text\" $it", begins(it.start) && (it.end == text.length || text[it.end] == '\n') && to in 0..text.length && (to >= text.trimEnd('\n').length || begins(to)))
             }
-            /**
-             * TODO: a paragraph is still offered when the place it would go to was written over: it lands in
-             * the middle of a word, or [Finds.taken] throws because the text is shorter now. So those are left out here.
-             */
-            fun placed(all: List<Find>) = all.filter { it.to == null || (it.start < it.end && it.to <= text.length && (it.to == 0 || it.to == text.length || (text[it.to - 1] == '\n' && text[it.to] != '\n'))) }
             repeat(12) {
                 val was = text
                 when (dice.nextInt(6)) {
@@ -54,7 +53,7 @@ class WalkTest {
                         val at = dice.nextInt(text.length + 1)
                         val end = if (dice.nextBoolean()) at else minOf(text.length, at + dice.nextInt(12))
                         text = text.replaceRange(at, end, listOf("", " ", "x", "\n\n", "teh ").random(dice))
-                        finds = placed(Finds.still(was, text, finds))
+                        finds = Finds.still(was, text, finds)
                         steps += "written \"$text\""
                     }
                     2, 3 -> finds.randomOrNull(dice)?.let { one ->
@@ -62,9 +61,7 @@ class WalkTest {
                         steps += "take $one \"$offer\""
                         val (now, left) = Finds.taken(text, one, offer, finds)
                         if (one.to != null) {
-                            // TODO: `carried` can find a paragraph inside one that is longer now, and then a part of it goes.
-                            val whole = (one.start == 0 || text[one.start - 1] == '\n') && (one.end == text.length || text[one.end] == '\n')
-                            if (whole) assertEquals("seed $seed\n${steps.joinToString("\n")}\n\"$now\"", words(text), words(now))
+                            assertEquals("seed $seed\n${steps.joinToString("\n")}\n\"$now\"", words(text), words(now))
                             moved++
                         } else {
                             val (before, after) = text.substring(0, one.start) to text.substring(one.end)
@@ -73,11 +70,11 @@ class WalkTest {
                         }
                         assertFalse("still there", one in left)
                         text = now
-                        finds = placed(left)
+                        finds = left
                     }
                     4 -> asked = text
                     else -> {
-                        val come = placed(Finds.carried(asked, text, suggested(asked, dice)))
+                        val come = Finds.carried(asked, text, suggested(asked, dice))
                         finds = (finds.filterNot { old -> come.any { it.start < old.end && old.start < it.end } } + come).sortedBy { it.start }
                         carried += come.size
                         steps += "answer about \"$asked\": $come"
@@ -91,12 +88,13 @@ class WalkTest {
 
     /**
      * What is said into a field of another app: each recording is in the end words, or kept for the
-     * day's note, or was told to be silence or refused, and one of these once.
+     * day's note, or was told to be silence or too long, and one of these once.
      */
     @Test fun `whatever the laptop does, what was said is told of or kept, once and in order`() {
         val away = Heard.Trouble("away", reached = false)
         val unheard = Heard.Trouble("not now", unheard = true)
-        val no = Heard.Trouble("no")
+        val no = Desk.read(Laptop.Reply.Failed("no", code = 403), typed = false)
+        val long = Desk.read(Laptop.Reply.Failed("too long", code = 413), typed = false)
         val ends = HashMap<String, Int>()
         for (seed in 0 until 5000) {
             val dice = Random(seed)
@@ -111,7 +109,7 @@ class WalkTest {
             fun told() = "seed $seed\n${steps.joinToString("\n")}\n$end"
             fun ended(n: Int, how: String) { steps += "$n $how"; end.getOrPut(n) { mutableListOf() } += how }
             val spoken = Spoken<Int>(
-                { voice -> if (works) Heard.Words(String(voice)) else listOf(away, away, unheard, no, Heard.Silence(""), Heard.Words(String(voice))).random(dice) },
+                { voice -> if (works) Heard.Words(String(voice)) else listOf(away, away, unheard, no, long, Heard.Silence(""), Heard.Words(String(voice))).random(dice) },
                 { out.addLast(it) },
                 { wait, run -> due += now + wait to run },
                 { ended(String(it).toInt(), "kept") },
@@ -122,7 +120,7 @@ class WalkTest {
                     when {
                         heard is Heard.Words -> { assertEquals(told(), n.toString(), heard.text); ended(n, "words") }
                         heard is Heard.Silence -> ended(n, "silence")
-                        heard === no -> ended(n, "refused")
+                        heard === long -> ended(n, "too long")
                     }
                 })
             fun pass(time: Long) {
@@ -153,6 +151,6 @@ class WalkTest {
             assertEquals("in order\n${told()}", end.keys.sorted(), end.keys.toList())
             end.values.forEach { ends.merge(it[0], 1, Int::plus) }
         }
-        assertTrue("it hardly did anything: $ends", listOf("words", "kept", "silence", "refused").all { (ends[it] ?: 0) > 500 })
+        assertTrue("it hardly did anything: $ends", listOf("words", "kept", "silence", "too long").all { (ends[it] ?: 0) > 500 })
     }
 }

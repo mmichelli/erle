@@ -66,6 +66,7 @@ class Page : AppCompatActivity() {
     /** What is offered now, and where to look for the next one after an answer. */
     private var offered: Find? = null
     private var after = -1
+    private val choice = Choice()
 
     /** What was suggested and the writer has not answered, where it stands now, and the request it came of. */
     private var edits: List<Find> = emptyList()
@@ -352,12 +353,11 @@ class Page : AppCompatActivity() {
         val slips = Finds.on(text, Shelf.found(text), Shelf.kept(this, name), if (settled) -1 else cursor)
         finds = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
         val hidden = seen || ink.on || Recorder.hears(name)
-        // One's own request first. What is on offer stays while it can: somebody is about to press it.
-        val round = edits.ifEmpty { finds }
         val next = when {
             hidden -> null
-            opened -> offered?.takeIf { it in finds } ?: round.firstOrNull { it.start >= after } ?: round.firstOrNull()
-            cursor >= 0 && after < 0 -> Finds.near(text, finds, cursor)
+            // One's own request first.
+            opened -> choice.through(edits.ifEmpty { finds }, finds, offered, after)
+            cursor >= 0 && after < 0 -> choice.near(text, finds, offered, cursor)
             else -> null
         }
         if (next == null && !hidden) opened = false

@@ -9,7 +9,7 @@ import org.json.JSONObject
 sealed class Heard {
     data class Words(val text: String) : Heard()
     data class Silence(val why: String) : Heard()
-    /** [reached] is false when nothing answered at the far end, and [sent] when it cannot have the recording either. [unheard] is a recording that is to be kept: the laptop could not listen to it now. */
+    /** [reached] is false when nothing answered at the far end, and [sent] when it cannot have the recording either. [unheard] is a recording that is to be kept: it was refused, and may be taken later. */
     data class Trouble(val why: String, val reached: Boolean = true, val unheard: Boolean = false, val sent: Boolean = true) : Heard()
 
     /** The laptop is out of reach, and may be back. */
@@ -26,6 +26,8 @@ object Desk {
 
     /** Less than this is a slip of the thumb. The service has the same limit. */
     const val ENOUGH = 2000
+
+    private const val TOO_LONG = 413
 
     /** For a field on this phone: the words come back, and nothing is typed on the laptop. */
     fun heard(c: Context, voice: ByteArray?) = send(c, "/transcribe", voice)
@@ -71,15 +73,21 @@ object Desk {
         if (!Config.ready(c)) return Heard.Trouble("Connect to your laptop first")
         if (voice == null) return Heard.Trouble("Couldn’t record anything")
         if (voice.size < ENOUGH) return Heard.Silence("That was too short")
-        return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT))
+        return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT), typed = path == "/say")
     }
 
-    fun read(r: Laptop.Reply): Heard = when (r) {
-        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, r.error == Laptop.NOT_HEARD, r.sent)
+    /**
+     * What an answer means. What was to be [typed] there may have been, so it is kept only when the laptop
+     * says that it was not heard. What was to come back is kept whatever refused it, but for one that is
+     * too long: it would be refused the same way each time it was sent. For a guest the day's note is
+     * in a folder of their own.
+     */
+    fun read(r: Laptop.Reply, typed: Boolean = true): Heard = when (r) {
+        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, if (typed) r.error == Laptop.NOT_HEARD else r.reached && r.code != TOO_LONG, r.sent)
         is Laptop.Reply.Body -> {
             val said = Json.field(r.text, "text")
             when {
-                said == null -> Heard.Trouble("Something went wrong on your laptop")
+                said == null -> Heard.Trouble("Something went wrong on your laptop", unheard = !typed)
                 said.isBlank() -> Heard.Silence("Didn’t catch that. Try again")
                 else -> Heard.Words(said)
             }
