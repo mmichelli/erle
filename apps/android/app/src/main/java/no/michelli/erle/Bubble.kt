@@ -524,7 +524,7 @@ class Bubble : Service() {
             startActivity(Intent(this, Setup::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        val m = Mic(this, "bubble.ogg")
+        val m = Mic(this, "bubble.ogg") { say(it); send() }
         if (!m.start()) { say("The microphone did not start"); return }
         mic = m
         began = SystemClock.elapsedRealtime()

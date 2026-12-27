@@ -54,6 +54,7 @@ class Page : AppCompatActivity() {
     private lateinit var pill: View
     private lateinit var line: TextView
     private lateinit var undo: View
+    private lateinit var redo: View
     private lateinit var pencil: ImageButton
     private lateinit var all: View
     private lateinit var card: View
@@ -83,10 +84,19 @@ class Page : AppCompatActivity() {
 
     /** Something to say beside the control for a moment. */
     private var word: String? = null
+
+    /** What the recorder said last about this page. */
+    private var ended: String? = null
     private val quiet = Runnable { word = null; show() }
 
+    /** How the page read, and where the cursor was. [taken] says that what differs from it is a suggestion's. */
+    private class Step(val text: String, val at: Int, val taken: Boolean)
+
     /** How it read before each stretch of typing, for Undo. */
-    private val before = ArrayDeque<Pair<String, Int>>()
+    private val before = ArrayDeque<Step>()
+
+    /** What Undo took back, for Redo. Gone when something else is written. */
+    private val undone = ArrayDeque<Step>()
     private var settled = true
 
     /** How many things said here are not written out yet. */
@@ -103,6 +113,7 @@ class Page : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         name = intent.getStringExtra(NAME)!!
+        ended = Recorder.told(name)
         find = intent.getStringExtra(FIND).takeIf { b == null }
         setContentView(screen())
         onBackPressedDispatcher.addCallback(this, out)
@@ -287,8 +298,9 @@ class Page : AppCompatActivity() {
             // Undo takes back what was done here, so it does not reach past what came from the
             // laptop. What was said is done here, and comes back from there as words.
             before.clear()
+            undone.clear()
             val at = paper.selectionStart
-            if (left < unheard) before.addLast(text to at)
+            if (left < unheard) before.addLast(Step(text, at, false))
             put(change)
             // The cursor goes on after what was said at it, so what is said next comes after that.
             val here = paper.hasFocus() && settled && at <= change.first && '\n' !in text.substring(at, change.first).trimEnd('\n')
@@ -486,6 +498,7 @@ class Page : AppCompatActivity() {
     private fun back() {
         undo.isEnabled = if (ink.on) ink.strokes.isNotEmpty() || Asks.unheard(this, name) > 0 else before.isNotEmpty()
         undo.alpha = if (undo.isEnabled) 1f else .3f
+        redo.visibility = if (undone.isEmpty() || ink.on) View.GONE else View.VISIBLE
     }
 
     private fun typed(text: String, was: String, at: Int) {
@@ -494,7 +507,8 @@ class Page : AppCompatActivity() {
         if (ink.strokes.isNotEmpty()) ink.strokes = ink.strokes.map { it.moved(was, text) }
         if (showing) return
         if (!accepting) { untouched = false; opened = false }
-        if (settled) { before.addLast(was to at); if (before.size > 100) before.removeFirst() }
+        undone.clear()
+        if (settled) { before.addLast(Step(was, at, accepting)); if (before.size > 100) before.removeFirst() }
         settled = false
         back()
         Shelf.typed(this, name, shown, text, accepting)
@@ -510,12 +524,20 @@ class Page : AppCompatActivity() {
             else { Asks.forget(this, name); note.hint = "Note"; back() }
             return
         }
-        val (was, at) = before.removeLastOrNull() ?: return
-        val change = Sheet.change(paper.text.toString(), was) ?: return undo()
+        step(before, undone)
+    }
+
+    /** The page goes back to the last of [from] that reads otherwise, and [to] has how it reads now. */
+    private fun step(from: ArrayDeque<Step>, to: ArrayDeque<Step>) {
+        val was = paper.text.toString()
+        val next = from.removeLastOrNull() ?: return back()
+        val change = Sheet.change(was, next.text) ?: return step(from, to)
+        to.addLast(Step(was, paper.selectionStart, next.taken))
         put(change)
-        paper.setSelection(at.coerceIn(0, paper.length()))
+        paper.setSelection(next.at.coerceIn(0, paper.length()))
         val now = paper.text.toString()
-        Shelf.typed(this, name, shown, now)
+        // A suggestion that is taken again is still the editor's.
+        Shelf.typed(this, name, shown, now, next.taken && from === undone)
         shown = now
         settled = true
         back()
@@ -544,6 +566,8 @@ class Page : AppCompatActivity() {
             val idle = Recorder.state == Recorder.Companion.State.IDLE
             val away = Shelf.trouble != null || Asks.away && waits
             if (Recorder.hears(name) != hearing) { hearing = !hearing; slips() }
+            val now = Recorder.told(name)
+            if (now != ended) { ended = now; now?.let(::say); show() }
             control.mood = when {
                 !idle -> Widget.moodOf(Recorder.state)
                 away -> Halo.Mood.GONE
@@ -579,6 +603,7 @@ class Page : AppCompatActivity() {
         line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(8f), 0, dp(8f), 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val list = Look.sign(this, R.drawable.ic_docs, "Documents") { finish() }
         undo = Look.sign(this, R.drawable.ic_undo, "Undo") { undo() }
+        redo = Look.sign(this, R.drawable.ic_redo, "Redo") { step(undone, before) }.apply { visibility = View.GONE }
         pencil = Look.sign(this, R.drawable.ic_pencil, "Pencil") { if (!ink.on) ink.stylus = false; pencil(!ink.on) }.apply {
             val on = intArrayOf(android.R.attr.state_selected)
             imageTintList = ColorStateList(arrayOf(on, intArrayOf()), intArrayOf(Look.onInk(context), Look.ink(context)))
@@ -630,6 +655,7 @@ class Page : AppCompatActivity() {
             setPadding(dp(12f), 0, dp(12f + 72f + 8f), 0)
             addView(undo, LinearLayout.LayoutParams(dp(48f), dp(48f)))
             addView(pencil, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) })
+            addView(redo, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) })
             addView(line, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(all, LinearLayout.LayoutParams(dp(60f), dp(48f)))
         }

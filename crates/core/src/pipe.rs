@@ -45,13 +45,42 @@ pub fn tidy(heard: &str, cleaner: &dyn Cleaner, names: &Table) -> Option<(String
     if heard.is_empty() {
         return None;
     }
-    let Some(cleaned) = cleaner.clean(&heard).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()) else {
-        return Some((heard.clone(), heard));
-    };
-    // The cleaner tidies; it does not write. If a word comes back that was not said, what was
-    // heard is the answer, as it was heard.
-    let written = yours::keep(&heard, names.fix(&cleaned));
+    let mut answering = true;
+    let mut written = Vec::new();
+    for piece in pieces(&heard) {
+        let cleaned = if answering { cleaner.clean(&piece) } else { None };
+        let cleaned = cleaned.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+        answering = cleaned.is_some();
+        // The cleaner tidies; it does not write. If a word comes back that was not said, what was
+        // heard is the answer, as it was heard.
+        written.push(match cleaned {
+            Some(cleaned) => yours::keep(&piece, names.fix(&cleaned)),
+            None => piece,
+        });
+    }
+    let written = written.join(" ");
     Some((heard, written))
+}
+
+/// The most words the cleaner is given at once. It is made for short dictations: given a long one
+/// it stops partway, and the rest would be lost.
+const PIECE: usize = 250;
+
+/// What was heard, in pieces the cleaner can take: each ends with a sentence when there is one.
+fn pieces(heard: &str) -> Vec<String> {
+    let words: Vec<&str> = heard.split_whitespace().collect();
+    if words.len() <= PIECE {
+        return vec![heard.to_string()];
+    }
+    let mut pieces = Vec::new();
+    let mut left = &words[..];
+    while left.len() > PIECE {
+        let end = left[..PIECE].iter().rposition(|w| w.ends_with(['.', '?', '!'])).map_or(PIECE, |i| i + 1);
+        pieces.push(left[..end].join(" "));
+        left = &left[end..];
+    }
+    pieces.push(left.join(" "));
+    pieces
 }
 
 /// One recording, into the focused window of this machine.
@@ -81,9 +110,17 @@ pub fn cleaning(model: &str, style: &str, heard: &str) -> serde_json::Value {
         "<|im_start|>system\n{SYSTEM}<|im_end|>\n<|im_start|>user\n[Styling: {style}] [Structure: prose] [Context: general]\n{heard}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
     );
     serde_json::json!({
-        "model": model, "stream": false, "raw": true, "prompt": prompt,
-        "options": {"temperature": 0, "num_predict": 512, "stop": ["<|im_end|>"]},
+        "model": model, "stream": false, "raw": true, "prompt": prompt, "keep_alive": "30m",
+        "options": {"temperature": 0, "num_predict": 1024, "stop": ["<|im_end|>"]},
     })
+}
+
+/// The cleaner's answer. One that ran out of room is no answer: the end of it is missing.
+pub fn answered(answer: &serde_json::Value) -> Result<String, String> {
+    if answer["done_reason"] == "length" {
+        return Err("the answer was cut short".into());
+    }
+    Ok(answer["response"].as_str().unwrap_or("").trim().to_string())
 }
 
 #[cfg(test)]
@@ -141,6 +178,50 @@ mod tests {
             assert_eq!(written, "um hello there");
         }
         assert_eq!(board.0.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn an_answer_that_was_cut_short_is_no_answer() {
+        let ask = |why: &str| answered(&serde_json::json!({"response": " Hello there. ", "done_reason": why}));
+        assert_eq!(ask("stop").unwrap(), "Hello there.");
+        assert!(ask("length").is_err());
+    }
+
+    /// Takes a few hundred words, as the real one does, and leaves out the rest.
+    struct Short(Mutex<usize>);
+    impl Cleaner for Short {
+        fn clean(&self, heard: &str) -> Option<String> {
+            *self.0.lock().unwrap() += 1;
+            Some(heard.split_whitespace().take(400).collect::<Vec<_>>().join(" "))
+        }
+    }
+
+    #[test]
+    fn a_long_dictation_is_cleaned_in_pieces_and_nothing_is_left_out() {
+        for sentence in ["the fence needs paint before autumn. ", "the fence needs paint before autumn "] {
+            let heard = sentence.repeat(300);
+            let short = Short(Mutex::new(0));
+            let (_, written) = tidy(&heard, &short, &Table::default()).unwrap();
+            assert_eq!(written, heard.trim());
+            assert!(*short.0.lock().unwrap() > 1);
+        }
+    }
+
+    #[test]
+    fn a_piece_ends_with_a_sentence_when_there_is_one() {
+        let heard = "the fence needs paint before autumn. ".repeat(100);
+        for piece in pieces(heard.trim()) {
+            assert!(piece.ends_with('.') && piece.split_whitespace().count() <= PIECE, "{piece}");
+        }
+        assert_eq!(pieces("um hello"), ["um hello"]);
+    }
+
+    #[test]
+    fn a_cleaner_that_stops_answering_is_not_asked_again() {
+        let clean = Clean::new(None);
+        let heard = "the fence needs paint. ".repeat(300);
+        assert_eq!(tidy(&heard, &clean, &Table::default()).unwrap().1, heard.trim());
+        assert_eq!(clean.1.lock().unwrap().len(), 1);
     }
 
     #[test]
