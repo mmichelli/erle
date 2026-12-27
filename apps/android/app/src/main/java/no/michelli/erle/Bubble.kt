@@ -346,7 +346,7 @@ class Bubble : Service() {
         val gap = dp(8f)
         val placed = Config.place(this, now?.app ?: "")
         val (x, y) = when {
-            now == null -> up[frame]?.let { it.x + dp(AROUND) to it.y + it.height - dp(AROUND) - size } ?: placed ?: (screen.left + gap to screen.bottom / 3)
+            now == null -> up[frame]?.let { it.x + dp(AROUND) to it.y + it.height - dp(AROUND) - size } ?: placed ?: (screen.right - gap - size to screen.bottom * 2 / 3)
             placed != null -> placed.first to minOf(placed.second, (now.keys?.top ?: screen.bottom) - gap - size)
             else -> Place.of(now.box, now.keys, screen, now.buttons, size, dp(ACROSS + NUMBER), gap)
         }
