@@ -94,7 +94,11 @@ object Laptop {
                 else -> {
                     val said = conn.errorStream?.use { it.bufferedReader().readText() } ?: ""
                     val error = Json.field(said, "error") ?: ""
-                    val why = if (error == NOT_YOURS) "Only the owner can do that" else why(code, where(base))
+                    val why = when (error) {
+                        NOT_YOURS -> "Only the owner can do that"
+                        NOT_HEARD -> "Couldn’t turn that recording into text"
+                        else -> why(code, where(base))
+                    }
                     Reply.Failed(why, code = code, error = error)
                 }
             }
@@ -117,6 +121,9 @@ object Laptop {
 
     /** The key is right, and this is done to the owner's computer. */
     const val NOT_YOURS = "not yours"
+
+    /** The laptop has the recording and nothing to listen to it with just now. */
+    const val NOT_HEARD = "not heard"
 
     fun why(code: Int, host: String): String = when (code) {
         403 -> "That key isn’t right"

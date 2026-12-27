@@ -68,6 +68,7 @@ class LaptopTest {
         assertEquals(Heard.Words("hello"), Desk.read(Laptop.Reply.Body("""{"text":"hello"}""")))
         assertTrue(Desk.read(Laptop.Reply.Body("""{"text":""}""")) is Heard.Silence)
         assertTrue(Desk.read(Laptop.Reply.Body("<html>")) is Heard.Trouble)
+        assertTrue((Desk.read(Laptop.Reply.Failed("", code = 503, error = "not heard")) as Heard.Trouble).unheard)
     }
 
     /** Against the real service: ERLE_TEST_URL and ERLE_TEST_KEY, and ERLE_TEST_WAV for a recording. */

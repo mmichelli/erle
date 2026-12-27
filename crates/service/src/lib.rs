@@ -308,23 +308,19 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
                 return text(""); // too short to be anything said
             }
             let started = std::time::Instant::now();
-            let wav = match app.decoder.decode(&raw) {
-                Ok(wav) => wav,
-                Err(why) => {
-                    (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
-                    return text("");
-                }
+            let heard = match hears(app, &raw) {
+                Ok(heard) => heard,
+                Err(refused) => return refused,
             };
             // Read again each time: a name is added the moment it is seen to be wrong, and a
             // correction that waits for a restart waits for the one thing nobody is there to do.
             let names = Table::load(&app.names);
             let typing = path == "/say";
             let said = if typing {
-                pipe::say(&*hearing::ears(app), &*hearing::cleaner(app), &*app.keys, &names, wav.path()).map(|(words, _)| words)
+                pipe::say(&heard, &*hearing::cleaner(app), &*app.keys, &names).map(|(words, _)| words)
             } else {
-                pipe::read(&*hearing::ears(app), &*hearing::cleaner(app), &names, wav.path())
+                pipe::tidy(&heard, &*hearing::cleaner(app), &names).map(|(_, words)| words)
             };
-            drop(wav);
             let said = said.unwrap_or_default();
             (app.log)(format!("  {}    {} in {:.1}s", if typing { "typed" } else { "sent " }, told(app, &said), started.elapsed().as_secs_f32()));
             text(&said)
@@ -373,6 +369,13 @@ fn asked(query: &str, key: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// The words in a recording. One that cannot be heard now is not the same as silence: whoever
+/// sent it must not throw it away for this.
+fn hears(app: &App, raw: &[u8]) -> Result<String, Response> {
+    let wav = app.decoder.decode(raw).inspect_err(|why| (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>())));
+    wav.ok().and_then(|wav| hearing::ears(app).hear(wav.path())).ok_or_else(|| refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"))
+}
+
 /// A recording, said into a document: heard, tidied if every word of the tidying was said, and
 /// added as a block after `after`, or first. Nothing is typed. The document as it is now, or the
 /// answer that says why nothing was added.
@@ -384,19 +387,7 @@ fn say_into(app: &App, query: &str, after: Option<u32>, raw: &[u8], held: bool) 
     if raw.len() < 2000 {
         return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     }
-    let wav = match app.decoder.decode(raw) {
-        Ok(wav) => wav,
-        Err(why) => {
-            (app.log)(format!("  audio    {}", why.chars().take(140).collect::<String>()));
-            return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
-        }
-    };
-    let heard = hearing::ears(app).hear(wav.path());
-    drop(wav);
-    // Not the same as silence: whoever sent it must not throw it away for this.
-    let Some(heard) = heard else {
-        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "not heard"));
-    };
+    let heard = hears(app, raw)?;
     let Some((heard, written)) = pipe::tidy(&heard, &*hearing::cleaner(app), &Table::load(&app.names)) else {
         return Err(refuse(StatusCode::BAD_REQUEST, "nothing said"));
     };

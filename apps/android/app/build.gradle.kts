@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Erle has one version, and Cargo.toml has it. Android wants a number that grows as well: 0.1.2 is 102.
+val (major, minor, patch) = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"""").find(file("../../../Cargo.toml").readText())!!.destructured
+
 android {
     namespace = "no.michelli.erle"
     compileSdk = 35
@@ -11,8 +14,8 @@ android {
         applicationId = "no.michelli.erle"
         minSdk = 29          // recording Ogg/Opus
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
+        versionName = "$major.$minor.$patch"
     }
     // The key is not in the repository. Without it a release is built and not signed.
     val key = System.getenv("ERLE_KEYSTORE")

@@ -19,6 +19,7 @@ struct ErleApp: App {
         .defaultSize(width: 1120, height: 760)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Document") { desk.run(.new) }.keyboardShortcut("n", modifiers: .command)
                 Button("Actions") { desk.palette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .undoRedo) {
@@ -110,6 +111,7 @@ struct Fill: ButtonStyle {
 
 struct Sidebar: View {
     @EnvironmentObject var desk: Desk
+    @FocusState private var naming: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
@@ -144,7 +146,9 @@ struct Sidebar: View {
                 .padding(.horizontal, Sys.close).frame(height: Sys.row)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Sys.line.opacity(0.6)))
                 .padding(Sys.close)
+                .focused($naming)
                 .onSubmit { desk.create() }
+                .onChange(of: desk.beginning) { _, _ in naming = true }
         }
         .padding(.top, 28)
         .background(Sys.ground)

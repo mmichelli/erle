@@ -74,7 +74,7 @@ jobs:
           taskkill //F //IM Erle.exe; sleep 4
           tasklist | grep -ic "erle-service.exe" | grep -qx 1
           if ask "$key" 8439 /docs '{}' | grep .; then exit 1; fi
-      - run: makensis -V2 -DVERSION=0.1.0 '-DFROM=target\Erle-windows\*' -DOUT=target/Erle-setup.exe packaging/windows/erle.nsi
+      - run: makensis -V2 "-DVERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" '-DFROM=target\Erle-windows\*' -DOUT=target/Erle-setup.exe packaging/windows/erle.nsi
       - name: Install it, put it over one that is open, and remove it
         run: |
           home="$(cygpath -u "$LOCALAPPDATA")/Programs/Erle"

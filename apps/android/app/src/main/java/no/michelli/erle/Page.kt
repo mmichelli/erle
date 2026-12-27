@@ -672,6 +672,7 @@ class Page : AppCompatActivity() {
         return FrameLayout(this).apply {
             setBackgroundColor(Look.page(this@Page))
             clipChildren = false
+            clipToPadding = false     // the shadow of the pill goes below it
             addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(dp(12f), 0, dp(96f), dp(88f)) })
             addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(12f), dp(8f)) })

@@ -45,7 +45,7 @@ impl Recogniser for HttpEars {
                 .send(&body[..])
                 .map_err(short)?;
             let answer: serde_json::Value = answer.body_mut().read_json().map_err(short)?;
-            Ok(answer.get("text").and_then(|t| t.as_str()).unwrap_or("").trim().to_string())
+            Ok(answer.get("text").and_then(|t| t.as_str()).ok_or("it answered without a text")?.trim().to_string())
         };
         match heard() {
             Ok(text) => Some(text),

@@ -153,12 +153,17 @@ object Finds {
      */
     fun taken(text: String, find: Find, offer: String, others: List<Find>): Pair<String, List<Find>> {
         if (find.to != null) return moved(text, find, others)
-        // Words that are left out take a space with them, or their paragraph.
+        // Words that are left out take a space with them, or their paragraph. The same as `without`
+        // in crates/core/src/answer.rs.
         var (start, end) = find.start to find.end
         if (offer.isEmpty()) {
-            val alone = (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
-            if (alone) while (end < text.length && text[end] == '\n') end++
-            else if (start > 0 && text[start - 1] == ' ') start--
+            val opens = start == 0 || text[start - 1] == '\n'
+            val ends = end == text.length || text[end] == '\n'
+            when {
+                opens && ends -> while (end < text.length && text[end] == '\n') end++
+                opens || (!ends && text[start - 1] == ' ' && text[end] == ' ') -> while (end < text.length && text[end] == ' ') end++
+                ends || text[end] in ".,;:!?" -> while (start > 0 && text[start - 1] == ' ') start--
+            }
         }
         val now = text.replaceRange(start, end, offer)
         return now to still(text, now, others.filter { it != find && (it.to != null || it.end <= start || it.start >= end) })

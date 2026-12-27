@@ -21,7 +21,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import java.time.LocalDate
 import kotlin.math.abs
 
 /**
@@ -57,8 +56,10 @@ class Bubble : Service() {
         /** More than this is not checked while it is typed. */
         private const val LONG = 20_000
 
-        private const val ACROSS = 48f      // dp: the control
-        private const val AROUND = 8f       // and the room its shadow and the voice have around it
+        private const val ACROSS = 43f      // dp: the control
+        private const val AROUND = 10f      // and the room its shadow and the voice have around it
+        /** No higher, or its shadow is cut off by the end of the window, and a wider window takes presses meant for the app under it. */
+        private const val ABOVE = 3f
         private const val NUMBER = 32f
 
         /** Whether it belongs on screen. A recording is never taken away because focus moved. */
@@ -250,7 +251,7 @@ class Bubble : Service() {
                 val out = -dp(AROUND); setMargins(out, out, out, out)
             })
             clipChildren = false
-            elevation = dp(6f).toFloat()
+            elevation = dp(ABOVE).toFloat()
         }
         strip = Strip(this, ::take, ::keep)
         review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)
@@ -346,7 +347,7 @@ class Bubble : Service() {
         val gap = dp(8f)
         val placed = Config.place(this, now?.app ?: "")
         val (x, y) = when {
-            now == null -> up[frame]?.let { it.x + dp(AROUND) to it.y + it.height - dp(AROUND) - size } ?: placed ?: (screen.left + gap to screen.bottom / 3)
+            now == null -> up[frame]?.let { it.x + dp(AROUND) to it.y + it.height - dp(AROUND) - size } ?: placed ?: (screen.right - gap - size to screen.bottom * 2 / 3)
             placed != null -> placed.first to minOf(placed.second, (now.keys?.top ?: screen.bottom) - gap - size)
             else -> Place.of(now.box, now.keys, screen, now.buttons, size, dp(ACROSS + NUMBER), gap)
         }
@@ -631,12 +632,13 @@ class Bubble : Service() {
             ui.post {
                 asking = false
                 // Shelved while it was asked about, and then it is written out there.
-                if (said.firstOrNull()?.first !== voice) return@post
+                if (said.firstOrNull()?.first !== voice) return@post ask()
                 val away = heard is Heard.Trouble && !heard.reached
                 if (away) {
                     if (field?.id != into) shelve() else ui.postDelayed(again, AGAIN)
                 } else {
                     said.removeFirst()
+                    if (heard is Heard.Trouble && heard.unheard) Shelf.today(this, voice)
                     land(heard, into)
                 }
                 if (state != Halo.Mood.LISTENING) paint(if (away) Halo.Mood.GONE else if (said.isEmpty()) Halo.Mood.WAITING else Halo.Mood.WORKING)
@@ -652,14 +654,13 @@ class Bubble : Service() {
 
     /** Nobody is waiting for the words in that field any more: into the day's document they go. */
     private fun shelve() {
-        val day = LocalDate.now().toString()
-        while (said.isNotEmpty()) Shelf.say(this, day, "", said.removeFirst().first)
+        while (said.isNotEmpty()) Shelf.today(this, said.removeFirst().first)
     }
 
     private fun land(heard: Heard, into: String?) {
         when (heard) {
             is Heard.Silence -> say(heard.why)
-            is Heard.Trouble -> say(heard.why)
+            is Heard.Trouble -> say(if (heard.unheard) "${heard.why}. It’s kept for today’s note" else heard.why)
             is Heard.Words -> if (field?.id != into || !Inserter.insert(heard.text)) { copy(heard.text); say("Copied") }
         }
     }

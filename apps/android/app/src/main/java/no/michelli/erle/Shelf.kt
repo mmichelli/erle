@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -135,6 +136,9 @@ object Shelf {
         send(c)
         tell()
     }
+
+    /** What was said for a place that is gone, or could not be listened to yet: into the day's document. */
+    fun today(c: Context, voice: ByteArray) = say(c, LocalDate.now().toString(), "", voice)
 
     // ── the list ────────────────────────────────────────────────────────────
 

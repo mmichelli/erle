@@ -79,7 +79,9 @@ struct Service {
         let pasted = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
         // What stands before an @ would be shown as if it were the address.
         guard pasted.hasPrefix("erle://"), !pasted.contains(where: { $0.isWhitespace || "@?#\\".contains($0) }) else { return nil }
-        let parts = pasted.dropFirst("erle://".count).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        var link = pasted.dropFirst("erle://".count)
+        while link.hasSuffix("/") { link = link.dropLast() }
+        let parts = link.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
         return (parts[0], parts[1])
     }

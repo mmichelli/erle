@@ -13,6 +13,7 @@ cp -R packaging/fonts "$APP/Resources/"
 cp apps/mac/.build/release/Erle "$APP/MacOS/Erle"
 cp target/release/erle "$APP/MacOS/erle-service"
 cp target/release/erle-mcp "$APP/MacOS/"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 SET="$(mktemp -d)/Erle.iconset"; mkdir "$SET"
 for size in 16 32 128 256 512; do
     sips -z $size $size packaging/icon/erle.png --out "$SET/icon_${size}x${size}.png" >/dev/null
@@ -29,7 +30,7 @@ cat > "$APP/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>Erle</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Erle writes down what you say. The recording is never kept, and it stays on this computer.</string>
