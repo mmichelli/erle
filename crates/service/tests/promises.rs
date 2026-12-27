@@ -119,6 +119,7 @@ fn desk(s: Setup) -> Desk {
         editor: s.editor.then(|| around.clone() as Arc<dyn erle_service::Editor>),
         house: around.disk.path().join("editor.md"),
         folder: Some(around.disk.path().join("Notes")),
+        held: None,
         near: None,
         now: Arc::new(|| "2026-12-26 10:55".to_string()),
         log: Arc::new(move |line| log.log.lock().unwrap().push(line)),

@@ -63,6 +63,11 @@ pub fn settings() -> Option<PathBuf> {
     places()?.0.parent().map(Path::to_path_buf)
 }
 
+/// Where recordings wait until something can hear them.
+pub fn held() -> Option<PathBuf> {
+    Some(places()?.1.with_file_name("held"))
+}
+
 /// A name that can be a folder's, on any computer.
 fn named(name: &str) -> Result<String, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -156,6 +161,17 @@ impl People {
         let mut here = self.here.lock().unwrap_or_else(PoisonError::into_inner);
         here.retain(|known, _| all.iter().any(|(_, name)| name == known));
         let (_, name) = all.iter().find(|(known, _)| *known == mark)?;
+        self.guest(owner, name, &mut here)
+    }
+
+    /// Everybody whose folder is one of those `wanted`, as the service they get.
+    pub fn whose(&self, owner: &App, wanted: impl Fn(&Path) -> bool) -> Vec<Arc<App>> {
+        let names = self.names().unwrap_or_default();
+        let mut here = self.here.lock().unwrap_or_else(PoisonError::into_inner);
+        names.iter().filter(|name| wanted(&self.home.join(name))).filter_map(|name| self.guest(owner, name, &mut here)).collect()
+    }
+
+    fn guest(&self, owner: &App, name: &str, here: &mut HashMap<String, Arc<App>>) -> Option<Arc<App>> {
         if let Some(app) = here.get(name) {
             return Some(app.clone());
         }
@@ -177,7 +193,7 @@ impl People {
             people: None,
             ..owner.clone()
         });
-        here.insert(name.clone(), app.clone());
+        here.insert(name.to_string(), app.clone());
         Some(app)
     }
 }

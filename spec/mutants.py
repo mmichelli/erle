@@ -140,10 +140,16 @@ ASKED = [
 ]
 
 HELD = [
- ("what is held is thrown away once it was tried", "held' = Append(held, [n |-> n', after |-> after])", "held' = held", {"SaidOnce"}),
- ("it lands and is held as well", "held # <<>> /\\ held' = Tail(held)", "held # <<>> /\\ held' = held", {"SaidOnce", "InTheEnd", "AnsweredInTheEnd"}),
+ ("what is held is thrown away once it was tried", "held' = Append(held, [n |-> n', after |-> after])", "held' = held", {"SaidOnce", "NothingKept"}),
+ ("it lands and is held as well", "Half /\\ held' = Tail(held)", "Half /\\ FALSE /\\ held' = Tail(held)", {"SaidOnce", "InTheEnd", "AnsweredInTheEnd"}),
+ ("it is said to be saved and is only in memory", "disk' = Append(disk, [n |-> n', after |-> after])", "disk' = disk", {"SaidOnce"}),
+ ("what waits is forgotten when the service ends", "held' = disk", "held' = <<>>", {"SaidOnce", "NothingKept"}),
+ ("the recording stays on the disk when it has landed", "disk' = Tail(disk)", "disk' = disk", {"NothingKept"}),
+ ("the recording is deleted before its words are written", "    /\\ Half /\\ held' = Tail(held)", "    /\\ held # <<>> /\\ held' = Tail(held)", {"SaidOnce"}),
+ ("what was written before it was stopped is written again", "    /\\ ears /\\ held # <<>> /\\ ~Half", "    /\\ ears /\\ held # <<>> /\\ (~Half \\/ stops > 0)", {"SaidOnce"}),
+ ("where the ones before it stand is forgotten when the service ends", "UNCHANGED <<doc, disk, moved, ears, caret, n, cuts, changes, turn, place, gone>>", "moved' = <<>> /\\ UNCHANGED <<doc, disk, ears, caret, n, cuts, changes, turn, place, gone>>", {"InOrder"}),
  ("the next goes to the same place as the one before it", "Past(after) == IF after \\in DOMAIN moved /\\ In(doc, moved[after]) THEN Past(moved[after]) ELSE after", "Past(after) == after", {"InOrder"}),
- ("the last one held lands first", "one == Head(held)  after", "one == held[Len(held)]  after", {"SaidOnce", "InOrder"}),
+ ("the last one held lands first", "one == Head(held)  after == Past(one.after) IN doc'", "one == held[Len(held)]  after == Past(one.after) IN doc'", {"SaidOnce", "InOrder"}),
  ("the end is where the document ends when it lands", "ELSE IF doc = <<>> THEN First ELSE doc[Len(doc)]", "ELSE End", {"InOrder"}),
  ("the caret stays before what was said", "caret' = (IF caret = End THEN End ELSE n')", "caret' = caret", {"InOrder"}),
  ("it lands before the part it was said after", "IF In(d, after) THEN After(d, At(d, after), x)", "IF In(d, after) THEN After(d, At(d, after) - 1, x)", {"InPlace"}),

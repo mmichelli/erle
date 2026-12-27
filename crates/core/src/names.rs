@@ -17,6 +17,42 @@ fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// Whether it can stand on either side of the `=`.
+fn writable(word: &str) -> bool {
+    !word.is_empty() && word.chars().count() <= 100 && !word.contains(['=', '#', '\n', '\r'])
+}
+
+/// The two sides of a line of the sheet, if it is one that says a spelling.
+fn sides(line: &str) -> Option<(&str, &str)> {
+    let (heard, spelling) = line.split('#').next()?.split_once('=')?;
+    Some((heard.trim(), spelling.trim()))
+}
+
+/// The sheet with `spelling` in it, for each of the ways it is `heard`, and for itself, so that it
+/// is known however it was said. Every other line stands as it did. None if it cannot be written.
+pub fn taught(sheet: &str, spelling: &str, heard: &[&str]) -> Option<String> {
+    let spelling = spelling.trim();
+    let mut ways: Vec<&str> = vec![];
+    for way in heard.iter().map(|h| h.trim()).chain([spelling]) {
+        if !writable(way) {
+            return None;
+        }
+        if !ways.iter().any(|w| w.to_lowercase() == way.to_lowercase()) {
+            ways.push(way);
+        }
+    }
+    // What was said before about the same thing heard no longer holds.
+    let mut lines: Vec<String> = sheet.lines().filter(|line| !sides(line).is_some_and(|(h, _)| ways.iter().any(|w| w.to_lowercase() == h.to_lowercase()))).map(String::from).collect();
+    lines.extend(ways.iter().map(|way| format!("{way} = {spelling}")));
+    Some(lines.join("\n") + "\n")
+}
+
+/// The sheet without `spelling`. None if it is not in it.
+pub fn forgotten(sheet: &str, spelling: &str) -> Option<String> {
+    let kept: Vec<&str> = sheet.lines().filter(|line| !sides(line).is_some_and(|(_, s)| s.to_lowercase() == spelling.trim().to_lowercase())).collect();
+    (kept.len() < sheet.lines().count()).then(|| kept.join("\n") + "\n")
+}
+
 impl Table {
     /// `heard = spelling` per line. `#` starts a comment; lines without `=` are ignored.
     pub fn parse(text: &str) -> Table {
@@ -114,6 +150,15 @@ mod tests {
     use super::*;
 
     const FILE: &str = "# names\ningred = Ingrid\nfjord lee = Fjordly   # two words\nbear gen = Bergen\nbear gen fjord = Bergen Fjord\n\nnot a row\n = nothing\nempty =\n";
+
+    #[test]
+    fn a_word_is_taught_and_forgotten_and_every_other_line_stands() {
+        let more = taught(FILE, "Ingrid", &["INGRED", "ingrit"]).unwrap();
+        assert_eq!(more, "# names\nfjord lee = Fjordly   # two words\nbear gen = Bergen\nbear gen fjord = Bergen Fjord\n\nnot a row\n = nothing\nempty =\nINGRED = Ingrid\ningrit = Ingrid\nIngrid = Ingrid\n");
+        assert_eq!(forgotten(FILE, "ingrid").unwrap(), FILE.replace("ingred = Ingrid\n", ""));
+        assert_eq!(forgotten(FILE, "Nobody"), None);
+        assert_eq!(taught(FILE, "C#", &[]), None);
+    }
 
     #[test]
     fn the_file_is_read_as_heard_equals_spelling() {

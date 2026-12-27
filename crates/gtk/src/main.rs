@@ -93,6 +93,9 @@ struct Ui {
     pausing: Rc<Cell<Option<glib::SourceId>>>,
     /// The recorder, while the microphone is open, and the file it writes.
     recording: RefCell<Option<(Recording, tempfile::TempPath)>>,
+    /// What was said into a document and nobody has answered for yet, and whether it is being sent.
+    said: RefCell<Vec<client::Said>>,
+    saying: Cell<bool>,
     speak: gtk::Button,
     split: adw::OverlaySplitView,
     seek: seek::Seek,
@@ -269,9 +272,9 @@ impl Ui {
         named(&self.speak, "Speak");
         self.speak.remove_css_class("live");
         recording.stop();
-        let Some(service) = service() else { return };
         let on = self.clone();
         if self.asking.borrow().is_some() {
+            let Some(service) = service() else { return };
             // It is about the page, and not in it.
             glib::spawn_future_local(async move {
                 let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| service.words(&wav))).await;
@@ -290,25 +293,50 @@ impl Ui {
         }
         let after = self.before();
         glib::spawn_future_local(async move {
-            let said = name.clone();
-            let done = gtk::gio::spawn_blocking(move || {
-                let done = recording.finish(&wav).and_then(|()| service.say(&said, after, &wav));
-                drop(wav); // the recording is deleted here, heard or not
-                done
-            })
-            .await;
-            match done {
-                Ok(Ok(said)) if said["later"] == true => on.say("Recording saved. Erle will write it up as soon as it can"),
-                Ok(Ok(_)) => {}
-                Ok(Err(why)) => on.say(&why),
-                Err(_) => on.say("Didn't catch that. Try again"),
+            // The file is deleted here. What was said is held in memory until it is answered for.
+            let said = gtk::gio::spawn_blocking(move || recording.finish(&wav).and_then(|()| client::Said::new(&name, after, &wav))).await;
+            match said {
+                Ok(Ok(said)) => on.said.borrow_mut().push(said),
+                Ok(Err(why)) => return on.say(&why),
+                Err(_) => return on.say("Didn't catch that. Try again"),
             }
-            if on.open.borrow().as_deref() == Some(name.as_str()) {
-                if let Some(ends) = on.follow() {
-                    on.sheet.show(ends);
+            on.send_said().await;
+        });
+    }
+
+    /// Send what was said, the oldest first, again and again until the service answers.
+    async fn send_said(self: Rc<Self>) {
+        const LATER: &str = "Recording saved. Erle will write it up as soon as it can";
+        if self.saying.replace(true) {
+            return;
+        }
+        let mut told = false;
+        loop {
+            let Some(said) = self.said.borrow().first().cloned() else { break };
+            let name = said.name.clone();
+            let answer = gtk::gio::spawn_blocking(move || service()?.say(&said)).await.ok().flatten();
+            let Some(answer) = answer else {
+                if !told {
+                    self.say(LATER);
+                }
+                told = true;
+                glib::timeout_future_seconds(5).await;
+                continue;
+            };
+            told = false;
+            client::answered(&mut self.said.borrow_mut(), &answer);
+            match answer {
+                Ok(said) if said["later"] == true => self.say(LATER),
+                Ok(_) => {}
+                Err(why) => self.say(&why),
+            }
+            if self.open.borrow().as_deref() == Some(name.as_str()) {
+                if let Some(ends) = self.follow() {
+                    self.sheet.show(ends);
                 }
             }
-        });
+        }
+        self.saying.set(false);
     }
 
     /// One of the notes that say how Erle behaves, to be written as plain text. It is kept when
@@ -726,7 +754,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(false), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();

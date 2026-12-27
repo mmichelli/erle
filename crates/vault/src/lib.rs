@@ -75,7 +75,7 @@ fn placed(name: &str) -> Result<&str, Trouble> {
         return Err(Trouble::Name);
     }
     // In any case: on some computers `templates` and `Templates` are one folder.
-    let furniture = parts.len() > 1 && (NOT_FOLDERS.iter().any(|f| f.eq_ignore_ascii_case(parts[0])) || NOT_DOCUMENTS.iter().any(|n| n.eq_ignore_ascii_case(name)));
+    let furniture = (parts.len() > 1 && NOT_FOLDERS.iter().any(|f| f.eq_ignore_ascii_case(parts[0]))) || NOT_DOCUMENTS.iter().any(|n| n.eq_ignore_ascii_case(name));
     if furniture { Err(Trouble::Name) } else { Ok(name) }
 }
 
@@ -442,6 +442,15 @@ impl Vault {
             }
         }
         Ok(None)
+    }
+
+    /// Take a document away, as `put_away` does, and write in the journal that it went.
+    pub fn take_away(&self, name: &str, was: &str, when: &str) -> Result<(), Trouble> {
+        let name = placed(name)?;
+        match self.put_away(name, was)? {
+            None => self.noted(when, &format!("{name}: taken away, to .trash")),
+            Some(_) => Err(Trouble::Changed),
+        }
     }
 
     /// One change to a document, written down if it was allowed.

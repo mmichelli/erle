@@ -154,9 +154,15 @@ to by apps.
 ## Said now, heard later
 
 `/doc/say?...&later=1`: if nothing can hear the recording now, the answer is `{"later": true}`, and
-the service holds it in memory and tries again until its words are in the document, in the order
-they were said. It is never on the disk, so it is gone if the service ends first. An app that
-keeps its own recordings, as the phone does, leaves `later` out.
+the service holds it and tries again until its words are in the document, in the order they were
+said. An app that keeps its own recordings, as the phone does, leaves `later` out.
+
+It is on the disk before that is answered, so it is still there if the service stops. When its
+words are in the document, or there were none, it is deleted. It is in `erle/held` in
+`~/.local/share` (on Windows in `%LOCALAPPDATA%`), for this person alone to read, and never among
+the notes. If it cannot be saved there, or another service has the same folder, the answer is 503
+`not heard`. It goes only to the folder it was said into. If that is no longer open, or its guest
+was removed, it waits until the service starts with that folder again.
 
 ## Sent later, landed once
 

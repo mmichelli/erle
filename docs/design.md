@@ -342,28 +342,32 @@ the folder, so you can change it in Obsidian, and so can an assistant you ask.
 | How you write things | `Style sheet.md` | names, numbers, terms; what is never a mistake |
 | What the editor looks for | `Erle/Editor.md` | its brief, in your words: "leave my short sentences alone" |
 
-An assistant reaches these through `erle-mcp` (`crates/mcp`), built as Elg's is: a server on
+An assistant reaches these through `erle mcp` (`crates/mcp`), built as Elg's is: a server on
 standard input and output for Claude or any client that speaks the protocol.
 
 ```
-erle-mcp --folder ~/Notes        # or ERLE_FOLDER
+erle mcp --folder ~/Notes        # or ERLE_FOLDER
 ```
 
 | tool | does |
 |---|---|
 | `list` | documents, templates, and the notes that adjust Erle |
 | `read_document` | one document, with whose words each block is |
-| `move_block`, `set_heading`, `undo` | change a document's order; no words |
+| `create_document`, `write_document`, `remove_document` | a new one, from a template or a text; the whole of one; one to `.trash` |
+| `add_block`, `rewrite_block`, `remove_block` | one paragraph or heading |
+| `move_block`, `set_heading`, `undo`, `redo` | the order; what was done |
+| `add_spelling`, `remove_spelling` | names and words Erle should know |
 | `read_note`, `write_note`, `take_back_note` | the style sheet, a template, the editor's brief |
 
-It has no tool that puts a word into a document or takes one out, and it cannot write any note
-but those three kinds: not a document, not a walk, not the journal, nothing outside the folder.
-It cannot set the key, an address or a command. Every change it makes is a line in the journal
-that says an assistant made it, and what stood in a note before is kept so it can be put back.
+It can write in documents, since the owner asked for that. Its words are marked `edited`, never
+as said or typed. A change says what was read first, so what the writer changed meanwhile is not
+written over. It cannot write what was said on a walk, the journal, or anything outside the folder,
+and it cannot set the key, an address or a command. Every change is a line in the journal and can
+be taken back.
 
 Not built: a note for what is checked, one for the pen's marks, and one for the assistant's name.
 
-What is not malleable: the rule that no unsaid word lands, the key, and what leaves the phone.
+What is not malleable: that words nobody said are marked as such, the key, and what leaves the phone.
 
 ## Phones: Android and iOS
 
@@ -571,14 +575,14 @@ packaging/       Linux and Windows: the user service, the package, the installer
 
 | specification | promises |
 |---|---|
-| `Erle.tla` | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
+| `Erle.tla` | no key, no keys; too big is refused; one place; said is not lost; nothing kept, but for what `Held.tla` is about; nothing written down; names your way; answered in the end |
 | `Document.tla` | no block holds a word that is nobody's but a machine's; a machine never changes what was done by hand; undo and redo are exact, and undo does not reach past a hand edit |
 | `Together.tla` | two places write in one note: nothing is written over that its writer had not read; sent twice is written once; nothing typed out of reach is lost; what you typed over is gone |
 | `Phone.tla` | the phone sends a note whole over a line that loses things: nothing typed or written at the desk is lost; what was cut stays cut; a recording is kept until it is in the note, and is there once; both come to read the same |
 | `Follow.tla` | two computers, one folder: nothing typed is lost; what was cut stays cut; a note taken away stays away; the two come to read the same |
 | `Whose.tla` | whose words they are, on two computers: what one of them knows is not forgotten, and both count the same |
 | `Suggest.tla` | what is suggested while you write: nothing is sent with no model chosen; what was turned down is not offered again; what is shown changes only when you do something, or are answered |
-| `Held.tla` | what is said while nothing can hear it: it is in the document once, in the order it was said, where it was said |
+| `Held.tla` | what is said while nothing can hear it: it is in the document once, in the order it was said, where it was said, also when the service is stopped meanwhile; the recording is on the disk until then and no longer |
 | `People.tla` | several people on one server: what each writes is in their own folder; only the owner reaches the owner's computer; a key taken back opens nothing |
 
 Two are not written yet. `Route.tla`: every utterance has exactly one route, and a sentence for a
