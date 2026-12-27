@@ -124,7 +124,7 @@ note is rendered from it and stays plain.
 - **The journal has one line for each change and no words**: "rework 4 edited, 6 words to 5".
 - **Whose words** is a count of the words standing, by kind.
 
-The service keeps documents in the folder (`crates/service/src/vault.rs`), turned on with
+The service keeps documents in the folder (`crates/vault`), turned on with
 `ERLE_FOLDER`:
 
 | ask | answer |
@@ -253,8 +253,8 @@ grammar check, and sends nothing anywhere.
   more than one word, when it lies over another, or when there are already eight.
 - **Nothing is changed by it.** The answer is a list of places and offers. Accepting one is a
   separate act, on the phone.
-- **Your brief.** `~/.config/erle/editor.md` (`ERLE_EDITOR_BRIEF`) is added to what the model is
-  told, and is read again each time. It can narrow what is asked; it cannot widen what is shown.
+- **Your brief.** `Erle/Editor.md` in the folder, or without one `~/.config/erle/editor.md`
+  (`ERLE_EDITOR_BRIEF` names another), is added to what the model is told, and is read again each time. It can narrow what is asked; it cannot widen what is shown.
 - **The log has counts, not words.**
 
 Not yet done: every test here uses a stand-in for the model, so how a real one answers, how long it
@@ -341,9 +341,6 @@ the folder, so you can change it in Obsidian, and so can an assistant you ask.
 | Kinds of document | `Templates/Writing/*.md` | the headings a new document starts with |
 | How you write things | `Style sheet.md` | names, numbers, terms; what is never a mistake |
 | What the editor looks for | `Erle/Editor.md` | its brief, in your words: "leave my short sentences alone" |
-| What is checked | `Erle/Checks.md` | which kinds of check are on, words to ignore |
-| The pen's marks | `Erle/Marks.md` | which mark means what |
-| The assistant's name | `Erle/Assistant.md` | the word that means "do this, do not type it" |
 
 An assistant reaches these through `erle-mcp` (`crates/mcp`), built as Elg's is: a server on
 standard input and output for Claude or any client that speaks the protocol.
@@ -364,8 +361,7 @@ but those three kinds: not a document, not a walk, not the journal, nothing outs
 It cannot set the key, an address or a command. Every change it makes is a line in the journal
 that says an assistant made it, and what stood in a note before is kept so it can be put back.
 
-Built today: templates, the style sheet and the editor's brief (`Erle/Editor.md`). The other
-rows of the table above are notes nothing reads yet, so the server does not offer them.
+Not built: a note for what is checked, one for the pen's marks, and one for the assistant's name.
 
 What is not malleable: the rule that no unsaid word lands, the key, and what leaves the phone.
 
@@ -431,6 +427,10 @@ Two things follow.
   worth making one.
 
 ## The shape
+
+This is the shape it is meant to have. Of it there is the core, the vault, the one door and
+`erle-phone`. Not built: `erle-ears`, `erle-writer` and `erle-voice`, the one call (section 2) and
+the one stream (section 5). What there is today is under Layout.
 
 ```
  phone                                    laptop
@@ -511,15 +511,15 @@ Finish what Cairn's architecture document designed. The spine is the truth; the 
 vault is rendered from it and stays plain.
 
 ```rust
-struct Block { id: BlockId, kind: Kind, level: u8, text: String, src: Vec<Id> }
-enum Kind { Said, Repaired, Written, Hand }      // who put the words there
+struct Block { id: BlockId, kind: Kind, level: u8, text: String, gap: String }
+enum Kind { Said, Repaired, Edited, Hand }       // who put the words there
 
-enum Op { Add, Rework, Move, Promote, Cut, Absorb, Undo }
+enum Op { Add, Rework, Move, Promote, Cut, Absorb, Answer, Undo, Redo }
 fn apply(spine: &Spine, op: &Op) -> Result<Spine, Refused>     // pure
 ```
 
 The model never edits text. It proposes an `Op`; the core refuses one that does not name exactly
-one block. Every applied `Op` is a line in a journal and a commit in the vault. Undo takes back
+one block. Every applied `Op` is a line in the journal. Undo takes back
 the last `Op` in the journal, so it cannot reach past Erle's own work or over a hand edit.
 
 ### 7. Engines are helper processes
@@ -546,36 +546,44 @@ runs on the phone as `erle-phone`, a helper process the app starts and talks to 
 where one thing said ends, whether the assistant was named, which address is nearer, what waits
 in the outbox through a dead zone, what the walk screen shows.
 
-**The one thing here not yet tried:** starting a helper binary from an Android app. It is allowed
-from the app's native library folder, and it keeps the rule of the sister projects (no FFI, no
-`unsafe`). If it does not hold on a real phone, the fallback is the same core behind a generated
-binding, which costs that rule in one crate. Try this first, before anything is built on it.
+Today `erle-phone` checks spelling and grammar and nothing else; the rest is still in Kotlin. The
+app starts it from its native library folder, which keeps the rule of the sister projects (no FFI,
+no `unsafe`). It is tried in an emulator, not on a real phone. If it does not hold there, the
+fallback is the same core behind a generated binding, which costs that rule in one crate.
 
 ## Layout
 
 ```
-crates/core      protocol, door, route, names, settle, segment, spine, ops, what to say and when
-crates/desk      `erle`: the laptop service (today: crates/service)
+crates/core      what Erle knows and decides: door, names, checks, the editor's rules, spine, merge, find
+crates/vault     the folder: notes, the journal, whose words
+crates/tidy      takes the "um"s out of speech
+crates/service   `erle`: the laptop service
+crates/mcp       `erle-mcp`: what an assistant may do
 crates/phone     `erle-phone`: the core as a helper for the Android app
-crates/ears      + ears-demo
-crates/writer    + writer-demo
-crates/voice     + voice-demo
-apps/android     the Kotlin views
-spec/            Erle.tla (the door, dictation), Route.tla, Walk.tla, Document.tla, Together.tla, Phone.tla
-packaging/linux  the user service
+crates/gtk       `erle-app`: the laptop app, on Linux and Windows
+apps/android     the Android app, in Kotlin
+apps/mac         the Mac app, in Swift
+spec/            the promises, below
+packaging/       Linux and Windows: the user service, the package, the installer
 ```
 
 ## What is promised, and where it is written
 
 | specification | promises |
 |---|---|
-| `Erle.tla` (exists) | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
-| `Route.tla` | every utterance has exactly one route; a sentence for a person never reaches the assistant, and the other way round |
-| `Walk.tla` | nothing said on a walk is lost through a dead zone, a restart or a full disk; nothing is heard twice; order is kept |
-| `Document.tla` (exists) | yours stays yours (a `Written` block never replaces a `Said` one unasked); undo takes back exactly Erle's last change; a hand edit is never written over |
-| `People.tla` (exists) | several people on one server: what each writes is in their own folder; only the owner reaches the owner's computer; a key taken back opens nothing |
-| `Together.tla` (exists) | two places write in one note: nothing is written over that its writer had not read; sent twice is written once; nothing typed out of reach is lost; what you typed over is gone |
-| `Phone.tla` (exists) | the phone sends a note whole over a line that loses things: nothing typed or written at the desk is lost; what was cut stays cut; a recording is kept until it is in the note, and is there once; both come to read the same |
+| `Erle.tla` | no key, no keys; too big is refused; one place; said is not lost; nothing kept; nothing written down; names your way; answered in the end |
+| `Document.tla` | no block holds a word that is nobody's but a machine's; a machine never changes what was done by hand; undo and redo are exact, and undo does not reach past a hand edit |
+| `Together.tla` | two places write in one note: nothing is written over that its writer had not read; sent twice is written once; nothing typed out of reach is lost; what you typed over is gone |
+| `Phone.tla` | the phone sends a note whole over a line that loses things: nothing typed or written at the desk is lost; what was cut stays cut; a recording is kept until it is in the note, and is there once; both come to read the same |
+| `Follow.tla` | two computers, one folder: nothing typed is lost; what was cut stays cut; a note taken away stays away; the two come to read the same |
+| `Whose.tla` | whose words they are, on two computers: what one of them knows is not forgotten, and both count the same |
+| `Suggest.tla` | what is suggested while you write: nothing is sent with no model chosen; what was turned down is not offered again; what is shown changes only when you do something, or are answered |
+| `Held.tla` | what is said while nothing can hear it: it is in the document once, in the order it was said, where it was said |
+| `People.tla` | several people on one server: what each writes is in their own folder; only the owner reaches the owner's computer; a key taken back opens nothing |
+
+Two are not written yet. `Route.tla`: every utterance has exactly one route, and a sentence for a
+person never reaches the assistant, or the other way round. `Walk.tla`: nothing said on a walk is
+lost through a dead zone, a restart or a full disk, nothing is heard twice, and order is kept.
 
 A change to a rule changes its specification first, each has deliberate breaks that must be
 caught, and the real programs are run against them with the stand-in engines.
@@ -585,13 +593,14 @@ caught, and the real programs are run against them with the stand-in engines.
 Each step leaves something that runs.
 
 1. **Done:** the laptop end of dictation, with its specification.
-2. **Try the helper process on a real phone.** A day, and it decides step 4.
+2. **Try the helper process on a real phone.** So far it is tried in an emulator.
 3. **The protocol and `route` in the core**, with `Route.tla`. The service answers one call; the
    three old ones stay for the old app until step 4.
-4. **The Android app as a view** over `erle-phone`. Dictation is whole again, in the new shape.
+4. **The Android app as a view** over `erle-phone`. The app is there; most of what it decides is
+   still its own.
 5. **A walk that only captures:** segments, raw audio first, ears, timeline, the outbox, the
    event stream. `Walk.tla`. No model is needed, and it is already useful.
-6. **The spine, `Op`s, the journal and undo.** `Document.tla`. Hand edits absorbed.
+6. **Done:** the spine, `Op`s, the journal and undo. `Document.tla`. Hand edits absorbed.
 7. **The writer and the voice.** Settling a thought, repair, review levels, earcons.
 8. **Retire the Python**, and the browser client with it.
 

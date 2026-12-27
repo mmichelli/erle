@@ -1,5 +1,5 @@
 /* The website. Colours, type and spacing come from tokens.css, the same file the app is drawn
-   from. Made by web/build.py; change it there. */
+   from. Edited by hand. web/android.py and web/widget.py read it too. */
 @font-face { font-family: "Caveat"; font-weight: 600; font-display: swap; src: url(fonts/caveat-600.woff2) format("woff2"); }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }

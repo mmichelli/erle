@@ -87,7 +87,7 @@ Take ==
     /\ UNCHANGED <<model, caret, flight, slips, edits, wish, answers, down, turns>>
     /\ Offer(text', slips, edits)
 
-KeepMine ==
+Dismiss ==
     /\ shown # Nothing /\ did' = "writer"
     /\ down' = (IF shown.sort = "answer" THEN down ELSE down \cup {shown.text})
     /\ answers' = (IF shown.sort = "answer" THEN answers \ {shown.text} ELSE answers)
@@ -134,7 +134,7 @@ Reply ==
     /\ UNCHANGED <<model, text, caret, read, flight, slips, edits, down, asked, fresh, turns>>
     /\ Offer(text, slips, edits)
 
-Next == (\E p \in Parts : Type(p) \/ Go(p) \/ Check(p) \/ Ask(p)) \/ Take \/ KeepMine \/ Turn \/ Send \/ Answer \/ Reply
+Next == (\E p \in Parts : Type(p) \/ Go(p) \/ Check(p) \/ Ask(p)) \/ Take \/ Dismiss \/ Turn \/ Send \/ Answer \/ Reply
 Spec == Init /\ [][Next]_vars /\ WF_vars(Send) /\ WF_vars(Answer) /\ WF_vars(Reply)
 
 -----------------------------------------------------------------------------
