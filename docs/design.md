@@ -255,9 +255,8 @@ grammar check, and sends nothing anywhere.
   told, and is read again each time. It can narrow what is asked; it cannot widen what is shown.
 - **The log has counts, not words.**
 
-Not yet done: the model has never been called from here (no key in this place), so what a real
-answer looks like, how long it takes and what it costs are unknown. The specification does not
-yet have a promise for the editor.
+Not yet done: every test here uses a stand-in for the model, so how a real one answers, how long it
+takes and what it costs are not measured. What the editor promises is in `spec/Suggest.tla`.
 
 ## The overlay: what others do, and what this does differently
 
@@ -649,9 +648,10 @@ something apps speak to, not something a browser opens.
 
 | where | built with | state |
 |---|---|---|
-| Android | Kotlin, a thin view over the service | to be brought over from the old app into `apps/android` |
-| Linux laptop | GTK 4 in Rust (`crates/gtk`, binary `erle-app`), as Elg's is | first version: the folder's documents, read; new document; undo; first run asks for the folder |
-| iOS, Mac, Windows | native, later | not started |
+| Android | Kotlin, a thin view over the service and the shared Rust (`crates/phone`) | `apps/android` |
+| Linux, Windows | GTK 4 in Rust (`crates/gtk`, binary `erle-app`), as Elg's is | built and tried in its real window on every push |
+| Mac | SwiftUI (`apps/mac`) | built and tried on every push. Not signed |
+| iOS | native, later | not started |
 
 Decided: the laptop app does everything the phone app does, and more. On a laptop there is a
 keyboard and room, so beyond the phone's speaking, documents, order, checks and editor it also
@@ -660,8 +660,8 @@ style sheet, and setup of the service itself.
 
 | | phone | laptop | built on the laptop |
 |---|---|---|---|
-| speak into a document | yes | yes, with the laptop's microphone | yes, not yet tried with a microphone |
-| speak into another app | the overlay | types into the focused window | no (the service does it from the phone) |
+| speak into a document | yes | yes, with the laptop's microphone | yes, tried with a stand-in for the microphone |
+| speak into another app | the overlay | types into the focused window | yes: `erle-app say` on a shortcut |
 | read documents, whose words | yes | yes | yes |
 | new document, from a template | yes | yes | yes |
 | change the order, headings | yes | yes | yes |
@@ -670,7 +670,8 @@ style sheet, and setup of the service itself.
 | the editor, one suggestion at a time | yes | yes | yes, tried against a stand-in service |
 | undo | yes | yes | yes |
 | templates, style sheet, editor's brief | no | yes | yes: written as plain text, kept when you leave it, put back if wanted |
-| set up the key, the folder, the editor | the folder | all of it | the folder, the editor on or off, restarting the service. Not the key |
+| ask about words, and get an answer to take or leave | yes, with the pen too | yes | yes, by hand or by voice |
+| set up the key, the folder, the editor | the folder | all of it | yes. The key is made on first setup |
 
 The laptop app is the client of the service on the same machine: the folder's documents, whose
 words they are, the editor's suggestions one at a time, setup (the key, the folder, the editor

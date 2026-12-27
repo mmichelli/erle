@@ -131,6 +131,11 @@ MIT.
 `cargo run -p erle-app -- --folder ~/Notes` opens your documents in a native window (GTK 4). It
 needs `libgtk-4-dev` and `libadwaita-1-dev`.
 
+### Asking about some words
+
+Select them and press Ctrl+I, then type or say what you want: "shorter", "put this last". The
+answer is an offer you take or keep yours. It needs a model to ask (`ERLE_EDITOR_URL` above).
+
 ### Speaking into any program
 
 Bind a keyboard shortcut of your desktop to:
