@@ -57,8 +57,10 @@ class Bubble : Service() {
         /** More than this is not checked while it is typed. */
         private const val LONG = 20_000
 
-        private const val ACROSS = 48f      // dp: the control
-        private const val AROUND = 8f       // and the room its shadow and the voice have around it
+        private const val ACROSS = 43f      // dp: the control
+        private const val AROUND = 10f      // and the room its shadow and the voice have around it
+        /** No higher, or its shadow is cut off by the end of the window, and a wider window takes presses meant for the app under it. */
+        private const val ABOVE = 3f
         private const val NUMBER = 32f
 
         /** Whether it belongs on screen. A recording is never taken away because focus moved. */
@@ -250,7 +252,7 @@ class Bubble : Service() {
                 val out = -dp(AROUND); setMargins(out, out, out, out)
             })
             clipChildren = false
-            elevation = dp(6f).toFloat()
+            elevation = dp(ABOVE).toFloat()
         }
         strip = Strip(this, ::take, ::keep)
         review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)

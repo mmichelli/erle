@@ -60,7 +60,7 @@ anatomy = [("Clean", control("good")), ("3 found", control("", 3)), ("Listening"
 
 spec = [
     ("Look", [
-        "One circle, 48 dp. White, soft shadow, 2 dp ring.",
+        "One circle, 43 dp. White, soft shadow, 2 dp ring.",
         "Ring: ink. Green when the field was checked and is clean.",
         "Listening: filled blue, a stop square. The ring moves with your voice.",
         "Working: an arc goes round. Out of reach: everything soft.",

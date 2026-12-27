@@ -114,7 +114,7 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
     }
 
     private fun microphone(canvas: Canvas, x: Float, y: Float) {
-        val u = dp((if (large) 26f else 20f) / 24)
+        val u = dp((if (large) 26f else 18f) / 24)
         pen.strokeWidth = 2 * u
         canvas.drawRoundRect(x - 3 * u, y - 10 * u, x + 3 * u, y + 2 * u, 3 * u, 3 * u, pen)
         canvas.drawArc(x - 7 * u, y - 8 * u, x + 7 * u, y + 6 * u, 0f, 180f, false, pen)
@@ -122,7 +122,7 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
     }
 
     private companion object {
-        const val RADIUS = 23f          // to the middle of the ring: 48 dp across with it
+        const val RADIUS = 20.5f        // to the middle of the ring: 43 dp across with it
         const val LARGE = 34.5f         // 72 dp across
         const val SWELL = 7f
         const val STEPS = 120
