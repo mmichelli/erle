@@ -14,8 +14,21 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    // The key is not in the repository. Without it a release is built and not signed.
+    val key = System.getenv("ERLE_KEYSTORE")
+    if (key != null) signingConfigs.create("release") {
+        storeFile = file(key)
+        storePassword = System.getenv("ERLE_KEYSTORE_PASSWORD")
+        keyAlias = "erle"
+        keyPassword = System.getenv("ERLE_KEYSTORE_PASSWORD")
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+            // Every phone there is. The other kind is for the emulator.
+            ndk { abiFilters += "arm64-v8a" }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

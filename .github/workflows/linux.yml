@@ -19,7 +19,21 @@ jobs:
         run: |
           cargo build -p erle-app -p erle-service
           dbus-run-session -- xvfb-run -a -s "-screen 0 1120x760x24" scripts/ci-window.sh target/debug
-      - run: cargo build --release -p erle-service
+      - run: cargo build --release -p erle-app -p erle-service
+      - name: Make the package, install it, and ask both programs for something
+        run: |
+          packaging/linux/deb.sh
+          sudo apt-get install -y ./target/erle.deb
+          erle help | grep -q "erle add"
+          systemd-analyze verify --user /usr/lib/systemd/user/erle.service
+          if ldd /usr/bin/erle /usr/bin/erle-app | grep "not found"; then exit 1; fi
+          mkdir -p /tmp/vault && echo "Hello." > /tmp/vault/Note.md
+          dbus-run-session -- xvfb-run -a timeout 8 erle-app --folder /tmp/vault || test $? -eq 124
+          sudo apt-get remove -y erle; test ! -e /usr/bin/erle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Erle-linux
+          path: target/erle.deb
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

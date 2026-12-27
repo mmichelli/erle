@@ -9,6 +9,8 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-c
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$BIN/x86_64-linux-android29-clang"
 # One of the libraries is partly assembly, and wants the NDK's compiler too.
 export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang" CC_x86_64_linux_android="$BIN/x86_64-linux-android29-clang" AR_aarch64_linux_android="$BIN/llvm-ar" AR_x86_64_linux_android="$BIN/llvm-ar"
+# What is handed out says nothing of the computer it was built on.
+export RUSTFLAGS="--remap-path-prefix=$PWD=erle --remap-path-prefix=$HOME=build" CARGO_PROFILE_RELEASE_STRIP=true
 for ONE in aarch64:arm64-v8a x86_64:x86_64; do
     cargo build --release -p erle-phone --target "${ONE%%:*}-linux-android"
     TO="apps/android/app/src/main/jniLibs/${ONE##*:}"
