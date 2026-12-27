@@ -15,6 +15,8 @@ const WRITTEN: u64 = 500;
 /// what was found so far is shown.
 const TURN: Duration = Duration::from_millis(6);
 const SHOWN: Duration = Duration::from_millis(400);
+/// How long to wait before asking for a model that was not there.
+const ASK_AGAIN: Duration = Duration::from_secs(20);
 /// How long until a note that could not be written is tried again.
 const AGAIN: u64 = 5000;
 /// The editor reads what was written once the writing has paused for so long, and not more often
@@ -438,9 +440,41 @@ impl Ui {
         self.footer();
         let more = !waiting.is_empty();
         self.unchecked.replace(waiting);
-        if more && !self.at_it.replace(true) {
+        if !more {
+            self.typist();
+        } else if !self.at_it.replace(true) {
             self.check_on(Instant::now());
         }
+    }
+
+    /// The dictionary answers at once, by how a word looks. The model in the service knows better
+    /// which word was meant, so it is asked next, one part at a time.
+    fn typist(self: &Rc<Self>) {
+        if self.typist.get() || self.no_typist.get().is_some_and(|at| at.elapsed() < ASK_AGAIN) {
+            return;
+        }
+        let next = {
+            let (checked, mut typed) = (self.checked.borrow(), self.typed.borrow_mut());
+            typed.retain(|text| checked.contains_key(text));
+            let next = self.sheet.prose().into_iter().map(|(_, text)| text).find(|text| !text.trim().is_empty() && checked.contains_key(text) && !typed.contains(text));
+            next
+        };
+        let Some(text) = next else { return };
+        let Some(service) = service() else { return };
+        self.typist.set(true);
+        let on = self.clone();
+        glib::spawn_future_local(async move {
+            let words = text.clone();
+            let found = gtk::gio::spawn_blocking(move || service.check(&words)).await.ok().flatten();
+            on.typist.set(false);
+            let Some(found) = found else { return on.no_typist.set(Some(Instant::now())) };
+            // Gone from the page while it was read, or the names have changed: then it is not wanted.
+            if let Some(was) = on.checked.borrow_mut().get_mut(&text) {
+                *was = found;
+                on.typed.borrow_mut().insert(text);
+            }
+            on.check();
+        });
     }
 
     /// Check what waits, a little at a time. `shown` is when the page last showed what was found.
@@ -469,6 +503,7 @@ impl Ui {
             self.table.replace(Table::load(&sheet));
             self.checked.borrow_mut().clear();
             self.unchecked.borrow_mut().clear();
+            self.typed.borrow_mut().clear();
         }
     }
 

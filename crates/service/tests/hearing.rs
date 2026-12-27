@@ -54,7 +54,7 @@ fn computer(folder: &std::path::Path, ears: &str) -> Arc<App> {
         here: "127.0.0.1".into(),
         decoder: Arc::new(real::Ffmpeg),
         ears: Arc::new(real::HttpEars { url: format!("http://{ears}/hear"), log: log.clone() }),
-        cleaner: Arc::new(NoUms),
+        cleaner: Arc::new(NoUms), typist: None,
         keys: Arc::new(real::ProcessKeys { typers: Vec::new(), log: log.clone() }),
         assistant: None,
         editor: None,

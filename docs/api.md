@@ -82,7 +82,7 @@ by hand", "that would add a word you didn't say", "that's no longer there",
 
 | ask | body | answer |
 |---|---|---|
-| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers"}]}`: spelling, grammar, marks, yours. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
+| `/check` | words | `{"found": [{"start", "end", "kind", "why", "offers", "sure"}], "typed"}`: spelling, grammar, marks, yours. `typed` is whether the model that knows which word was meant has read them; while it is being fetched the dictionary answers alone. Nothing leaves the laptop. `start` and `end` count characters, so an emoji is one: Kotlin `offsetByCodePoints`, Swift `unicodeScalars` |
 | `/edit` | words | `{"suggestions": [{"sort", "start", "end", "why", "offers"}]}` |
 | `/ask` | `{"text", "marks": [{"start", "end", "to"}], "note"}` | the same, in answer to what the writer asks about the places they marked. `to` is where an arrow points, and may be missing; so may the marks, or the note. 400 `nothing asked` |
 | `/doc/edit` | `{"name"}` | `{"suggestions": [{"block", "sort", "start", "end", "why", "offers"}]}` |
