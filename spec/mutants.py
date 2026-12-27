@@ -93,6 +93,11 @@ FOLLOW = [
   "       THEN here' = Merge(look.was, look.m, look.o) /\\ base' = Agreed(Merge(look.was, look.m, look.o)) /\\ pc' = \"there\"", {"NothingLost", "CutStaysCut"}),
  ("after a write the server refused, it tries the same again and never looks", "    /\\ IF there = look.o THEN there' = look.m /\\ base' = Agreed(look.m) ELSE UNCHANGED <<there, base>>\n    /\\ pc' = \"idle\"",
   "    /\\ IF there = look.o THEN there' = look.m /\\ base' = Agreed(look.m) /\\ pc' = \"idle\" ELSE UNCHANGED <<there, base>> /\\ pc' = \"looked\"", {"Settles", "AnsweredInTheEnd"}),
+ ("a note taken away there comes back from here", "    /\\ IF base.known /\\ look.m = base.text\n", "    /\\ IF FALSE\n", {"TakenStays"}),
+ ("a note taken away here comes back from there", "    /\\ IF base.known /\\ look.o = base.text\n", "    /\\ IF FALSE\n", {"TakenStays"}),
+ ("a note is taken away though it was written in since", "    /\\ IF base.known /\\ look.m = base.text\n", "    /\\ IF base.known\n", {"NothingLost"}),
+ ("a note nobody agreed on is taken for one taken away", "    /\\ IF base.known /\\ look.o = base.text\n", "    /\\ IF TRUE\n", {"NothingLost"}),
+ ("it is taken away over what was typed since the look", "THEN /\\ IF there = look.o THEN there' = Away /\\ base' = None ELSE UNCHANGED <<there, base>>", "THEN /\\ there' = Away /\\ base' = None", {"NothingLost"}),
 ]
 
 def run(jar, d, name="Erle"):
