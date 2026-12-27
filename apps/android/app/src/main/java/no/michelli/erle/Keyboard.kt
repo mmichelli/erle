@@ -8,6 +8,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,14 +28,14 @@ class Keyboard : InputMethodService() {
 
     private var mic: Mic? = null
     private var state = Halo.Mood.WAITING
-    private lateinit var halo: Halo
+    private lateinit var control: Control
     private lateinit var word: TextView
     private val ui = Handler(Looper.getMainLooper())
 
     private val watch = object : Runnable {
         override fun run() {
             val m = mic ?: return
-            halo.hear(Mic.shown(m.peak()))
+            control.hear(Mic.shown(m.peak()))
             ui.postDelayed(this, 45)
         }
     }
@@ -46,9 +47,9 @@ class Keyboard : InputMethodService() {
             view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
             insets
         }
-        halo = v.findViewById(R.id.dot)
+        control = Control(this, true).also { v.findViewById<FrameLayout>(R.id.dot).addView(it) }
         word = v.findViewById(R.id.word)
-        halo.setOnClickListener { toggle() }
+        control.setOnClickListener { toggle() }
         v.findViewById<View>(R.id.switcher).setOnClickListener {
             // Back to the last keyboard. Without this you are stuck with one
             // key and no way to type a correction.
@@ -60,9 +61,9 @@ class Keyboard : InputMethodService() {
 
     private fun paint(next: Halo.Mood, said: String = "") {
         state = next
-        halo.mood(next)
+        control.mood = next
         word.text = said
-        halo.contentDescription = getString(when (next) {
+        control.contentDescription = getString(when (next) {
             Halo.Mood.LISTENING -> R.string.stop
             Halo.Mood.WORKING -> R.string.sending
             else -> R.string.tap

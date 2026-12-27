@@ -48,7 +48,8 @@ list (a time); the other three are what it is about.
 | part | 32 | parts of a screen |
 | section | 48 | before a heading |
 
-Top band 56 dp. Bottom band 168 dp: everything pressed on a walk is there.
+Top band 56 dp. Bottom row 88 dp, with the control at the right: the same
+on the list, where Settings is at the left, as on a page.
 
 ## Shape
 

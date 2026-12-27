@@ -18,7 +18,6 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -42,7 +41,7 @@ class Home : AppCompatActivity() {
     }
 
     private val ui = Handler(Looper.getMainLooper())
-    private lateinit var ring: Halo
+    private lateinit var control: Control
     private lateinit var line: TextView
     private lateinit var list: ListView
     private lateinit var fresh: EditText
@@ -118,8 +117,6 @@ class Home : AppCompatActivity() {
         fresh.visibility = list.visibility
         above.visibility = if (has) View.GONE else View.VISIBLE
         below.visibility = above.visibility
-        val size = Look.dp(this, if (has) 88f else 168f)
-        if (ring.layoutParams.width != size) ring.layoutParams = ring.layoutParams.apply { width = size; height = size }
     }
 
     /** Lay out the rows. What stands first stays first, unless it is another list ([fromTop]). */
@@ -300,7 +297,7 @@ class Home : AppCompatActivity() {
 
     private fun screen(): View {
         fun dp(n: Float) = Look.dp(this, n)
-        ring = Halo(this).apply {
+        control = Control(this, true).apply {
             contentDescription = getString(R.string.tap)
             isClickable = true
             isFocusable = true
@@ -313,9 +310,12 @@ class Home : AppCompatActivity() {
             setPadding(dp(24f), dp(8f), dp(24f), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val settings = Look.quiet(Button(this)).apply {
-            text = "Settings"
-            setOnClickListener { startActivity(Intent(this@Home, Setup::class.java)) }
+        // Where they are on a page too, so that the control is at the same place.
+        val bottom = FrameLayout(this).apply {
+            clipChildren = false
+            val settings = Look.sign(context, R.drawable.ic_settings, "Settings") { startActivity(Intent(context, Setup::class.java)) }
+            addView(settings, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = dp(12f) })
+            addView(control, FrameLayout.LayoutParams(dp(96f), dp(96f), Gravity.END or Gravity.CENTER_VERTICAL))
         }
         fresh = Look.label(EditText(this), 17f, Look.ink(this)).let { it as EditText }.apply {
             hint = "Find or new"
@@ -364,6 +364,7 @@ class Home : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false      // the control is larger than its row
             setBackgroundColor(Look.page(this@Home))
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false      // it holds the focus, and is not a thing to press
@@ -373,15 +374,10 @@ class Home : AppCompatActivity() {
             addView(above, LinearLayout.LayoutParams(0, 0, 1f))
             addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(below, LinearLayout.LayoutParams(0, 0, 1f))
-            addView(ring, LinearLayout.LayoutParams(dp(168f), dp(168f)))
-            addView(settings, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-                topMargin = dp(8f); bottomMargin = dp(8f)
-            })
+            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
             Look.clear(this) { keyboard ->
                 // Looking for something: the room is for what is found.
-                val room = if (keyboard && Shelf.has(context)) View.GONE else View.VISIBLE
-                ring.visibility = room
-                settings.visibility = room
+                bottom.visibility = if (keyboard && Shelf.has(context)) View.GONE else View.VISIBLE
             }
         }
     }
@@ -416,10 +412,11 @@ class Home : AppCompatActivity() {
     private val watch = object : Runnable {
         override fun run() {
             val state = Recorder.state
-            ring.mood(Widget.moodOf(state))
-            if (state == Recorder.Companion.State.LISTENING) ring.hear(Widget.level)
+            val unreachable = state == Recorder.Companion.State.IDLE && Shelf.trouble != null
+            control.mood = if (unreachable) Halo.Mood.GONE else Widget.moodOf(state)
+            if (state == Recorder.Companion.State.LISTENING) control.hear(Widget.level)
             if (state != last) {
-                ring.contentDescription = getString(when (state) {
+                control.contentDescription = getString(when (state) {
                     Recorder.Companion.State.LISTENING -> R.string.stop
                     Recorder.Companion.State.SENDING -> R.string.cancel
                     Recorder.Companion.State.IDLE -> R.string.tap
