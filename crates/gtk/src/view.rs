@@ -52,10 +52,12 @@ pub fn remembered(config: &Path) -> PathBuf {
     config.join("erle").join("folder")
 }
 
-/// The folder to open: the one asked for, else the one remembered, if it is still there.
+/// The folder to open: the one asked for, else the one remembered, else the one the service
+/// keeps, if it is still there.
 pub fn folder(asked: Option<String>, config: &Path) -> Option<PathBuf> {
     asked
         .or_else(|| std::fs::read_to_string(remembered(config)).ok())
+        .or_else(|| crate::client::setting(&std::fs::read_to_string(config.join("erle").join("env")).ok()?, "ERLE_FOLDER"))
         .map(|f| PathBuf::from(f.trim_end_matches(['\n', '\r'])))
         .filter(|f| f.is_dir())
 }
@@ -103,6 +105,10 @@ mod tests {
         let (config, notes) = (disk.path().join("config"), disk.path().join("Notes"));
         std::fs::create_dir_all(&notes).unwrap();
         assert_eq!(folder(None, &config), None);
+        std::fs::create_dir_all(config.join("erle")).unwrap();
+        std::fs::write(config.join("erle").join("env"), format!("ERLE_KEY=x\nERLE_FOLDER=\"{}\"\n", notes.display())).unwrap();
+        assert_eq!(folder(None, &config), Some(notes.clone()), "the one the service keeps");
+        std::fs::remove_file(config.join("erle").join("env")).unwrap();
         assert_eq!(folder(Some(notes.display().to_string()), &config), Some(notes.clone()));
         std::fs::create_dir_all(remembered(&config).parent().unwrap()).unwrap();
         std::fs::write(remembered(&config), format!("{}\n", notes.display())).unwrap();

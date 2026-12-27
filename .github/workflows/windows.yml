@@ -81,7 +81,7 @@ jobs:
           PATH="/c/Windows/System32:/c/Windows" "$home/bin/Erle.exe" & sleep 15
           tasklist | grep -i "erle-service.exe"
           # There is no microphone on this machine: it says so and ends, and does not wait for one.
-          if PATH="/c/Windows/System32:/c/Windows" timeout 20 "$home/bin/Erle.exe" say; then exit 1; else test $? -eq 1; fi
+          if /usr/bin/timeout 20 /usr/bin/env PATH="/c/Windows/System32:/c/Windows" "$home/bin/Erle.exe" say; then exit 1; else test $? -eq 1; fi
           # One that is open is closed first, and its service with it.
           touch "$home/bin/left from before.dll"
           MSYS2_ARG_CONV_EXCL='*' ./target/Erle-setup.exe /S
