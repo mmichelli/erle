@@ -391,7 +391,9 @@ fn reads(app: &App, reader: Option<&dyn Editor>, text: &str) -> Result<Vec<edito
             return refuse(StatusCode::SERVICE_UNAVAILABLE, editors::NONE);
         }
         (app.log)(format!("  editor   {}", why.chars().take(140).collect::<String>()));
-        refuse(StatusCode::BAD_GATEWAY, &why)
+        // The writer can do something about a missing sign-in, so it is told apart.
+        let code = if why == editors::NO_SIGN_IN { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::BAD_GATEWAY };
+        refuse(code, &why)
     })
 }
 

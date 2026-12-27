@@ -28,6 +28,20 @@ struct Found: Decodable, Equatable {
     let kind: String
     let why: String
     let offers: [String]
+
+    func moved(_ by: Int) -> Found {
+        Found(start: start + by, end: end + by, kind: kind, why: why, offers: offers)
+    }
+}
+
+/// One suggestion of the editor's, about one part. Places are counted in the part.
+struct Suggestion: Decodable {
+    let block: Int
+    let sort: String
+    let start: Int
+    let end: Int
+    let why: String
+    let offers: [String]
 }
 
 struct Trouble: Error {
@@ -72,6 +86,8 @@ struct Service {
         return (try? JSONDecoder().decode(Checked.self, from: answer))?.found ?? []
     }
 
+    static let noSignIn = "Nobody is signed in to Anthropic on this Mac"
+
     /// What went wrong, in words for the writer.
     static func words(_ error: String, _ status: Int) -> String {
         switch error {
@@ -82,6 +98,9 @@ struct Service {
         case "taken": return "There is one of that name already"
         case "name": return "That name cannot be used"
         case "not there": return "It is not there any more"
+        case "editor": return "The editor did not answer"
+        case "no sign-in": return noSignIn
+        case "no editor": return "The editor is off"
         case "no folder": return "Choose the folder first"
         case "": return "Erle's service answered \(status)"
         default: return error.prefix(1).uppercased() + error.dropFirst()

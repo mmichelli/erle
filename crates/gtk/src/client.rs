@@ -68,6 +68,7 @@ pub fn set(env: &str, name: &str, value: Option<&str>) -> String {
 fn trouble(status: u16, body: &Value) -> String {
     match (status, body["error"].as_str().unwrap_or("")) {
         (503, "no editor") => "Suggestions are off. Turn them on in Setup".into(),
+        (503, "no sign-in") => "The service is not signed in to its model".into(),
         (503, "no folder") => "The service has not been told where your notes are".into(),
         (502, "" | "editor") => "The editor did not answer".into(),
         (502, why) => crate::setup::capital(why),

@@ -10,30 +10,34 @@
      HandIsNotWrittenOver   a machine never changes a block that was done by hand
      UndoIsExact            undo puts back exactly what stood before Erle's last change still
                             standing, one change at a time,
-     NotPastAHandEdit       and never reaches past a hand edit made outside *)
+     NotPastAHandEdit       and never reaches past a hand edit made outside
+     RedoIsExact            redo puts back exactly what undo took,
+     NotOverANewChange      and only while nothing else has changed since *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS MaxBlocks, MaxText, MaxChanges
 
 VARIABLES doc,      \* the blocks, in order
           journal,  \* one entry for each change: what stood before, and whether undo stops there
+          undone,   \* what was taken back and may be put back, the last one last
           next,     \* the number the next block gets
-          prev,     \* not in the program: what stood before the last change Erle may take back
+          prev,     \* not in the program: what stood before the last step
           last      \* not in the program: what the last step was
 
-vars == <<doc, journal, next, prev, last>>
+vars == <<doc, journal, undone, next, prev, last>>
 
 Kinds == {"said", "repaired", "edited", "hand"}
 Block == [id : 0..MaxBlocks, kind : Kinds, text : 0..MaxText, foreign : BOOLEAN]
 
 Init ==
-    /\ doc = <<>> /\ journal = <<>> /\ next = 0 /\ prev = "none" /\ last = "none"
+    /\ doc = <<>> /\ journal = <<>> /\ undone = <<>> /\ next = 0 /\ prev = "none" /\ last = "none"
 
 Room == Len(journal) < MaxChanges
 
 \* Every change Erle makes is written down with what stood before, and may be taken back.
 Wrote(step) ==
     /\ journal' = Append(journal, [before |-> doc, wall |-> FALSE])
+    /\ undone' = <<>>
     /\ prev' = doc /\ last' = step
 
 Put(i, block) == [doc EXCEPT ![i] = block]
@@ -52,7 +56,7 @@ Repair(i, brings) ==
        THEN /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "repaired", !.text = @ + 1])
             /\ next' = next
             /\ Wrote("machine")
-       ELSE /\ UNCHANGED <<doc, journal, next, prev>> /\ last' = "refused"
+       ELSE /\ UNCHANGED <<doc, journal, undone, next, prev>> /\ last' = "refused"
 
 \* The writer changes a block by hand, in Erle.
 Hand(i) ==
@@ -87,7 +91,8 @@ Absorb(i) ==
     /\ doc' = Put(i, [doc[i] EXCEPT !.kind = "hand", !.text = @ + 1])
     /\ next' = next
     /\ journal' = Append(journal, [before |-> doc, wall |-> TRUE])
-    /\ prev' = "none" /\ last' = "absorb"
+    /\ undone' = <<>>
+    /\ prev' = doc /\ last' = "absorb"
 
 \* Take back the last change still standing, if it is Erle's to take back. Asked again, it takes
 \* back the one before.
@@ -96,14 +101,24 @@ Undo ==
     /\ ~journal[Len(journal)].wall
     /\ doc' = journal[Len(journal)].before
     /\ journal' = SubSeq(journal, 1, Len(journal) - 1)
+    /\ undone' = Append(undone, doc)
     /\ next' = next
-    /\ prev' = "none" /\ last' = "undo"
+    /\ prev' = doc /\ last' = "undo"
+
+\* Put back what was last taken back. It can be taken back again.
+Redo ==
+    /\ Len(undone) > 0
+    /\ doc' = undone[Len(undone)]
+    /\ undone' = SubSeq(undone, 1, Len(undone) - 1)
+    /\ journal' = Append(journal, [before |-> doc, wall |-> FALSE])
+    /\ next' = next
+    /\ prev' = doc /\ last' = "redo"
 
 Next ==
     \/ \E k \in {"said", "hand"} : Add(k)
     \/ \E i \in 1..MaxBlocks : \E b \in BOOLEAN : Repair(i, b)
     \/ \E i \in 1..MaxBlocks : Hand(i) \/ Accept(i) \/ Absorb(i)
-    \/ Move \/ Cut \/ Undo
+    \/ Move \/ Cut \/ Undo \/ Redo
 
 Spec == Init /\ [][Next]_vars
 
@@ -122,4 +137,12 @@ UndoIsExact ==
                          /\ Len(journal') = Len(journal) - 1]_vars
 
 NotPastAHandEdit == [][last = "absorb" => last' # "undo"]_vars
+
+\* Straight after an undo, what stands is what stood before it; and an undo after a redo gives
+\* back what the redo was made on.
+RedoIsExact ==
+    [][/\ last = "undo" /\ last' = "redo" => doc' = prev
+       /\ last = "redo" /\ last' = "undo" => doc' = prev]_vars
+
+NotOverANewChange == [][last' = "redo" => last \in {"undo", "redo", "refused"}]_vars
 =============================================================================

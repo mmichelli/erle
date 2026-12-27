@@ -22,17 +22,21 @@ struct ErleApp: App {
                 Button("Actions") { desk.palette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo Erle's Last Change") { desk.run(.undo) }.keyboardShortcut("z", modifiers: .command)
+                Button("Undo") { desk.run(.undo) }.keyboardShortcut("z", modifiers: .command)
+                Button("Redo") { desk.run(.redo) }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandMenu("Document") {
                 Button("Speak") { desk.run(.speak) }.keyboardShortcut(.space, modifiers: [.command, .shift])
                 Button("Order") { desk.run(.order) }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Suggest") { desk.run(.editor) }.keyboardShortcut("e", modifiers: [.command, .shift])
                 Divider()
                 Button("Move Part Up") { desk.run(.moveUp) }.keyboardShortcut(.upArrow, modifiers: .option)
                 Button("Move Part Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
                 Button("Heading") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Cut Part") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
                 Divider()
+                Button("Next Document") { desk.run(.next) }.keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Previous Document") { desk.run(.previous) }.keyboardShortcut("[", modifiers: [.command, .shift])
                 Button("Follow Another Computer…") { desk.pairing = true }
                 Divider()
                 Button("Take the First Offer") { desk.run(.accept) }.keyboardShortcut(".", modifiers: .command)
@@ -106,19 +110,25 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    // One tree: the documents, and under the open one its headings.
-                    ForEach(desk.documents, id: \.self) { name in
-                        let here = desk.open?.name == name
-                        Text(name).font(Sys.press).lineLimit(1).foregroundStyle(here ? Sys.sheet : Sys.ink)
-                            .padding(.horizontal, Sys.inside).frame(maxWidth: .infinity, minHeight: Sys.row, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.ink : .clear))
-                            .contentShape(Rectangle())
-                            .onTapGesture { Task { await desk.show(name) } }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // One tree: the folders, the documents, and under the open one its headings.
+                    ForEach(desk.rows) { row in
+                        let here = desk.open?.name == row.id
+                        HStack(spacing: Sys.close) {
+                            Text(row.name).font(row.count == nil ? Sys.press : Sys.aside).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let count = row.count { Text(count.formatted()).font(Sys.aside) }
+                        }
+                        .foregroundStyle(here ? Sys.sheet : row.count == nil ? Sys.ink : Sys.soft)
+                        .padding(.leading, Sys.inside * CGFloat(row.depth + 1)).padding(.trailing, Sys.inside)
+                        .frame(maxWidth: .infinity, minHeight: Sys.row, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(here ? Sys.ink : .clear))
+                        .contentShape(Rectangle())
+                        .onTapGesture { if row.count == nil { Task { await desk.show(row.id) } } else { desk.fold(row) } }
                         if here, let doc = desk.open {
                             ForEach(doc.blocks.filter { $0.level > 0 }) { heading in
                                 Text(heading.text).font(Sys.aside).lineLimit(1).foregroundStyle(Sys.soft)
-                                    .padding(.leading, Sys.inside + CGFloat(heading.level) * Sys.inside).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                                    .padding(.leading, Sys.inside * CGFloat(row.depth + 1 + heading.level)).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture { desk.selected = heading.id }
                             }
@@ -150,7 +160,7 @@ struct Page: View {
                     Text(doc.name).font(Sys.display(29)).foregroundStyle(Sys.ink).padding(.bottom, Sys.close)
                     if desk.fresh == -1 { Fresh(at: -1) }
                     ForEach(doc.blocks) { block in
-                        Part(block: block).id(block.id)
+                        Part(name: doc.name, block: block).id(block.id)
                         if desk.fresh == block.id { Fresh(at: block.id) }
                     }
                     // Below the text the page is still the page: a click puts the caret there.
@@ -162,6 +172,9 @@ struct Page: View {
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: desk.selected) { _, now in
+                if let now { withAnimation { reader.scrollTo(now, anchor: .center) } }
+            }
+            .onChange(of: desk.showing) { _, now in
                 if let now { withAnimation { reader.scrollTo(now, anchor: .center) } }
             }
         }
@@ -194,6 +207,8 @@ struct Fresh: View {
 /// A part of the page. It is always a field: click and type.
 struct Part: View {
     @EnvironmentObject var desk: Desk
+    /// The document it is in.
+    let name: String
     let block: Block
     @State private var text = ""
     @FocusState private var writing: Bool
@@ -214,8 +229,9 @@ struct Part: View {
                 // What was found stands under the words as they were checked: not while they
                 // are being typed over.
                 if #available(macOS 15, *) {
-                    if settled, let found = desk.found[block.id] {
-                        Marks(text: block.text, found: found, offered: desk.offer?.block.id == block.id ? desk.offer?.found : nil)
+                    let marks = desk.marks(block)
+                    if settled, !marks.isEmpty {
+                        Marks(text: block.text, found: marks, offered: desk.offer?.block.id == block.id ? desk.offer?.found : nil)
                             .font(face).lineLimit(desk.ordering ? 1 : 1000).lineSpacing(block.level == 0 ? 6 : 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -228,11 +244,15 @@ struct Part: View {
             // A fix taken while the caret is here shows here; what is being typed is left alone.
             if !writing || text.trimmingCharacters(in: .whitespacesAndNewlines) == old { text = now }
         }
+        .onChange(of: text) { _, now in
+            guard writing else { return }
+            if settled { desk.typed = nil } else { desk.typed = (name: name, block: block, text: now) }
+        }
         // What is typed is kept when the typing pauses, so that it is checked while the caret
         // is still in it. An emptied part is cut only when the caret leaves.
         .task(id: text) {
             try? await Task.sleep(nanoseconds: 900_000_000)
-            if !Task.isCancelled, writing, !settled, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { desk.rewrite(block, text) }
+            if !Task.isCancelled, writing, !settled, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { desk.rewrite(block, text, in: name) }
         }
         .onChange(of: writing) { _, now in
             if now {
@@ -240,7 +260,7 @@ struct Part: View {
                 desk.selected = block.id
             } else {
                 if desk.writing == block.id { desk.writing = nil }
-                desk.rewrite(block, text)
+                desk.rewrite(block, text, in: name)
             }
         }
     }
@@ -307,15 +327,17 @@ struct Offers: View {
         var seen = Set<String>()
         let fixes = offer.found.offers.filter { seen.insert($0.trimmingCharacters(in: .whitespaces)).inserted }.prefix(3)
         return HStack(spacing: Sys.apart) {
-            Text(offer.was).font(Sys.aside).foregroundStyle(Sys.soft)
+            // The editor says why. A slip needs no reason.
+            Text(offer.edited && !offer.found.why.isEmpty ? offer.found.why : offer.was).font(Sys.aside).foregroundStyle(Sys.soft).lineLimit(1).layoutPriority(-1)
             ForEach(Array(fixes), id: \.self) { fix in
-                Button(fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
+                Button(fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
             }
-            Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink)
+            Button("Keep mine") { desk.keep() }.buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.ink).fixedSize()
         }
         .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
         .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
         .overlay(Capsule().stroke(Sys.line))
+        .frame(maxWidth: Sys.column + 2 * Sys.margin)
     }
 }
 
@@ -326,6 +348,7 @@ struct Bar: View {
         HStack(spacing: Sys.joined) {
             tool(desk.listening ? "Stop" : "Speak", Act.speak.keys, on: desk.listening) { desk.run(.speak) }
             tool("Order", Act.order.keys, on: desk.ordering) { desk.run(.order) }
+            tool(desk.reading ? "Reading" : "Suggest", Act.editor.keys, on: desk.reading) { desk.run(.editor) }
             tool("Actions", "⇧⌘P", on: false) { desk.palette = true }
         }
         .padding(Sys.joined)
@@ -363,7 +386,7 @@ struct Pairing: View {
             if let asking {
                 Text("\(asking.here.formatted()) notes here, \(asking.there.formatted()) there").font(Sys.display(21)).foregroundStyle(Sys.ink)
                 HStack(spacing: Sys.apart) {
-                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill())
+                    Button("Sync them") { Task { await connect(sure: true) } }.buttonStyle(Fill()).keyboardShortcut(.defaultAction)
                     Button("Cancel") { desk.pairing = false }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink)
                 }
             } else {
@@ -414,7 +437,7 @@ struct Palette: View {
 
     private var found: [Act] {
         let words = asked.lowercased().split(separator: " ")
-        return Act.allCases.filter { act in words.allSatisfy { act.rawValue.lowercased().contains($0) } }
+        return Act.allCases.filter { act in (act != .editorOff || desk.editorOn) && words.allSatisfy { act.rawValue.lowercased().contains($0) } }
     }
 
     var body: some View {

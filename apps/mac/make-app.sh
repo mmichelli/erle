@@ -13,12 +13,19 @@ cp -R packaging/fonts "$APP/Resources/"
 cp apps/mac/.build/release/Erle "$APP/MacOS/Erle"
 cp target/release/erle "$APP/MacOS/erle-service"
 cp target/release/erle-mcp "$APP/MacOS/"
+SET="$(mktemp -d)/Erle.iconset"; mkdir "$SET"
+for size in 16 32 128 256 512; do
+    sips -z $size $size packaging/icon/erle.png --out "$SET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) packaging/icon/erle.png --out "$SET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns -o "$APP/Resources/Erle.icns" "$SET"
 cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Erle</string>
 <key>CFBundleIdentifier</key><string>no.michelli.Erle</string>
+<key>CFBundleIconFile</key><string>Erle</string>
 <key>CFBundleExecutable</key><string>Erle</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>CFBundlePackageType</key><string>APPL</string>

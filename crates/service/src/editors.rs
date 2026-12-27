@@ -10,6 +10,8 @@ use std::time::Duration;
 
 /// What an editor says when there is none to ask.
 pub const NONE: &str = "no editor";
+/// What the one signed in to says when nobody has, or the key is not taken.
+pub const NO_SIGN_IN: &str = "no sign-in";
 /// A model on somebody's own machine can take minutes over a long text.
 const PATIENCE: Duration = Duration::from_secs(240);
 
@@ -183,6 +185,13 @@ impl Editor for Chat {
     }
 }
 
+/// Why it was not read. Nobody signed in, or a key that is not taken, is told apart.
+fn unread(e: anthropic::error::CallError) -> String {
+    use anthropic::error::{CallError, RequestError};
+    let nobody = matches!(&e, CallError::Request(RequestError::MissingCredentials { .. }));
+    if nobody || e.status().is_some_and(|s| s.as_u16() == 401) { NO_SIGN_IN.into() } else { short(e) }
+}
+
 /// One signed in to as the Claude API does, by the sign-in on this machine.
 pub struct SignedIn {
     pub client: anthropic::Client,
@@ -193,13 +202,14 @@ pub struct SignedIn {
 
 impl Editor for SignedIn {
     fn about(&self) -> Result<About, String> {
-        Ok(About { model: self.model.clone(), at: "api.anthropic.com".into() })
+        let at = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_else(|_| "api.anthropic.com".into());
+        Ok(About { model: self.model.clone(), at: host(&at).to_string() })
     }
 
     fn read(&self, brief: &str, text: &str) -> Result<Vec<Raw>, String> {
         use anthropic::types::messages::{MessageCreateParams, MessageParam, StopReason};
         let params = MessageCreateParams::new(self.model.as_str(), [MessageParam::user(fenced(text))], 16000).system(brief.to_string());
-        let reply = self.runtime.block_on(async { self.client.messages().parse::<Reading>(params).await }).map_err(short)?;
+        let reply = self.runtime.block_on(async { self.client.messages().parse::<Reading>(params).await }).map_err(unread)?;
         match reply.message.stop_reason {
             Some(StopReason::Refusal) => return Err("the editor declined to read this".into()),
             Some(StopReason::MaxTokens) => return Err("the editor's answer was cut off".into()),
@@ -217,6 +227,7 @@ impl Theirs {
     fn ask(&self, path: &str, body: Value) -> Result<Value, String> {
         match self.0.ask_for(path, body, PATIENCE + Duration::from_secs(5))? {
             (200, said) => Ok(said),
+            (503, said) if said["error"] == NO_SIGN_IN => Err("the server is not signed in to its model".into()),
             (503, _) => Err(NONE.into()),
             (401 | 403, _) => Err("the key is not the server's".into()),
             (404, _) => Err("the server is an older Erle".into()),
