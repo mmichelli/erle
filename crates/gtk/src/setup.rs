@@ -550,11 +550,12 @@ mod tests {
 
     #[test]
     fn an_invitation_is_an_address_and_a_key() {
-        let two = |a: &str, k: &str| Some((a.to_string(), k.to_string()));
-        assert_eq!(invited(" erle://100.64.0.12:8439/a-Key_1\n"), two("100.64.0.12:8439", "a-Key_1"));
-        assert_eq!(invited("erle://[fd7a::1]:8439/k/"), two("[fd7a::1]:8439", "k"));
-        for not in ["100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k", "erle://a/b/c", "erle://100.64.0.12@there.example/k", "erle://a/k?x", "erle://a/k k"] {
-            assert_eq!(invited(not), None, "{not}");
+        // The Android app and the Mac app read the same cases.
+        let cases: Vec<Value> = serde_json::from_str(include_str!("../../core/tests/cases/invited.json")).unwrap();
+        for case in cases {
+            let read = invited(case["link"].as_str().unwrap());
+            let two = read.as_ref().map_or((None, None), |(address, key)| (Some(address.as_str()), Some(key.as_str())));
+            assert_eq!(two, (case["address"].as_str(), case["key"].as_str()), "{case}");
         }
     }
 }

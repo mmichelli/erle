@@ -77,14 +77,18 @@ class MarkedTest {
         assertEquals(listOf("Two were against it.", "Two were against it."), left.map { one.substring(it.start, it.end) })
         assertEquals("I think we should keep it.\n\nTwo were against it.\n\nFriday.\n\nWe walk in the rain\nwhen it is warm.\n", Finds.taken(one, left[1], "", left).first)
         assertEquals("I think we should keep it.\n\nFriday.\n\nWe walk in the rain\nwhen it is warm.\n\n", Finds.taken(one, left[0], "", left).first)
-        // The cases of `without` in crates/core/src/answer.rs.
-        fun out(text: String, was: String) = text.indexOf(was).let { Finds.taken(text, Find(it, it + was.length, was, listOf("")), "", emptyList()).first }
-        assertEquals("we go", out("Well we go", "Well"))
-        assertEquals("One.\nwe go", out("One.\nWell we go", "Well"))
-        assertEquals("a dog", out("a big dog", "big "))
-        assertEquals("we go.", out("we go now.", "now"))
-        assertEquals("we go", out("we go now", "now"))
-        assertEquals("a word goes with its space", "I we should keep it.", Finds.taken("I think we should keep it.", Find(2, 7, "think", listOf("")), "", emptyList()).first)
+    }
+
+    @Test fun `an answer is taken as it is on the laptop`() {
+        // The same cases as in crates/core/src/answer.rs. "to" is what it goes to stand before, or the end.
+        for (case in cases("taken")) {
+            val (text, was) = case.getString("text") to case.getString("was")
+            val to = if (case.has("to")) case.getString("to").let { if (it.isEmpty()) text.length else text.indexOf(it) } else null
+            val at = text.indexOf(was)
+            val now = Finds.taken(text, Find(at, at + was.length, was, emptyList(), "", to), case.optString("offer"), emptyList()).first
+            // The empty lines at the end of a note are left here. On the laptop they are put back after.
+            assertEquals("$case", case.getString("now"), now.trimEnd('\n'))
+        }
     }
 
     @Test fun `a move takes the others with it, up and down and to the end`() {

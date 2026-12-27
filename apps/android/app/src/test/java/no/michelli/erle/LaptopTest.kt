@@ -21,11 +21,11 @@ class LaptopTest {
     }
 
     @Test fun `an invitation is an address and a key`() {
-        assertEquals("100.64.0.12:8439" to "a-Key_1", Laptop.invited(" erle://100.64.0.12:8439/a-Key_1\n"))
-        assertEquals("[fd7a::1]:8439" to "k", Laptop.invited("erle://[fd7a::1]:8439/k/"))
-        for (not in listOf("100.64.0.12:8439", "erle://100.64.0.12:8439", "erle://100.64.0.12:8439/", "erle:///k", "http://a/k",
-                           "erle://a/b/c", "erle://100.64.0.12@there.example/k", "erle://a/k?x", "erle://a/k k"))
-            assertEquals(not, null, Laptop.invited(not))
+        // The laptop app and the Mac app read the same cases.
+        for (case in cases("invited")) {
+            val two = if (case.has("address")) case.getString("address") to case.getString("key") else null
+            assertEquals("$case", two, Laptop.invited(case.getString("link")))
+        }
     }
 
     @Test fun `what is private`() {

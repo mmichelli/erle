@@ -160,7 +160,12 @@ object Finds {
             val opens = start == 0 || text[start - 1] == '\n'
             val ends = end == text.length || text[end] == '\n'
             when {
-                opens && ends -> while (end < text.length && text[end] == '\n') end++
+                opens && ends -> {
+                    val above = start - text.substring(0, start).trimEnd('\n').length
+                    while (end < text.length && text[end] == '\n') end++
+                    // The longer gap stays, or what comes after would be one paragraph with what stood above.
+                    if (start > above && end < text.length && end - find.end > above) { start -= above; end = find.end }
+                }
                 opens || (!ends && text[start - 1] == ' ' && text[end] == ' ') -> while (end < text.length && text[end] == ' ') end++
                 ends || text[end] in ".,;:!?" -> while (start > 0 && text[start - 1] == ' ') start--
             }
