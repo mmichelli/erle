@@ -129,6 +129,6 @@ class Strip(c: Context, private val take: (Find, String) -> Unit, private val ke
         const val HIGH = 48f
 
         /** A reason no longer than this stands beside the answers. */
-        private const val SHORT = 20
+        const val SHORT = 20
     }
 }

@@ -87,6 +87,11 @@ app. It takes the place of Grammarly's button.
   "excellent", no comma before "and", no longer dashes. A sentence that is not English is not checked.
   Off too are rules that were nearly always wrong in fifty thousand words of recorded talk, and four
   that print the words they read, which would have put them in the service's log (`tests/quiet.rs`).
+- **Which word was meant, and where a comma is missing, is a small model's.** `crates/tidy/src/typing.rs`,
+  on the phone as well. Two words that ran together are parted when both are right in the sentence,
+  also when a letter was hit where the space was meant: "typnissues" is "type issues". A comma is
+  offered only when it is nearly certain (`commas.rs`), and never where it is a matter of taste: after
+  "Hi", or before "and". A question mark that is missing is not found.
 - **The style sheet comes first.** A word you have said how to spell is never called a mistake,
   and a name heard wrong is offered your spelling, not the dictionary's nearest word. Harper
   offered "aloha" for a name; the style sheet offers the name.
@@ -288,6 +293,8 @@ So, in Erle:
   alike, apostrophes and the style sheet. Never a better word, only the one that was meant. It is for
   somebody who finds spelling hard and wants to sound like themselves, so what was changed is read
   in the whole message, in the keyboard's place, and any word can be their own again.
+- **One fix stands beside the number**, as it will read, for whoever wants just that one: one press, and
+  the keyboard stays.
 - **One word is offered on a strip on top of the keyboard**, not over the text, when the cursor is in it.
 - **The editor is a mode.** The keyboard gives way to a dock, the text stays in view with the
   place marked, and there is one card at a time: a correction, a query, another word, another

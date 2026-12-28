@@ -60,6 +60,7 @@ fn as_found(fix: Fix) -> Found {
         Slip::Other => (Kind::Grammar, "Another word"),
         Slip::Space => (Kind::Marks, "Two words"),
         Slip::Mark => (Kind::Marks, "Apostrophe"),
+        Slip::Comma => (Kind::Marks, "Comma"),
     };
     Found { start: fix.start, end: fix.end, kind, why: why.into(), offers: vec![fix.to], sure: true }
 }

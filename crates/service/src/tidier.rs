@@ -114,6 +114,7 @@ fn found(fix: Fix) -> Found {
         Slip::Other => (Kind::Grammar, "Another word"),
         Slip::Space => (Kind::Marks, "Two words"),
         Slip::Mark => (Kind::Marks, "Apostrophe"),
+        Slip::Comma => (Kind::Marks, "Comma"),
     };
     Found { start: fix.start, end: fix.end, kind, why: why.into(), offers: vec![fix.to], sure: true }
 }
@@ -225,9 +226,20 @@ mod tests {
             ("I got a letter form my bank.", "from"),
             ("She was quit happy with it.", "quite"),
             ("I will except the offer.", "accept"),
+            ("I did so that OM can take controlled.", "control"),
+            ("We need to decided soon.", "decide"),
+            ("Yes, and fix comma typnissues", "type issues"),
+            ("That was agood idea.", "a good"),
+            ("One two, three, four, this works.", "One,"),
+            ("If it rains we stay home.", "rains,"),
+            ("No I don't think so.", "No,"),
         ] {
             let (found, said) = erle_core::check::check_typing(text, &Default::default(), Some(&typist));
             assert!(said && found.iter().any(|f| f.offers == [meant]), "{text} {found:?}");
+        }
+        for right in ["See you tomorrow.", "Hi Anna", "Buy milk and bread.", "It was a long cold winter.", "Hei kan du ringe meg når du er hjemme", "Ja jeg kommer i morgen"] {
+            let (found, _) = erle_core::check::check_typing(right, &Default::default(), Some(&typist));
+            assert!(found.is_empty(), "{right} {found:?}");
         }
     }
 }

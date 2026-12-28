@@ -7,6 +7,7 @@
 //! The model is Erle's own, in the shape of Hex's, and `NOTICE.md` says what it is made from. Hex
 //! also turns "eighteen thirty" into "18:30" and the like; that is writing, so it is left out here.
 
+mod commas;
 mod english;
 mod hold;
 mod marks;

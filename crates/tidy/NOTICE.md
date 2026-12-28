@@ -27,6 +27,12 @@ this repository; the Android app's build fetches it, and the app carries it. It 
 - **Harper's dictionary** (https://github.com/Automattic/harper), Apache License 2.0, to choose which
   words it can write.
 
+Where a comma is missing is learnt apart from it, by `scripts/commas.py`, and is in this repository as
+`src/commas.bin`. It is made from what `erle-typing-1` says about:
+
+- **Tatoeba**, English sentences, as above. CC BY 2.0 FR.
+- **OpenAssistant Conversations** (`OpenAssistant/oasst1`), the English ones. Apache License 2.0.
+
 This crate is written for Erle. How the cleaner is to be fed, read and run follows Hex's
 `docs/cleanup-v3-runtime.md` and the code in its `src/dictation/cleanup`, which is under this licence:
 
