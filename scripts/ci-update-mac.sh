@@ -25,6 +25,8 @@ service() { cargo build --release -p erle-service -p erle-mcp --config 'profile.
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout "$T/c.key" -out "$T/c.pem" -config packaging/mac/certificate.cnf 2> /dev/null
 /usr/bin/openssl pkcs12 -export -inkey "$T/c.key" -in "$T/c.pem" -out "$T/c.p12" -passout pass:try
 security create-keychain -p try try.keychain; security unlock-keychain -p try try.keychain
+# It locks itself after five minutes, and then signing waits for somebody to type the password.
+security set-keychain-settings try.keychain
 security import "$T/c.p12" -k try.keychain -P try -T /usr/bin/codesign > /dev/null
 security set-key-partition-list -S apple-tool:,apple: -s -k try try.keychain > /dev/null
 security list-keychains -d user -s try.keychain login.keychain
