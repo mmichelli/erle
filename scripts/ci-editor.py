@@ -5,6 +5,9 @@
 import http.server, json, os, sys
 port, key, log, pairs = int(sys.argv[1]), sys.argv[2], sys.argv[3], [p.split("=") for p in sys.argv[4:]]
 
+# What was asked last to be answered without thinking. Asked again with it, it is the same question.
+quick = None
+
 class Editor(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -13,8 +16,10 @@ class Editor(http.server.BaseHTTPRequestHandler):
         asked = json.loads(sent)
         text = asked["messages"][-1]["content"]
         known = self.headers.get("Authorization") == "Bearer " + key
-        if known:
+        global quick
+        if known and text != quick:
             open(log, "a").write(json.dumps(text) + "\n")
+        quick = text if asked.get("reasoning_effort") == "none" else None
         asks, all = "\nThis is the writer's request:" in text, []
         for was, offer in pairs:
             sort, _, words = was.rpartition(":")
