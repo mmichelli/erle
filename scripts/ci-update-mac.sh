@@ -79,7 +79,7 @@ codesign -d -r- "$app" 2> /dev/null | sed -n 's/^.*designated => //p' > "$T/allo
 
 echo "== It is closed, and they change places"
 quit; is "$next"; tidy; held; sleep 5; not runs Erle; grep -q "Written before the update" "$T/vault/Plan.md"
-codesign --verify -R="=$(cat "$T/allowed")" "$app"; echo "what was allowed to the old one is allowed to it"
+codesign --verify -R="$(cat "$T/allowed")" "$app"; echo "what was allowed to the old one is allowed to it"
 begin; ask /update '{}' | grep '"stuck":false'
 wait_for "what brought it is thrown away" 60 test ! -e "$kept/update/$next-Erle-mac.zip"
 held; echo "and the recording still waits"
