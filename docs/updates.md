@@ -164,8 +164,11 @@ The key is made once: `openssl ecparam -name prime256v1 -genkey -noout -out key.
 1. Build everything, with the version in `Cargo.toml`.
 2. Put all the files of the release in one folder, under the names they have there: the phone looks
    for `erle.apk`.
-3. `scripts/release-list.py folder key.pem` writes `latest.json` and `latest.sig` beside them. It refuses
+3. `scripts/sign-mac.sh folder/Erle-mac.zip mac.key mac.pem` signs the Mac app: GitHub builds it with no
+   certificate. It comes before the list, which has the sum of the file. The certificate is made once:
+   `openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -keyout mac.key -out mac.pem -config packaging/mac/certificate.cnf`.
+4. `scripts/release-list.py folder key.pem` writes `latest.json` and `latest.sig` beside them. It refuses
    a key that is not the one the programs have.
-4. Publish them all as a draft, and only then as the latest release, so that nobody sees half of it.
+5. Publish them all as a draft, and only then as the latest release, so that nobody sees half of it.
 
 A version that turns out to be bad is followed by a higher one. It cannot be called back.
