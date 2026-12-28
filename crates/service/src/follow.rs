@@ -955,7 +955,7 @@ mod tests {
 
     #[test]
     fn one_note_the_server_refuses_does_not_hold_up_the_others() {
-        /// A server on a computer that cannot have a question mark in a file's name.
+        /// A server on a computer that cannot have an exclamation mark in a file's name.
         struct Picky<'a>(&'a There);
         impl Server for Picky<'_> {
             fn docs(&self) -> Result<Listing, String> {
@@ -965,28 +965,28 @@ mod tests {
                 self.0.text(name)
             }
             fn write(&self, name: &str, was: &str, now: &str, marks: Option<&Spine>) -> Result<Wrote, String> {
-                if name.contains('?') { Err(format!("{name}: the server answered 500")) } else { self.0.write(name, was, now, marks) }
+                if name.contains('!') { Err(format!("{name}: the server answered 500")) } else { self.0.write(name, was, now, marks) }
             }
             fn put_away(&self, name: &str, was: &str) -> Result<Wrote, String> {
                 self.0.put_away(name, was)
             }
         }
         let (here, there, mut follow, server) = pair();
-        for name in ["A plan", "What now?", "Yard"] {
+        for name in ["A plan", "What now!", "Yard"] {
             set(&here, name, "One.\n");
         }
         let round = follow.round(&Picky(&server)).unwrap();
-        assert_eq!((round.up, round.stuck.clone(), round.why.len()), (2, vec!["What now?".to_string()], 1));
+        assert_eq!((round.up, round.stuck.clone(), round.why.len()), (2, vec!["What now!".to_string()], 1));
         assert_eq!((note(&there, "A plan"), note(&there, "Yard")), ("One.\n".into(), "One.\n".into()));
-        assert_eq!(standing(&round.stuck), "waiting: \"What now?\" can't be synced");
+        assert_eq!(standing(&round.stuck), "waiting: \"What now!\" can't be synced");
         // Said once, and still known to be missing.
         let round = follow.round(&Picky(&server)).unwrap();
         assert_eq!((round.up, round.stuck.len(), round.why.len()), (0, 1, 0));
         // Written in, it is tried again, and the server takes it now.
         std::thread::sleep(Duration::from_millis(20));
-        set(&here, "What now?", "One.\n\nTwo.\n");
+        set(&here, "What now!", "One.\n\nTwo.\n");
         settle(&mut follow, &server, &here, &there);
-        assert_eq!(note(&there, "What now?"), "One.\n\nTwo.\n");
+        assert_eq!(note(&there, "What now!"), "One.\n\nTwo.\n");
     }
 
     #[test]

@@ -141,7 +141,8 @@ They are in `spec/Update.tla`.
    only the service installs, and `Release.kt` for the phone. Both are tried on the same cases.
 2. Android, tried from one version to the next on an emulator, with a recording waiting. Built:
    `Update.kt`.
-3. Windows and `~/.local/bin`, with a version that is broken on purpose.
+3. Windows and `~/.local/bin`, with a version that is broken on purpose. Built: `install.rs` and
+   `packaging/windows/erle.nsi`.
 4. The apt source.
 5. The Mac, after the certificate has been tried.
 
