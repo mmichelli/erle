@@ -27,6 +27,15 @@ class AskingTest {
         assertEquals(Asking.Above.NOTHING, above(found = 2, mood = Halo.Mood.LISTENING))
     }
 
+    @Test fun `a field that comes back with the same words is the same field`() {
+        val was = Field("app", "app 1 name", Box(0, 0, 9, 9), "We meet", 7, null, emptyList())
+        assertTrue(Asking.same(was, was.copy(text = "We met")))
+        assertTrue(Asking.same(was, was.copy(id = "app 2 name")))
+        assertFalse(Asking.same(was, was.copy(id = "app 2 name", text = "")))
+        assertFalse(Asking.same(was, was.copy(app = "other", id = "other 1 name")))
+        assertFalse(Asking.same(was, null))
+    }
+
     @Test fun `what is asked, by what was drawn and said`() {
         val marks = listOf(Mark(0, 6))
         assertEquals(Asking.Next.Ask(marks, "shorter"), Asking.next(1, marks, " shorter "))

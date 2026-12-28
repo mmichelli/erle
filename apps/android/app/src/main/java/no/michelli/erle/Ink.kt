@@ -44,6 +44,10 @@ class Ink(c: Context, private val paper: TextView, private val scroll: ScrollVie
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 2.5f * dp }
     private val path = Path()
 
+    /** Of the paper it was made for, which stays as it is when the phone goes dark. */
+    private val dark = Look.ink(c)
+    private val pale = Look.faint(c) and 0x00FFFFFF or (0x80 shl 24)
+
     /** The stroke that is being drawn, in pixels of this view. */
     private var line: ArrayList<Dot>? = null
     private var mode = Mode.NONE
@@ -58,7 +62,7 @@ class Ink(c: Context, private val paper: TextView, private val scroll: ScrollVie
     private fun top(at: Int) = paper.layout?.let { paper.totalPaddingTop + it.getLineTop(it.getLineForOffset(at.coerceIn(0, it.text.length))) } ?: 0
 
     override fun onDraw(canvas: Canvas) {
-        pen.color = if (on) Look.ink(context) else Look.faint(context) and 0x00FFFFFF or (0x80 shl 24)
+        pen.color = if (on) dark else pale
         for (stroke in strokes) top(stroke.at).let { top -> draw(canvas, stroke.dots.map { Dot(it.x * dp, it.y * dp + top) }) }
         line?.let { draw(canvas, it) }
     }

@@ -12,6 +12,10 @@ object Asking {
         else -> Above.PENCIL
     }
 
+    /** Whether a sheet open over [was] is over [now] too: an app that makes itself again has another field with the same words. */
+    fun same(was: Field?, now: Field?) =
+        was != null && now != null && (was.id == now.id || was.app == now.app && was.text == now.text)
+
     sealed class Next {
         /** Ask about the marks, or about all of it when there are none. */
         data class Ask(val marks: List<Mark>, val note: String) : Next()

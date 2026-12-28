@@ -61,6 +61,9 @@ class Bubble : Service() {
         private const val BLINK = 400L
         private const val AGAIN = 3000L
 
+        /** An app that makes itself again has its field back within this. */
+        private const val REMADE = 1500L
+
         /** More than this is not checked while it is typed. */
         private const val LONG = 20_000
 
@@ -162,11 +165,14 @@ class Bubble : Service() {
 
     /** Made for a screen that has changed since. */
     private var stale = false
+    private var changed = 0L
 
     /** Dark or light, or turned: all of it is made again, in the colours it is now. An open sheet is finished first. */
     override fun onConfigurationChanged(now: Configuration) {
         super.onConfigurationChanged(now)
         stale = true
+        changed = SystemClock.elapsedRealtime()
+        if (ui.hasCallbacks(lost)) holdOn()
         draw()
     }
 
@@ -216,8 +222,23 @@ class Bubble : Service() {
     private var keys: Box? = null
     private val keysGone = Runnable { keys = null; field = field?.copy(keys = null); sheet.close(); draw() }
 
+    /** An app makes itself again when the screen turns or goes dark, and its field is away for a moment. A sheet stays for that. */
+    private var away: Field? = null
+    private val lost = Runnable { sheet.close(); told(away) }
+    private fun holdOn() {
+        ui.removeCallbacks(lost)
+        ui.postDelayed(lost, if (SystemClock.elapsedRealtime() - changed < REMADE) REMADE else BLINK)
+    }
+
     private fun told(seen: Field?) {
         val was = field
+        if (sheet.open && !Asking.same(was, seen)) {
+            away = seen
+            ui.removeCallbacks(keysGone)
+            if (!ui.hasCallbacks(lost)) holdOn()
+            return
+        }
+        ui.removeCallbacks(lost)
         if (seen?.keys != null) { ui.removeCallbacks(keysGone); keys = seen.keys }
         else if (keys != null && !ui.hasCallbacks(keysGone)) ui.postDelayed(keysGone, BLINK)
         val now = seen?.copy(keys = keys)
@@ -230,7 +251,7 @@ class Bubble : Service() {
         }
         left = now.app
         Editor.look(this) { ui.post { draw() } }
-        if (was?.id != now.id) {
+        if (was == null || was.id != now.id && !sheet.open) {
             forget()
             settle()
         } else if (was.text != now.text) {
@@ -368,6 +389,8 @@ class Bubble : Service() {
     private fun put(view: View, x: Int, y: Int, wide: Int, high: Int, touchable: Boolean = true) {
         val p = up[view]
         if (p == null) {
+            // With a real keyboard Android would shade the first button in it, which no key can press.
+            (view as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             up[view] = params(wide, high, touchable).also { it.x = x; it.y = y; manager.addView(view, it) }
         } else if (p.x != x || p.y != y || p.width != wide || p.height != high) {
             p.x = x; p.y = y; p.width = wide; p.height = high
