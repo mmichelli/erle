@@ -1,7 +1,7 @@
 # Updates
 
 Erle keeps itself up to date. Nobody is asked, nothing is announced, and nobody is stopped in the
-middle of a sentence. All of it is built but the Mac.
+middle of a sentence. All of it is built.
 
 ## What the writer sees
 
@@ -15,7 +15,7 @@ There are two exceptions:
   too if they want: then the row is there when the download is, and opens Android's question.
 - **When an update cannot be put in,** the same row, "Update Erle", opens the download. It is shown
   only when a newer version has been known for three days, so a bad network is not a message. On a
-  computer it is at the top of the settings. It is not shown when the signature or the sum is
+  computer it is at the top of the settings, and on a Mac in the menu "Erle". It is not shown when the signature or the sum is
   wrong: nobody is sent to fetch by hand what Erle itself would not take.
 
 There is no window with news, no badge, no "later" and no choice of channel.
@@ -92,13 +92,20 @@ in the next time Erle is closed. The same goes for "Speak with Erle". If the com
 between the two names, Windows starts the installer again at the next sign-in, and it puts the old
 one back before anything else. How it went it writes in a file, for the service to read.
 
-**The Mac's permissions.** Erle is not signed by Apple's rules today, so each build looks like a
-new program, and macOS will probably ask for the microphone and typing again after every update.
-There are two ways out. One is an Apple developer account, which also removes the warning at the
-first install. The other is our own certificate, the same for every build, which costs nothing and
-may be enough for the permissions, but not for the warning. That has to be tried on a real Mac
-first. Until one of them works, the Mac shows the row "Update Erle" and does not do it by itself:
-being asked twice after every update is worse than an old version.
+**On the Mac** the new app is unpacked into a hidden folder beside the old one and tried while Erle
+is open. When Erle closes, its service lets the two change places in one step, so there is a whole
+Erle at every moment. This is done only where people keep apps: `/Applications`, or the same
+folder in their home.
+
+**The Mac's permissions.** macOS remembers what was allowed together with who signed the app. With
+no certificate that is the build itself, so each new one would have to ask for the microphone and
+for typing again. So Erle is signed with a certificate of our own, the same for every release. No Mac
+trusts it, and none has to. It was tried on macOS 15 and 26: what was allowed to one build counts
+for the next, and without the certificate it does not. It does not take away the warning at the
+first install. Only an Apple developer account does that. If the certificate is lost, each person is
+asked once more. It has not been tried on a Mac with Apple's system protection on, because those
+that GitHub lends have it off. If such a Mac does not let Erle change itself, nothing is changed,
+and after three days "Update Erle" is in the menu.
 
 **The floating button after an update.** The new Erle starts in the background, and Android 14 and
 newer refuse the microphone to a service that begins there. There are two ways it is given, both tried
@@ -144,7 +151,7 @@ They are in `spec/Update.tla`.
 3. Windows and `~/.local/bin`, with a version that is broken on purpose. Built: `install.rs` and
    `packaging/windows/erle.nsi`.
 4. The apt source.
-5. The Mac, after the certificate has been tried.
+5. The Mac. Built: `install.rs`, tried in `scripts/ci-update-mac.sh`.
 
 The first version that can update itself has to be installed by hand once.
 

@@ -2264,6 +2264,7 @@ dependencies = [
  "http-body-util",
  "qrcodegen",
  "ring",
+ "rustix",
  "ruzstd",
  "schemars",
  "serde",

@@ -124,6 +124,7 @@ jobs:
           pkill Erle || true
       # As it was built, with its signature and its links as they are.
       - run: ditto -c -k --keepParent target/Erle.app target/Erle-mac.zip
+      - run: scripts/ci-update-mac.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Erle-mac

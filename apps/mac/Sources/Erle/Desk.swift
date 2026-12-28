@@ -170,6 +170,8 @@ final class Desk: ObservableObject {
     /// Counts up when the name of a new document is to be typed.
     @Published var beginning = 0
     @Published var palette = false
+    /// Whether the writer has to get the new Erle themselves.
+    @Published var stuck = false
     /// Asking which other computer to keep this folder the same as, and the one it is.
     @Published var pairing = false
     @Published var server: String?
@@ -189,6 +191,9 @@ final class Desk: ObservableObject {
     private var spoken = Spoken()
     private var saying = false
     private var follow: Timer?
+    private var updating: Timer?
+    /// What the service reads until this app is gone.
+    private var held: Pipe?
 
     func start() {
         if let kept = UserDefaults.standard.string(forKey: "folder"), FileManager.default.fileExists(atPath: kept) {
@@ -282,7 +287,11 @@ final class Desk: ObservableObject {
             around["ERLE_KEY"] = key
             around["ERLE_PORT"] = String(port)
             around["ERLE_FOLDER"] = folder.path
+            around["ERLE_ATTENDED"] = "1"
             run.environment = around
+            let held = Pipe()
+            run.standardInput = held
+            self.held = held
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
             guard (try? run.run()) != nil else { return tell("Couldn't start Erle's service") }
@@ -299,14 +308,29 @@ final class Desk: ObservableObject {
         if open == nil, let first = documents.max(by: { (changed[$0] ?? 0) < (changed[$1] ?? 0) }) {
             await show(first)
         }
+        updating?.invalidate()
+        updating = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.mayNeedUpdating() }
+        }
         follow?.invalidate()
         follow = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.look() }
         }
     }
 
+    /// The service ends when nobody holds the other end, and puts in a new Erle if there is one.
     func stop() {
-        child?.terminate()
+        try? held?.fileHandleForWriting.close()
+        held = nil
+    }
+
+    /// Erle puts in its own new versions. Only where that has not worked for days is there
+    /// something to press.
+    private func mayNeedUpdating() async {
+        struct Now: Decodable { let stuck: Bool }
+        guard let said = try? await service?.ask("/update") else { return }
+        let now = (try? JSONDecoder().decode(Now.self, from: said))?.stuck ?? false
+        if stuck != now { stuck = now }
     }
 
     func tell(_ words: String) {

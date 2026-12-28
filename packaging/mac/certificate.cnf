@@ -1,0 +1,12 @@
+# The certificate the Mac app is signed with. No Mac trusts it, and none has to: what a person allows
+# one Erle, a Mac allows every other that is signed with the same.
+[req]
+distinguished_name = name
+x509_extensions = use
+prompt = no
+[name]
+CN = Erle
+[use]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning

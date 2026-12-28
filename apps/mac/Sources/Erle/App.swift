@@ -18,6 +18,9 @@ struct ErleApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if desk.stuck { Button("Update Erle") { NSWorkspace.shared.open(URL(string: "https://erle.michelli.no")!) } }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Document") { desk.run(.new) }.keyboardShortcut("n", modifiers: .command)
                 Button("Actions") { desk.palette = true }.keyboardShortcut("p", modifiers: [.command, .shift])

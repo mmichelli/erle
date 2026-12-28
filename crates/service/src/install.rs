@@ -100,12 +100,17 @@ pub enum Way {
     Folder(PathBuf),
     /// The installer does it, when the app has closed.
     Setup,
+    /// This app on a Mac. The new one is made ready beside it, and they change places when it closes.
+    Bundle(PathBuf),
 }
 
 impl Way {
     /// None where somebody else looks after it: a package, a build, a folder that was copied.
     pub fn here(program: &Path, attended: bool) -> Option<Way> {
         let set = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+        if cfg!(target_os = "macos") {
+            return Way::bundle(program, &set("HOME")?).filter(|_| attended && cfg!(target_arch = "aarch64"));
+        }
         if !cfg!(target_arch = "x86_64") {
             return None;
         }
@@ -130,10 +135,19 @@ impl Way {
         ours.then_some(Way::Folder(bin))
     }
 
+    /// An app where a person keeps apps. One that was opened where it was downloaded runs from a
+    /// place that cannot be written to: that comes to nothing, and then they are asked to get it.
+    fn bundle(program: &Path, home: &Path) -> Option<Way> {
+        let app = program.ancestors().nth(3).filter(|app| app.extension().is_some_and(|e| e == "app"))?;
+        let kept = [Path::new("/Applications"), &home.join("Applications")].contains(&app.parent()?);
+        (kept || app.components().any(|part| part.as_os_str() == "AppTranslocation")).then(|| Way::Bundle(app.into()))
+    }
+
     fn file(&self) -> &'static str {
         match self {
             Way::Folder(_) => "erle.deb",
             Way::Setup => "Erle-setup.exe",
+            Way::Bundle(_) => "Erle-mac.zip",
         }
     }
 }
@@ -304,6 +318,9 @@ impl Updates {
             match self.get(&new) {
                 Got::Whole => {
                     self.keep(|kept| kept.wrong = false);
+                    if !self.is_beside(&new) {
+                        return false;
+                    }
                     *locked(&self.ready) = Some(new.clone());
                 }
                 Got::Cut(why) => {
@@ -326,7 +343,7 @@ impl Updates {
         match &self.way {
             Way::Folder(bin) => self.change(bin, &new),
             // Until the app closes.
-            Way::Setup => false,
+            Way::Setup | Way::Bundle(_) => false,
         }
     }
 
@@ -413,6 +430,9 @@ impl Updates {
 
     /// Throw away what was fetched of any other version.
     fn clear(&self, but: Option<&New>) {
+        if let (Way::Bundle(app), None) = (&self.way, but) {
+            let _ = std::fs::remove_dir_all(beside(app));
+        }
         let end = format!("-{}", self.way.file());
         let stays = but.map(|new| self.download(new));
         for one in std::fs::read_dir(&self.kept).into_iter().flatten().flatten() {
@@ -502,27 +522,59 @@ impl Updates {
         false
     }
 
-    /// The app has closed, and this is about to end: the installer does the rest. Not while a phone
-    /// is being answered. The next time will do.
+    /// On a Mac the new app is unpacked and tried while the old one is open, so that nothing is
+    /// left to do when it closes but to change places. Elsewhere there is nothing to do yet.
+    fn is_beside(&self, new: &New) -> bool {
+        let Way::Bundle(app) = &self.way else { return true };
+        self.keep(|kept| kept.count(new));
+        match unpack_app(&self.download(new), &beside(app)).and_then(|fresh| works(&fresh.join(SERVICE), &new.version, self.patience)) {
+            Ok(()) => {
+                self.keep(|kept| kept.take_back(new));
+                return true;
+            }
+            Err(Not::Broken(why)) => self.never(new, &why),
+            Err(Not::Yet(why)) => self.failed(new, &why),
+        }
+        let _ = std::fs::remove_dir_all(beside(app));
+        false
+    }
+
+    /// The app has closed, and this is about to end. Not while a phone is being answered: the next
+    /// time will do.
     pub fn closed(&self) {
-        let Some(new) = locked(&self.ready).clone().filter(|_| self.way == Way::Setup && !answering()) else { return };
-        let setup = self.download(&new);
+        let Some(new) = locked(&self.ready).clone().filter(|_| !answering()) else { return };
+        match &self.way {
+            Way::Folder(_) => {}
+            Way::Setup => self.start_setup(&new),
+            Way::Bundle(app) => {
+                self.keep(|kept| kept.count(&new));
+                match change_places(&beside(app).join(APP), app) {
+                    Ok(()) => drop(std::fs::remove_dir_all(beside(app))),
+                    Err(why) => self.failed(&new, &short(why)),
+                }
+            }
+        }
+    }
+
+    /// The installer does the rest.
+    fn start_setup(&self, new: &New) {
+        let setup = self.download(new);
         if !new.is(&setup).unwrap_or(false) {
             return;
         }
         self.settle();
-        if self.tried(&new) >= TRIES {
+        if self.tried(new) >= TRIES {
             return;
         }
         let now = (self.now)();
         self.keep(|kept| {
-            kept.count(&new);
+            kept.count(new);
             kept.since.get_or_insert(now);
         });
         // It says how it went in a file beside it, for the next Erle to read.
         let begun = Command::new(&setup).args(["/S", "/UPDATE"]).current_dir(&self.kept).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         if let Err(why) = begun {
-            self.failed(&new, &short(why));
+            self.failed(new, &short(why));
         }
     }
 
@@ -581,6 +633,87 @@ fn runs(file: &File) -> io::Result<()> {
 #[cfg(not(unix))]
 fn runs(_: &File) -> io::Result<()> {
     Ok(())
+}
+
+/// What the app is called in what is fetched for a Mac, and its service in it.
+const APP: &str = "Erle.app";
+const SERVICE: &str = "Contents/MacOS/erle-service";
+
+/// Where the new app is until it is put in: on the same disk as the old one, and not seen.
+fn beside(app: &Path) -> PathBuf {
+    app.with_file_name(".Erle-update")
+}
+
+/// The app that is in this download, unpacked in a folder of its own.
+fn unpack_app(zip: &Path, to: &Path) -> Result<PathBuf, Not> {
+    if to.exists() {
+        std::fs::remove_dir_all(to)?;
+    }
+    std::fs::create_dir(to)?;
+    unzip(zip, to)?;
+    let fresh = to.join(APP);
+    if !fresh.join(SERVICE).is_file() {
+        return Err(Not::Broken("there is no app in it".into()));
+    }
+    opens(&fresh)?;
+    Ok(fresh)
+}
+
+/// With the Mac's own program, which leaves the signature whole.
+#[cfg(target_os = "macos")]
+fn unzip(zip: &Path, to: &Path) -> Result<(), Not> {
+    let done = Command::new("/usr/bin/ditto").args(["-x", "-k"]).args([zip, to]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+    // The disk may be full.
+    if done.success() { Ok(()) } else { Err(Not::Yet("it could not be unpacked".into())) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unzip(zip: &Path, to: &Path) -> Result<(), Not> {
+    let unread = |_| Not::Broken("it cannot be unpacked".into());
+    zip::ZipArchive::new(File::open(zip)?).map_err(unread)?.extract(to).map_err(unread)
+}
+
+/// Whether this Mac would open the new app: its signature is whole, and the Mac is new enough. The
+/// trial after this shows only that its service works.
+#[cfg(target_os = "macos")]
+fn opens(app: &Path) -> Result<(), Not> {
+    let says = |program: &str, args: &[&str]| -> Result<Option<String>, Not> {
+        let said = Command::new(program).args(args).stdin(Stdio::null()).output()?;
+        Ok(said.status.success().then(|| String::from_utf8_lossy(&said.stdout).trim().to_string()))
+    };
+    let path = |part: &str| app.join(part).to_string_lossy().into_owned();
+    if says("/usr/bin/codesign", &["--verify", "--deep", "--strict", &path("")])?.is_none() {
+        return Err(Not::Broken("its signature is not whole".into()));
+    }
+    let wants = says("/usr/bin/plutil", &["-extract", "LSMinimumSystemVersion", "raw", "-o", "-", &path("Contents/Info.plist")])?;
+    let has = says("/usr/bin/sw_vers", &["-productVersion"])?;
+    match wants.zip(has) {
+        Some((wants, has)) if parts(&has) >= parts(&wants) => Ok(()),
+        _ => Err(Not::Broken("this Mac is too old for the app".into())),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn opens(_: &Path) -> Result<(), Not> {
+    Ok(())
+}
+
+/// The numbers of a version of the system, as `14.0` or `15.8.3`.
+#[cfg(target_os = "macos")]
+fn parts(version: &str) -> Vec<u32> {
+    version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
+}
+
+/// In one step, so that there is a whole app at its place at every moment.
+#[cfg(unix)]
+fn change_places(one: &Path, other: &Path) -> io::Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
+}
+
+#[cfg(not(unix))]
+fn change_places(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// One file of an `ar`, which is what a package is: a line of 60 signs before each, and each begins
@@ -1189,5 +1322,73 @@ mod tests {
         std::fs::write(one.updates.kept.join("went"), "broken").unwrap();
         one.updates.closed();
         assert_eq!(one.tried("0.1.3"), TRIES);
+    }
+
+    /// An app for a Mac, as it is fetched.
+    #[cfg(target_os = "linux")]
+    fn app(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, body) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default().unix_permissions(0o755)).unwrap();
+            zip.write_all(body).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn mac() -> Computer {
+        let one = Computer::new(|bin| Way::Bundle(bin.with_file_name("Erle.app")));
+        let old = one.home.path().join(".local/Erle.app").join(SERVICE);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(old, "old").unwrap();
+        one
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn on_a_mac_the_new_app_is_ready_beside_the_old_and_they_change_places_when_it_closes() {
+        let one = mac();
+        let has = || std::fs::read_to_string(one.home.path().join(".local/Erle.app").join(SERVICE)).unwrap();
+        one.updates.closed();
+        one.release("0.1.3", &app(&[("Erle.app/Contents/MacOS/erle-service", program("new", "exit 0"))]));
+        assert!(!one.updates.round() && !one.updates.round());
+        assert_eq!((has().as_str(), one.tried("0.1.3")), ("old", 0));
+        assert_eq!(one.files(".local"), [".Erle-update", "Erle.app", "bin"]);
+        one.updates.closed();
+        assert!(has().ends_with("echo new\n"));
+        assert_eq!(one.files(".local"), ["Erle.app", "bin"], "nothing is left beside it");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn on_a_mac_one_that_does_not_work_or_cannot_be_put_in_leaves_the_old_one() {
+        let bad = [app(&[("Erle.app/Contents/MacOS/erle-service", program("new", "exit 1"))]), app(&[("Other.app/a", vec![1])]), b"not a zip".to_vec()];
+        for file in bad {
+            let one = mac();
+            one.release("0.1.3", &file);
+            assert!(!one.updates.round());
+            assert_eq!(one.tried("0.1.3"), TRIES);
+            one.updates.closed();
+            assert_eq!(one.files(".local"), ["Erle.app", "bin"]);
+            assert_eq!(std::fs::read(one.home.path().join(".local/Erle.app").join(SERVICE)).unwrap(), b"old");
+            assert!(!one.hours(3 * 24) && one.updates.is_stuck());
+        }
+        // Where nothing can be written beside it, the writer is asked to get it.
+        let mut one = mac();
+        one.updates.way = Way::Bundle(one.home.path().join("not there/Erle.app"));
+        one.release("0.1.3", &app(&[("Erle.app/Contents/MacOS/erle-service", program("new", "exit 0"))]));
+        assert!(!one.hours(3 * 24 + 4) && one.updates.is_stuck());
+        assert_eq!(one.tried("0.1.3"), TRIES);
+    }
+
+    #[test]
+    fn only_an_app_where_apps_are_kept_changes_itself() {
+        let way = |app: &str| Way::bundle(&Path::new(app).join(SERVICE), Path::new("/Users/kari"));
+        for app in ["/Applications/Erle.app", "/Users/kari/Applications/Erle.app", "/private/var/folders/x/T/AppTranslocation/7/d/Erle.app"] {
+            assert_eq!(way(app), Some(Way::Bundle(app.into())), "{app}");
+        }
+        for not in ["/Users/kari/code/erle/target/Erle.app", "/Applications/Erle", "/Volumes/Erle/Erle.app"] {
+            assert_eq!(way(not), None, "{not}");
+        }
     }
 }

@@ -41,5 +41,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 enigo = { version = "0.6", default-features = false }
 arboard = { version = "3", default-features = false }
 
+# Two folders change places in one step: the old app on a Mac and the new one.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
