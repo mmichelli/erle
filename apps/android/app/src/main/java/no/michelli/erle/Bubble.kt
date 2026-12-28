@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
@@ -29,10 +30,11 @@ import kotlin.math.abs
  * The control that floats by the field you type in, in any app.
  *
  * Press it and speak: the words go into the field. A number on it is how many words may be
- * wrong. Press that, and every one that is sure is put right at once, and the field is read in the
- * keyboard's place. A word the cursor is put in is offered on a strip on the keyboard. Hold it and
- * the laptop's editor reads the field. With no mistakes a pencil stands there instead of the number,
- * to draw on the field and talk about it. Nothing else here sends it anywhere.
+ * wrong, and beside it is the first of them put right: one press takes it. Press the number, and
+ * every one that is sure is put right at once, and the field is read in the keyboard's place. A
+ * word the cursor is put in is offered on a strip on the keyboard. Hold it and the laptop's editor
+ * reads the field. With no mistakes a pencil stands there instead of the number, to draw on the
+ * field and talk about it. Nothing else here sends it anywhere.
  *
  * Without the accessibility service it cannot see a field. Then it is always there, and what is
  * said goes to the clipboard.
@@ -155,6 +157,16 @@ class Bubble : Service() {
         Middle.watch(this) {
             state == Halo.Mood.LISTENING || state == Halo.Mood.WORKING || spoken.waits || field?.keys != null || done != null || sheet.open
         }
+        draw()
+    }
+
+    /** Made for a screen that has changed since. */
+    private var stale = false
+
+    /** Dark or light, or turned: all of it is made again, in the colours it is now. An open sheet is finished first. */
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        stale = true
         draw()
     }
 
@@ -287,6 +299,7 @@ class Bubble : Service() {
     private lateinit var pencil: ImageView
     private lateinit var control: Control
     private lateinit var strip: Strip
+    private lateinit var quick: Quick
     private lateinit var review: Review
     private lateinit var sheet: Pencil
     private lateinit var waves: Waves
@@ -320,6 +333,7 @@ class Bubble : Service() {
             elevation = dp(ABOVE).toFloat()
         }
         strip = Strip(this, ::take, ::keep)
+        quick = Quick(this, ::take, ::keep)
         review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)
         if (::sheet.isInitialized) sheet.close()
         sheet = Pencil(this, ::answered)
@@ -375,8 +389,10 @@ class Bubble : Service() {
 
     private fun draw() {
         val on = Inserter.over ?: this
-        if (owner !== on) {
+        if (owner !== on || stale && !sheet.open) {
             if (owner != null) takeDown()
+            stale = false
+            dragging = false
             make(on)
             frame.removeAllViews()
             frame.addView(pill)
@@ -384,7 +400,7 @@ class Bubble : Service() {
         val now = field
         if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app), now?.keys != null)) { takeDown(); return }
         if (now != null && sheet.open) {
-            listOf(frame, strip, review, waves).forEach(::drop)
+            listOf(frame, strip, quick, review, waves).forEach(::drop)
             sheet.show(now.text)
             return cover(sheet, now)
         }
@@ -414,7 +430,19 @@ class Bubble : Service() {
             word != null -> { strip.say(word!!); lay(now) }
             else -> drop(strip)
         }
-        underline(now, open, next.takeIf { fixing || all != null })
+        val one = Quick.of(found).takeIf { above == Asking.Above.NUMBER && all == null && !fixing && !typing && !dragging }
+        if (one == null) drop(quick) else beside(one)
+        underline(now, open, one ?: next.takeIf { fixing || all != null })
+    }
+
+    /** Beside the number, on the side with more room, and no lower: the field is there. */
+    private fun beside(find: Find) {
+        val at = up[frame] ?: return
+        val wide = quick.offer(find)
+        val left = at.x + dp(AROUND)
+        val right = left + dp(ACROSS)
+        val x = if (screen.right - right >= left) right + dp(4f) else left - dp(4f) - wide
+        put(quick, x, at.y + at.height - dp(AROUND + ACROSS + Quick.HIGH), wide, dp(Quick.HIGH))
     }
 
     /** Where it stands: where it was dragged to in this app, or by the field. */
@@ -487,7 +515,7 @@ class Bubble : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
                         if (!dragging && !over && (abs(dx) > slop || abs(dy) > slop)) { dragging = true; ui.removeCallbacks(hold) }
-                        if (dragging) { place(startX + dx, startY + dy); aim(e.rawY.toInt()) }
+                        if (dragging) { drop(quick); place(startX + dx, startY + dy); aim(e.rawY.toInt()) }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         ui.removeCallbacks(hold)

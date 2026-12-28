@@ -91,9 +91,11 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **Top band:** the documents sign at the left, the headings at the right.
 - **The control:** a ring with a microphone; filled blue with a square while listening, and with an
   arrow when it is a request, which is sent. Filled ink with the arrow when a note is written. The
-  ring bends by itself while the laptop works, is green when nothing was found, and pale when the
-  laptop is out of reach. The number of finds stands on it. Over other apps a pencil
-  stands there when there are none and the laptop has an editor, and all of it comes and goes with
+  ring is green when nothing was found, and pale when the laptop is out of reach. While the laptop
+  works the ring is pale with a line of ink going round it once in 1.7 s, and the microphone gives
+  way to three lines of handwriting. After 2.9 s, and not before, a wagtail trots there and wags its
+  tail: a short wait stays calm. With animations off it is a written page, and still. The number of
+  finds stands on it. Over other apps a pencil stands there when there are none and the laptop has an editor, and all of it comes and goes with
   the keyboard.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
   it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
@@ -105,6 +107,10 @@ edge white at 14 %). `mark` in the tokens is no longer used.
   answers, a cross), the note of a request, or why there was no answer and Again.
 - **The strip:** over other apps, 48 dp, on the keyboard's own suggestions, for the word the cursor is
   in: the reason, the answers, a cross. Swept aside it is dismissed, and the word stays.
+- **The quick fix:** over other apps, beside the number, 48 dp high and as wide as its words: the first
+  find that has one answer, in a word or two why, and how it will read. One press puts it in the field,
+  the keyboard stays, and Undo is on the strip for a moment. The cross keeps the word. It waits until
+  typing has stopped, and its word has the tint.
 - **The review:** over other apps, in the keyboard's place, when the number is pressed. All that is
   sure is put right already. The field is read in 21 sp, lines 36 dp apart; a word that was put right
   is pressed to be the writer's own again. What is not sure is asked about in a strip below. Undo at

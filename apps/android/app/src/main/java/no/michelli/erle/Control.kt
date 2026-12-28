@@ -31,6 +31,7 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
             if (to == field) return
             field = to
             if (to == Halo.Mood.LISTENING) { form = Halo.Form(Random); level = 0f; heard = 0f }
+            if (to == Halo.Mood.WORKING) since = SystemClock.uptimeMillis()
             invalidate()
         }
 
@@ -43,6 +44,8 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
     private var level = 0f
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val line = Path()
+    private val working = Working(pen)
+    private var since = 0L
     private val still by lazy { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 
     fun hear(loud: Float) { heard = loud.coerceIn(0f, 1f) }
@@ -77,21 +80,31 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
         pen.style = Paint.Style.STROKE
         pen.strokeWidth = thick
         pen.color = when {
-            mood == Halo.Mood.GONE -> Look.rule(context)
-            mood == Halo.Mood.WORKING -> Look.faint(context)
+            mood == Halo.Mood.GONE || mood == Halo.Mood.WORKING -> Look.rule(context)
             good -> Look.good(context)
             else -> Look.ink(context)
         }
-        if (mood == Halo.Mood.WORKING && !still) {
-            // Bent by itself, inward only: the ground under it is round.
-            edge(x, y, r - dp(1f + STIR), dp(STIR), time)
-            canvas.drawPath(line, pen)
-            postInvalidateOnAnimation()
-        } else {
-            canvas.drawCircle(x, y, r, pen)
-        }
+        canvas.drawCircle(x, y, r, pen)
+        if (mood == Halo.Mood.WORKING) return work(canvas, x, y, r)
         pen.color = if (mood == Halo.Mood.GONE) Look.faint(context) else Look.ink(context)
         microphone(canvas, x, y)
+    }
+
+    /** A line round the ring, and what is seen in the middle meanwhile. */
+    private fun work(canvas: Canvas, x: Float, y: Float, r: Float) {
+        val gone = (SystemClock.uptimeMillis() - since) / 1000f
+        pen.color = Look.ink(context)
+        canvas.drawArc(x - r, y - r, x + r, y + r, if (still) -90f else gone / Working.AROUND * 360 % 360 - 90, Working.ARC, false, pen)
+        val microphone = Working.scene(gone, still).microphone
+        if (microphone > 0) {
+            pen.alpha = (microphone * 255).toInt()
+            microphone(canvas, x, y)
+        }
+        canvas.save()
+        canvas.translate(x, y)
+        working.draw(canvas, gone, dp(if (large) 1f else 18f / 26), Look.ink(context), Look.float(context), still)
+        canvas.restore()
+        if (!still) postInvalidateOnAnimation()
     }
 
     /** The circle, bent outward by as much as [swell]. */
@@ -132,6 +145,5 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
         const val LARGE = 34.5f         // 72 dp across
         const val SWELL = 7f
         const val STEPS = 120
-        const val STIR = 3f             // how far it bends by itself, working
     }
 }

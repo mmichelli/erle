@@ -7,6 +7,7 @@
 //! It is one pass over a line, so it is quick enough for a phone. The weights are kept in four
 //! bits each, and opened up when it is loaded.
 
+use crate::commas::Commas;
 use crate::pieces::Pieces;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -42,6 +43,25 @@ const SURE: f32 = 0.5;
 const SURE_OF_A_WORD: f32 = 0.85;
 const LEAST: f32 = 0.2;
 
+/// After one of these, or with one word between, "decided" is most likely "decide", so it does not
+/// have to be as sure of that.
+const SURE_OF_A_FORM: f32 = 0.1;
+const HELPS: &[&str] = &[
+    "to", "can", "can't", "cannot", "could", "couldn't", "will", "won't", "would", "wouldn't", "should", "shouldn't", "must", "might", "do", "don't", "does", "doesn't",
+    "did", "didn't", "i'll", "you'll", "we'll", "they'll",
+];
+
+/// Two words written as one: how sure it has to be of both, the shortest it looks at, how many
+/// words on each side it is read with, and how many ways are tried when a half is misspelt too.
+const SURE_OF_TWO: f32 = 0.6;
+const SHORTEST: usize = 5;
+const BESIDE: usize = 20;
+const MOST_WAYS: usize = 6;
+/// The words of one letter or two.
+const SMALL: &[&str] = &[
+    "a", "i", "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in", "is", "it", "me", "my", "no", "of", "oh", "ok", "on", "or", "so", "to", "up", "us", "we",
+];
+
 /// Never put in place of each other, however sure the model is: how some people speak, and words
 /// that are not for it to change.
 const SPOKEN: &[(&str, &str)] = &[
@@ -67,6 +87,8 @@ pub enum Slip {
     Space,
     /// An apostrophe.
     Mark,
+    /// A comma that is missing after it.
+    Comma,
 }
 
 /// One word to put right, counted in characters.
@@ -91,6 +113,7 @@ pub struct Typing {
     words: Vec<String>,
     place: HashMap<String, usize>,
     alike: HashMap<String, HashSet<String>>,
+    commas: Option<Commas>,
 }
 
 #[derive(Deserialize)]
@@ -134,13 +157,20 @@ fn halves(byte: u8) -> [f32; 2] {
     [byte & 15, byte >> 4].map(|half| f32::from(half) - 8.0)
 }
 
+/// A line cut into pieces, with the first and the last piece of each word.
+struct Line {
+    ids: Vec<u32>,
+    first: Vec<usize>,
+    last: Vec<usize>,
+}
+
 /// A word of the line: the signs around it, and what stands between them.
 struct Word<'a> {
     start: usize,
     end: usize,
     was: &'a str,
     now: String,
-    /// It was made into two words, and is not looked at again.
+    /// It was made into two words, or is right for certain, and is not looked at again.
     done: bool,
 }
 
@@ -168,6 +198,7 @@ impl Typing {
             place: file.words.iter().enumerate().map(|(n, w)| (w.0.clone(), n + 1)).collect(),
             words: file.words.into_iter().map(|w| w.0).collect(),
             alike: file.alike,
+            commas: Commas::of(file.keep_lean),
         })
     }
 
@@ -177,12 +208,23 @@ impl Typing {
         let mut at = 0;
         for line in text.split('\n') {
             let mut words = self.words_of(line, at);
+            // A word that only wants a comma was meant: "No I don't" is not "Now I don't".
+            for n in self.commas(&words)? {
+                words[n].done |= core(words[n].was).is_some_and(|(from, to)| self.place.contains_key(&small(&words[n].was[from..to])));
+            }
+            // First where both halves are words, or one of them would be lost: "agood" is not "good".
+            self.part(&mut words, Self::both, false)?;
             for _ in 0..PASSES {
                 if !self.pass(&mut words)? {
                     break;
                 }
             }
-            out.extend(words.iter().filter(|w| w.now != w.was).map(|w| self.fix(w)));
+            self.part(&mut words, Self::half, true)?;
+            let after = self.commas(&words)?;
+            out.extend(words.iter().enumerate().filter_map(|(n, w)| {
+                // One thing at a time: a word that is put right gets its comma when it is read again.
+                if w.now != w.was { Some(self.fix(w)) } else { after.contains(&n).then(|| comma(w)) }
+            }));
             at += line.chars().count() + 1;
         }
         Ok(out)
@@ -233,7 +275,7 @@ impl Typing {
                 let states = self.states(&ids)?;
                 let read = |some: &[(usize, usize)]| -> Vec<(usize, String)> {
                     let of: Vec<&[f32]> = some.iter().map(|(_, at)| &states[at * self.wide..(at + 1) * self.wide]).collect();
-                    some.iter().zip(self.scores(&of)).filter_map(|((n, _), scores)| Some((*n, self.meant(&words[*n].now, scores)?))).collect()
+                    some.iter().zip(self.scores(&of)).filter_map(|((n, _), scores)| Some((*n, self.meant(&words[*n].now, scores, helped(words, *n))?))).collect()
                 };
                 let part = look.len().div_ceil(threads()).max(LEAST_EACH);
                 let new: Vec<(usize, String)> = std::thread::scope(|work| {
@@ -249,6 +291,139 @@ impl Typing {
             from = to;
         }
         Ok(any)
+    }
+
+    /// The words that a comma is missing after.
+    fn commas(&self, words: &[Word]) -> Result<HashSet<usize>, String> {
+        let (mut from, mut out) = (0, HashSet::new());
+        let Some(commas) = &self.commas else { return Ok(out) };
+        let now: Vec<&str> = words.iter().map(|w| &w.now[..]).collect();
+        while from + 1 < now.len() {
+            let seams = self.seams(&now[from..])?;
+            out.extend((from..now.len() - 1).zip(&seams).filter(|(n, sees)| commas.missing(now[*n], now[n + 1], sees)).map(|(n, _)| n));
+            from += seams.len().max(1);
+        }
+        Ok(out)
+    }
+
+    /// What the model knows of the place after each word of a line: the end of that word, and the
+    /// beginning of the next.
+    #[doc(hidden)]
+    pub fn seams(&self, words: &[&str]) -> Result<Vec<Vec<f32>>, String> {
+        let line = self.lined(words)?;
+        let states = self.states(&line.ids)?;
+        let next = line.first.iter().skip(1).copied().chain([line.ids.len() - 1]);
+        Ok(line.last.iter().zip(next).map(|(&a, b)| [self.at(&states, a), self.at(&states, b)].concat()).collect())
+    }
+
+    fn at<'a>(&self, states: &'a [f32], at: usize) -> &'a [f32] {
+        &states[at * self.wide..(at + 1) * self.wide]
+    }
+
+    /// As many of the words as can be read at once.
+    fn lined(&self, words: &[&str]) -> Result<Line, String> {
+        let mut line = Line { ids: vec![self.pieces.special("[CLS]")?], first: Vec::new(), last: Vec::new() };
+        for (n, word) in words.iter().enumerate() {
+            let (cut, at) = self.cut(word, n > 0);
+            if line.ids.len() + cut.len() >= AT_ONCE {
+                break;
+            }
+            line.first.push(line.ids.len() + at.min(cut.len() - 1));
+            line.ids.extend(cut);
+            line.last.push(line.ids.len() - 1);
+        }
+        line.ids.push(self.pieces.special("[SEP]")?);
+        Ok(line)
+    }
+
+    /// Two words that ran together, or with a letter beside the space bar where the space was
+    /// meant. Every way to part them is read in the line, and both halves have to be right there.
+    fn part(&self, words: &mut [Word], ways: for<'a> fn(&Self, &'a str) -> Vec<(&'a str, &'a str)>, misspelt: bool) -> Result<(), String> {
+        for n in 0..words.len() {
+            let word = &words[n];
+            let Some((from, to)) = core(&word.now).filter(|_| !word.done && word.now == word.was) else { continue };
+            let bare = &word.now[from..to];
+            // "belie-" was broken off.
+            if word.now[to..].starts_with(['-', '–', '—']) || bare.len() < SHORTEST || !bare.bytes().all(|b| b.is_ascii_lowercase()) || self.place.contains_key(bare) {
+                continue;
+            }
+            let line = |parts: &[&str]| -> Vec<String> {
+                let beside = |some: &[Word]| some.iter().map(|w| w.now.clone()).collect::<Vec<_>>();
+                let after = beside(&words[n + 1..(n + 1 + BESIDE).min(words.len())]);
+                beside(&words[n.saturating_sub(BESIDE)..n]).into_iter().chain(parts.iter().map(|p| p.to_string())).chain(after).collect()
+            };
+            let here = n.min(BESIDE);
+            let ways = ways(self, bare);
+            // What is a word after all, or a name, stays one.
+            if ways.is_empty() {
+                continue;
+            }
+            let Some((meant, sure)) = self.fits(&line(&[&word.now]), here)? else { continue };
+            if meant == word.now && sure > 0.5 {
+                continue;
+            }
+            // One slip away from one word, it is most likely that word.
+            let enough = if meant != word.now && apart(&word.now, &meant) == 1 { SURE_OF_A_WORD } else { SURE_OF_TWO };
+            let mut best: Option<((usize, f32), String)> = None;
+            for (a, b) in ways {
+                let (a, b) = (format!("{}{a}", &word.now[..from]), format!("{b}{}", &word.now[to..]));
+                let line = line(&[&a, &b]);
+                let (Some((x, p)), Some((y, q))) = (self.fits(&line, here)?, self.fits(&line, here + 1)?) else { continue };
+                let now = format!("{x} {y}");
+                // The least that has to have gone wrong, and then the surest.
+                let slips = apart(&word.now, &now);
+                if p.min(q) > enough && (misspelt || x == a && y == b) && best.as_ref().is_none_or(|((least, sure), _)| slips < *least || slips == *least && p.min(q) > *sure) {
+                    best = Some(((slips, p.min(q)), now));
+                }
+            }
+            if let Some((_, now)) = best {
+                words[n].now = now;
+                words[n].done = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// The ways to part a word in two, with or without the letter where the space was meant.
+    fn ways(word: &str) -> impl Iterator<Item = (&str, &str)> {
+        (1..word.len()).flat_map(move |at| {
+            let slipped = word[at..].starts_with(['c', 'v', 'b', 'n', 'm']) && at + 1 < word.len();
+            [Some((&word[..at], &word[at..])), slipped.then(|| (&word[..at], &word[at + 1..]))].into_iter().flatten()
+        })
+    }
+
+    fn is_word(&self, word: &str) -> bool {
+        if word.len() < 3 { SMALL.contains(&word) } else { self.place.contains_key(word) }
+    }
+
+    /// Those where both halves are words.
+    fn both<'a>(&self, word: &'a str) -> Vec<(&'a str, &'a str)> {
+        Self::ways(word).filter(|(a, b)| self.is_word(a) && self.is_word(b)).collect()
+    }
+
+    /// Those where one half is a word, and the other may be a misspelt one. The longest first.
+    fn half<'a>(&self, word: &'a str) -> Vec<(&'a str, &'a str)> {
+        let long = |(a, b): &(&str, &str)| [a, b].into_iter().filter(|w| w.len() > 3 && self.is_word(w)).map(|w| w.len()).max();
+        let mut ways: Vec<_> = Self::ways(word).filter(|way| way.0.len() > 2 && way.1.len() > 2 && long(way).is_some()).collect();
+        ways.sort_by_key(|way| std::cmp::Reverse(long(way)));
+        ways.truncate(MOST_WAYS);
+        ways
+    }
+
+    /// The word that was meant at `at` in this line, and how sure that is. None if it is not known.
+    fn fits(&self, line: &[String], at: usize) -> Result<Option<(String, f32)>, String> {
+        let lined = self.lined(&line.iter().map(String::as_str).collect::<Vec<_>>())?;
+        let (Some(&first), Some((from, to))) = (lined.first.get(at), core(&line[at])) else { return Ok(None) };
+        let states = self.states(&lined.ids)?;
+        let p = self.scores(&[self.at(&states, first)]).remove(0);
+        let most = p.iter().copied().fold(f32::MIN, f32::max);
+        let of = |n: usize| (p[n] - most).exp();
+        let all: f32 = (0..p.len()).map(of).sum();
+        let right = (of(0) + self.place.get(&small(&line[at][from..to])).map_or(0.0, |&n| of(n))) / all;
+        Ok(Some(match self.meant(&line[at], p, false) {
+            Some(meant) => (meant, 1.0 - right),
+            None => (line[at].clone(), right),
+        }))
     }
 
     /// The pieces of a word and the signs around it, and which of them the word itself begins with.
@@ -289,8 +464,8 @@ impl Typing {
     }
 
     /// The word that was meant, signs and capitals as they stand, if it is another and it is
-    /// believed. `p` is how well each answer fits.
-    fn meant(&self, word: &str, mut p: Vec<f32>) -> Option<String> {
+    /// believed. `p` is how well each answer fits, and `helped` whether a verb is as in "can decide".
+    fn meant(&self, word: &str, mut p: Vec<f32>, helped: bool) -> Option<String> {
         let (from, to) = core(word)?;
         let bare = &word[from..to];
         let a = small(bare);
@@ -299,6 +474,13 @@ impl Typing {
         let all: f32 = p.iter().sum();
         let here = self.place.get(&a);
         let right = p[0] + here.map_or(0.0, |&n| p[n]);
+        if let Some(bald) = a.strip_suffix("ed").filter(|_| helped) {
+            let plain = [bald, &a[..a.len() - 1], bald.get(..bald.len().saturating_sub(1)).unwrap_or(bald)];
+            let base = plain.iter().filter_map(|w| self.place.get(*w).copied()).max_by(|&x, &y| p[x].total_cmp(&p[y]));
+            if let Some(base) = base.filter(|&n| p[n] / (p[n] + right) > SURE_OF_A_FORM) {
+                return Some(format!("{}{}{}", &word[..from], dressed(&self.words[base - 1], bare), &word[to..]));
+            }
+        }
         // Only the first few are looked at: a word that is close but unlikely was not meant.
         let mut order: Vec<usize> = (1..p.len()).filter(|&n| p[n] > LEAST * all).collect();
         order.sort_by(|&x, &y| p[y].total_cmp(&p[x]));
@@ -358,6 +540,19 @@ impl Typing {
             None => Fix { start: word.start, end: word.end, to: word.now.clone(), slip },
         }
     }
+}
+
+/// Whether one of the two words before this one helps a verb, with no sign in between.
+fn helped(words: &[Word], at: usize) -> bool {
+    let before = |n: usize| at.checked_sub(n).map(|n| &words[n].now[..]).filter(|w| w.ends_with(char::is_alphanumeric));
+    let helps = |w: &str| HELPS.contains(&&small(w)[..]);
+    before(1).is_some_and(|w| helps(w) || before(2).is_some_and(helps))
+}
+
+/// The word with a comma after it, without the quote or bracket before it.
+fn comma(word: &Word) -> Fix {
+    let lead = word.was.find(char::is_alphanumeric).unwrap_or(0);
+    Fix { start: word.start + word.was[..lead].chars().count(), end: word.end, to: format!("{},", &word.was[lead..]), slip: Slip::Comma }
 }
 
 /// Two rows multiplied and added up, sixteen at a time, which is what a processor does at once.
