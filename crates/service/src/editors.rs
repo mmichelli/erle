@@ -12,6 +12,8 @@ use std::time::Duration;
 pub const NONE: &str = "no editor";
 /// What the one signed in to says when nobody has, or the key is not taken.
 pub const NO_SIGN_IN: &str = "no sign-in";
+/// What is said of one whose answer is not in the shape it was asked for.
+const UNREADABLE: &str = "this AI can't work as an editor. Try another model";
 /// A model on somebody's own machine can take minutes over a long text.
 const PATIENCE: Duration = Duration::from_secs(240);
 
@@ -152,11 +154,17 @@ fn said(message: &Value) -> String {
     }
 }
 
+/// Whether an answer given without thinking is worth thinking about after all: there is none, it is
+/// about words that are not there, or something is to be moved, and where to is easily got wrong.
+fn unsure(text: &str, said: &[Raw]) -> bool {
+    said.is_empty() || said.iter().any(|raw| raw.sort == "move" || !text.contains(raw.was.trim()))
+}
+
 /// The answer in what a model said: after any thinking aloud, and without a fence around it.
 fn reading(said: &str) -> Result<Vec<Raw>, String> {
     let said = said.rsplit("</think>").next().unwrap_or(said);
     let json = said.find('{').zip(said.rfind('}')).and_then(|(from, to)| said.get(from..=to)).unwrap_or("");
-    serde_json::from_str::<Reading>(json).map(Into::into).map_err(|_| "this AI can't work as an editor. Try another model".into())
+    serde_json::from_str::<Reading>(json).map(Into::into).map_err(|_| UNREADABLE.into())
 }
 
 impl Editor for Chat {
@@ -171,10 +179,38 @@ impl Editor for Chat {
             "model": self.model, "stream": false, "response_format": shape(request.is_some()),
             "messages": [{"role": "system", "content": brief}, {"role": "user", "content": fenced(text, request)}],
         });
-        let (mut code, mut answer) = self.post(&ask)?;
-        if matches!(code, 400 | 422) {
-            ask.as_object_mut().expect("it is an object").remove("response_format");
-            (code, answer) = self.post(&ask)?;
+        if self.nearby() {
+            // Thinking first takes a model on somebody's own machine ten times as long, and is
+            // seldom needed.
+            let mut quick = ask.clone();
+            quick["reasoning_effort"] = json!("none");
+            let said = self.answer(&mut quick);
+            let refused = quick.get("reasoning_effort").is_none();
+            let again = match &said {
+                Ok(said) => request.is_some() && unsure(text, said),
+                Err(why) => why == UNREADABLE,
+            };
+            if refused || !again {
+                return said;
+            }
+        }
+        self.answer(&mut ask)
+    }
+}
+
+impl Chat {
+    /// Whether it is on this machine, or on a private network: nothing else is reached in the clear.
+    fn nearby(&self) -> bool {
+        self.address.starts_with("http://")
+    }
+
+    /// Asked once. What the server does not know is taken out of `ask`, and it is asked without.
+    fn answer(&self, ask: &mut Value) -> Result<Vec<Raw>, String> {
+        let (mut code, mut answer) = self.post(ask)?;
+        for extra in ["reasoning_effort", "response_format"] {
+            if matches!(code, 400 | 422) && ask.as_object_mut().expect("it is an object").remove(extra).is_some() {
+                (code, answer) = self.post(ask)?;
+            }
         }
         match code {
             200 => {}

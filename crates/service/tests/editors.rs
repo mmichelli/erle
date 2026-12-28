@@ -30,12 +30,19 @@ async fn model(State(asked): State<Asked>, headers: HeaderMap, body: String) -> 
         {"sort": "query", "was": "thursday", "offers": ["Friday"], "why": "Which day?"},
         {"sort": "order", "was": "The river is wide.", "offers": ["The river is very wide."], "why": "clearer"},
     ]}).to_string();
+    let quick = ask["reasoning_effort"] == "none";
+    let one = |sort: &str, was: &str, offer: &str| json!({"suggestions": [{"sort": sort, "was": was, "offers": [offer], "why": ""}]}).to_string();
     let (said, ended) = match ask["model"].as_str().unwrap() {
         _ if headers.get("authorization").is_none_or(|k| k != "Bearer sesame") => return refuse(StatusCode::UNAUTHORIZED),
         "gone" => return refuse(StatusCode::NOT_FOUND),
         "unpaid" => return refuse(StatusCode::PAYMENT_REQUIRED),
         "elsewhere" => return refuse(StatusCode::TEMPORARY_REDIRECT),
         "old" if ask.get("response_format").is_some() => return refuse(StatusCode::BAD_REQUEST),
+        "strict" if ask.get("reasoning_effort").is_some() => return refuse(StatusCode::BAD_REQUEST),
+        "mover" if quick => (one("move", "The river is wide.", "The river is wide."), "stop"),
+        "silent" if quick => (json!({"suggestions": []}).to_string(), "stop"),
+        "dreamer" if quick => (one("change", "The sea is wide.", "The sea is big."), "stop"),
+        "rambler" if quick => ("What a lovely river!".to_string(), "stop"),
         "chatty" => ("What a lovely river!".to_string(), "stop"),
         "long" => (told, "length"),
         _ => (told, "stop"),
@@ -116,6 +123,37 @@ async fn any_model_reads_and_why_it_could_not_is_said() {
     }
     let nobody = tokio::task::spawn_blocking(|| Chat::new("127.0.0.1:1", "m", None).unwrap().read("", TEXT, None).map(|_| ())).await.unwrap();
     assert_eq!(nobody, Err("out of reach".into()));
+}
+
+/// Thinking takes long, so a model nearby is asked to do it only where the quick answer won't do.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_thinks_only_when_the_quick_answer_is_not_enough() {
+    let (at, asked) = a_model().await;
+    let efforts = |model: &'static str, request: Option<&'static str>| {
+        let (at, asked) = (at.clone(), asked.clone());
+        tokio::task::spawn_blocking(move || {
+            asked.lock().unwrap().clear();
+            let said = Chat::new(&at, model, Some("sesame")).unwrap().read("BRIEF", TEXT, request).map(|said| said.len());
+            let asked = asked.lock().unwrap();
+            (said, asked.iter().map(|ask| (ask["reasoning_effort"] == "none", ask.get("response_format").is_some())).collect::<Vec<_>>())
+        })
+    };
+    let (quick, thinking) = ((true, true), (false, true));
+    for (model, request, said, tries) in [
+        ("good", None, 2, vec![quick]),
+        ("good", Some("shorter"), 2, vec![quick]),
+        ("mover", Some("put it last"), 2, vec![quick, thinking]),
+        ("silent", Some("shorter"), 2, vec![quick, thinking]),
+        ("dreamer", Some("shorter"), 2, vec![quick, thinking]),
+        ("rambler", None, 2, vec![quick, thinking]),
+        // Read by itself, a text with nothing wrong in it is the usual thing.
+        ("silent", None, 0, vec![quick]),
+        // One that does not know the setting is asked without it, and keeps the shape.
+        ("strict", None, 2, vec![quick, thinking]),
+        ("old", None, 2, vec![quick, thinking, (false, false)]),
+    ] {
+        assert_eq!(efforts(model, request).await.unwrap(), (Ok(said), tries), "{model} {request:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -244,6 +244,10 @@ grammar check, and sends nothing anywhere.
   Studio, OpenAI, Mistral, OpenRouter and the rest share. A computer that follows a server uses the
   server's, with the server's brief, and has nothing to set up. `ERLE_EDITOR=1` alone still signs
   in as the Claude API does (`ant auth login`, or `ANTHROPIC_API_KEY`).
+- **Quick first.** A model on this machine or a private network is asked not to think before it
+  answers, which takes about a tenth of the time. It thinks after all when the writer asked for
+  something and the quick answer is empty, moves a paragraph, or is about words that are not in the
+  text. One reached over https is asked as it comes.
 - **Off unless one is chosen.** A model that is not on this machine is the one thing in Erle that
   sends words off it. The service says at the start where they go, Settings says it too, and they go
   in the clear only on a private network.
