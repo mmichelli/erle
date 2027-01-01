@@ -1,5 +1,6 @@
 package no.michelli.erle
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -13,6 +14,16 @@ import javax.xml.parsers.DocumentBuilderFactory
  * this reads the manifest.
  */
 class BloodTest {
+    @Test fun `the page is given the note's name and what was looked for, as text and never as script`() {
+        fun given(note: String) = org.json.JSONArray(note).let { all -> (0 until all.length()).map { all.getString(it) } }
+        assertEquals(listOf("seed", "Plan", "", ""), given(Blood.note("seed", "Plan", null, null)))
+        assertEquals(listOf("seed", "Work/Plan", "milk", "…we had no milk"), given(Blood.note("seed", "Work/Plan", "milk", "…we had no milk")))
+        // A name or a word cannot end the script it stands in.
+        val bad = Blood.note("seed", "a</script><script>alert(1)", "</script>", "")
+        assertTrue(bad, "<" !in bad)
+        assertEquals("a</script><script>alert(1)", given(bad)[1])
+    }
+
     private fun manifest(): File = generateSequence(File("").absoluteFile) { it.parentFile }
         .flatMap { sequenceOf(File(it, "src/main/AndroidManifest.xml"), File(it, "app/src/main/AndroidManifest.xml")) }.first { it.exists() }
 

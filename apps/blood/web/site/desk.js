@@ -32,6 +32,7 @@ window.__bw_hooks.say = { mounted: loud, updated: loud };
 // `window.erleNote` is a name that no other page had, and the note's name. The app puts it in the page.
 function desk() {
   window.erleSaid = line => tell('desk', line);
-  const [seed, name] = window.erleNote ?? ['', ''];
-  tell('note', `${seed}\n${name}`);
+  // And, when the note was found by a word, the word and the line it was shown in.
+  const [seed, name, find = '', line = ''] = window.erleNote ?? ['', ''];
+  tell('note', `${seed}\n${name}\n${find}\n${line}`);
 }

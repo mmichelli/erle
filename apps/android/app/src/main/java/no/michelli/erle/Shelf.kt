@@ -370,6 +370,8 @@ object Shelf {
     }
 
     private fun sent(c: Context, name: String): Laptop.Reply? {
+        // The laptop no longer has the note that is open in the new page: what is written stays here, and is not asked about again.
+        if (name == keeps && gone == name) return null
         val going = synchronized(this) { sheet(c, name)?.takeIf { it.waiting }?.sending(UUID.randomUUID().toString())?.also { keep(c, it) } } ?: return null
         settle(c)       // what is sent and its name, or it is sent under another after a crash, and done twice
         val was = going.there(going.base)
@@ -392,6 +394,12 @@ object Shelf {
             if (note == null) return sent(c, name) ?: reply     // it was there already: now what was typed since
         }
         if (reply is Laptop.Reply.Failed && reply.error == "not there" && going.base.isNotEmpty()) {
+            if (name == keeps) {
+                // It is all there is of the note now, and is sent under a new name of its own when the page has closed.
+                synchronized(this) { keep(c, sheet(c, name)!!.gone()) }
+                gone = name
+                return reply
+            }
             synchronized(this) { keep(c, sheet(c, name)!!.gone()) }
             return sent(c, name)
         }
@@ -475,6 +483,14 @@ object Shelf {
      */
     @Volatile var gone: String? = null
         private set
+
+    /**
+     * The note that is open in the new page. While it is, words typed into a note that the laptop
+     * deleted are not sent there as a new note: that would bring it back under the eyes of whoever
+     * deleted it. They stay on this shelf, and the page says so. When the page closes they are
+     * sent as new, as ever, so that they are not only on the phone.
+     */
+    @Volatile var keeps: String? = null
     @Volatile private var missing: String? = null
 
     /** What there is, and the open document again if it has changed. */
@@ -562,7 +578,7 @@ object Shelf {
     /** The app was killed: nothing is known that is not on the disk. Only the tests do this. */
     @Synchronized internal fun forget() {
         sheets.clear(); unwritten.clear(); names = null; held = null; listed = null; there = null
-        state = ""; stamps = emptyMap(); seen.clear(); trouble = null; missing = null; gone = null
+        state = ""; stamps = emptyMap(); seen.clear(); trouble = null; missing = null; gone = null; keeps = null
         rest = 0L; unread = null; notes.clear(); by.clear()
     }
 

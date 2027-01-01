@@ -40,6 +40,8 @@ import org.json.JSONObject
 class Blood : AppCompatActivity() {
     companion object {
         private const val NAME = "name"
+        private const val FIND = "find"
+        private const val LINE = "line"
         /** No such address exists or can exist. */
         private const val HOME = "https://erle.invalid/"
         private const val ASSET = "page/index.html"
@@ -52,11 +54,21 @@ class Blood : AppCompatActivity() {
 
         /** The page for this note: this one or the one in Kotlin. Only that one opens at what was looked for. */
         fun open(c: Context, name: String, find: String? = null, line: String? = null): Intent =
-            if (chosen(c)) Intent(c, Blood::class.java).putExtra(NAME, name) else Page.of(c, name, find, line)
+            if (chosen(c)) Intent(c, Blood::class.java).putExtra(NAME, name).putExtra(FIND, find).putExtra(LINE, line) else Page.of(c, name, find, line)
+
+        /**
+         * What the page is given before it loads: a name no other page had, the note's name, and
+         * the word the note was found by with the line it was shown in (empty when it was not
+         * looked for). It stands in a script, so nothing in it can end one.
+         */
+        fun note(seed: String, name: String, find: String?, line: String?): String =
+            JSONArray().put(seed).put(name).put(find ?: "").put(line ?: "").toString().replace("<", "\\u003c")
     }
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var name: String
+    private var find: String? = null
+    private var line: String? = null
     private lateinit var page: WebView
     private lateinit var desk: Lines
     private val began = SystemClock.elapsedRealtime()
@@ -68,6 +80,9 @@ class Blood : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         name = intent.getStringExtra(NAME)!!
+        // Only the first time: a page that Android starts again is where it was left.
+        find = intent.getStringExtra(FIND).takeIf { b == null }
+        line = intent.getStringExtra(LINE).takeIf { b == null }
         desk = Lines(this, mic = listens()) { line -> ui.post { say(line) } }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         page = WebView(this)
@@ -135,8 +150,8 @@ class Blood : AppCompatActivity() {
     private fun back() = say("{\"key\": \"back\"}") { if (it != "1") finish() }
 
     private val told: () -> Unit = {
-        // Deleted on the laptop, with nothing here that it does not have.
-        if (Shelf.gone == name && Shelf.sheet(this, name)?.waiting != true) finish()
+        // Deleted on the laptop: the page says so and stays, with what is written on it.
+        desk.look()
     }
 
     override fun onResume() {
@@ -195,7 +210,7 @@ class Blood : AppCompatActivity() {
         override fun shouldInterceptRequest(view: WebView, asked: WebResourceRequest): WebResourceResponse {
             if (asked.url.toString() != HOME) return WebResourceResponse("text/plain", "utf-8", 404, "Not here", null, ByteArrayInputStream(ByteArray(0)))
             // Which note it is for, and a name no other page had: what it hands over is named after it.
-            val note = JSONArray().put(UUID.randomUUID().toString().take(13)).put(name).toString().replace("<", "\\u003c")
+            val note = note(UUID.randomUUID().toString().take(13), name, find, line)
             val whole = assets.open(ASSET).use { it.readBytes() }.decodeToString()
                 .replaceFirst("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<script>window.erleNote=$note</script>")
             return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(whole.toByteArray()))

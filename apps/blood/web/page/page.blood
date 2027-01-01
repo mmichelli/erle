@@ -6,6 +6,9 @@ namespace page
 /// The clock for the seam, and the moment after the page was first drawn. The editor's own clocks count up from one.
 const TICK: u32 = 4000000001
 const BEGIN: u32 = 4000000002
+/// The text box has the note: what was looked for is brought into view.
+const GO: u32 = 4000000003
+const GONE: str = "Deleted on your laptop. What you write stays on this phone."
 /// How the page looks: what the desk keeps of it, one number under each name, in the order Penpal's editor writes them.
 const LOOKS: Vec<str> = ["text-size", "spacing", "width", "light", "focus"]
 const NOT_HERE: str = "That is not in Erle yet"
@@ -40,6 +43,12 @@ pub struct Page {
     mark_from: u64 = 0
     mark_to: u64 = 0
     asked: bool = false
+    /// The word the note was found by and the line it was shown in, and where that is in the note, counted from 1.
+    find: str = ""
+    find_line: str = ""
+    go: u64 = 0
+    /// It has said that the laptop no longer has the note.
+    gone_said: bool = false
     /// One of its offers was taken: the one to show when that stands in the text, counted from 1. 0 when none was.
     then: u64 = 0
     /// The text it was taken into, before it stood there.
@@ -123,6 +132,14 @@ fn Page.give(mut p: Page) {
     let .Some(text) = p.note else { return }
     p.begun = true
     p.gave = p.wants
+    // Found by a word: the caret is there when the text comes.
+    let at = found_at(text, p.find, p.find_line)
+    if at != mix.NONE {
+        p.editor.caret = at
+        p.editor.until = at
+        p.editor.top = "0"
+        p.go = at + 1
+    }
     p.keep("write.text.${p.editor.note}", text)
     p.todo.push(.Storage(p.wants, text.clone()))
     p.wants = 0
@@ -199,6 +216,8 @@ fn Page.opened(mut p: Page) {
     let note = std.mem.replace(mut p.note, .None) ?? ""
     p.gave = 0
     if !p.editor.says.is_empty() { p.says("") }
+    // The text box lays the note out first, and scrolls to the top: a moment later the word is brought into view.
+    if p.go > 0 { p.out.timeout(GO, 80) }
     if p.editor.text != note { p.orders(p.seam.paused(p.editor.text)) }
 }
 
@@ -268,6 +287,14 @@ fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> 
         if p.seam.ear == .Off { p.speak() }
         return false
     }
+    // The laptop no longer has the note. It is said once; what is written goes to the app as ever, which keeps it.
+    if erle.said(line, "note") == .Some("gone") {
+        if !p.gone_said {
+            p.gone_said = true
+            p.says(GONE)
+        }
+        return false
+    }
     // Who wrote down what was said. It answers no question, and the words themselves come in the note.
     if erle.said(line, "heard") is .Some(who) {
         p.wrote_by(who)
@@ -303,6 +330,13 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
             for one in std.mem.replace(mut p.early, []) { p.get(one.id, one.key) }
             for one in p.checking.begin().says { p.port(one.what, one.data) }
         }
+        .Timeout(id) if id == GO => {
+            if p.go > 0 {
+                let at = p.go - 1
+                p.go = 0
+                p.out.port("text", "choose\n$at $at")
+            }
+        }
         .Timeout(id) if id == TICK => {
             p.orders(p.seam.tick(p.text()))
             p.out.timeout(TICK, 1000)
@@ -312,7 +346,11 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
         .Port(port) if port.event == "erle" => p.pressed(port.data, mut cmds)
         // Which note this page is for, and a name that no other page ever had.
         .Port(port) if port.event == "note" => {
-            let (seed, name) = first_line(port.data)
+            let (seed, more) = first_line(port.data)
+            let (name, looked) = first_line(more)
+            let (find, find_line) = first_line(looked)
+            p.find = find.clone()
+            p.find_line = find_line.clone()
             p.seam = erle.Seam.open(name, seed)
             p.orders(p.seam.started(p.text()))
             p.looked = 0
@@ -364,4 +402,19 @@ pub fn page_on(mut p: Page, move msg: mix.EditorMsg, ev: web.Event, mut cmds: we
     p.hush()
     let ran = p.run(mut cmds)
     dirty || ran || p.own() != own
+}
+
+/// Where the word a note was found by stands in it, as Penpal counts places: in the line the list showed, if the note
+/// still has that line, and else the first place it stands. `mix.NONE` when it was not looked for or is not there.
+fn found_at(text: str, word: str, line: str) -> u64 {
+    if word.is_empty() { return mix.NONE }
+    let dots = "…"
+    let shown = if line.starts_with(dots) { line[dots.len()..line.len()].clone() } else { line.clone() }
+    let from = if shown.is_empty() { 0 } else { text.find(shown) catch { _ => 0 } }
+    let rest = text[from..text.len()]
+    let none = text.len() + 1
+    let at = rest.find(word) catch { _ => none }
+    if at != none { return mix.units(text[0..from + at]) }
+    let first = text.find(word) catch { _ => none }
+    if first == none { mix.NONE } else { mix.units(text[0..first]) }
 }

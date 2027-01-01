@@ -15,6 +15,9 @@ struct World {
     stored: bool = false
     /// The last thing it heard made it draw itself again.
     drew: bool = false
+    /// Where the text box was told the caret is when the text came, and what it was last told to choose and bring in.
+    place: str = ""
+    chose: str = ""
 }
 
 fn World.obey(mut w: World, cmds: web.Cmds<mix.EditorMsg>) {
@@ -27,7 +30,11 @@ fn World.obey(mut w: World, cmds: web.Cmds<mix.EditorMsg>) {
             web.CMD_PORT => if first == "engine" { w.lines.push(rest) } else if first == "text" {
                 let (order, more) = first_line(rest)
                 if order == "leave" { w.left = true }
-                if order == "is" { w.box = first_line(more).1 }
+                if order == "is" {
+                    w.place = first_line(more).0
+                    w.box = first_line(more).1
+                }
+                if order == "choose" { w.chose = more.clone() }
                 if order == "put" { w.orders.push(more) }
             }
             _ => {}
@@ -358,4 +365,54 @@ test "no AI editor is said in one line, and an answer about an older text is dro
     w.tap("ask")
     w.port("desk", "{\"key\": \"back\"}")
     assert !w.shows().contains("id=\"want\"") && !w.left
+}
+
+test "the note is deleted on the laptop while it is open: the page says so once, as Penpal's page says anything, and what is typed still goes to the phone" {
+    let w = opened("One.\n")
+    w.port("desk", "{\"note\": \"gone\"}")
+    assert w.drew && w.page.editor.says == GONE && w.shows().contains("id=\"toast\"")
+    // Nothing is put in or taken out of the text, and the page stays.
+    assert w.orders.is_empty() && w.box == "One.\n" && !w.left
+    // What is written after that is handed to the phone as ever, which keeps it.
+    w.write("One.\n\nTwo.\n")
+    w.pause()
+    assert w.wrote().contains("\"was\": \"One.\\n\", \"now\": \"One.\\n\\nTwo.\\n\"")
+    // Told again, it is not said again: once is enough.
+    w.port("desk", "{\"note\": \"gone\"}")
+    assert w.page.editor.says.is_empty()
+}
+
+/// A page for the note "Plan" that was found by a word, in a line of it.
+fn found(text: str, word: str, line: str) -> World {
+    let w = World { page: Page.open("") }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    w.page.begin(mut cmds)
+    w.obey(cmds)
+    w.port("note", "seed\nPlan\n$word\n$line")
+    w.hear(.Timeout(BEGIN))
+    w.port("desk", "{\"id\": 1, \"name\": \"Plan\", \"text\": ${erle.q(text)}, \"stamp\": null}")
+    move w
+}
+
+test "a note found by its words opens at the word: the caret is there, and it is brought into view" {
+    // The word is in the first paragraph too: it is the one in the line that was shown in the list.
+    let w = found("Milk is good.\n\nYesterday we had no milk at all.\n", "milk", "…we had no milk at all.")
+    assert w.box == "Milk is good.\n\nYesterday we had no milk at all.\n" && w.place == "35 0"
+    assert w.chose.is_empty()
+    w.hear(.Timeout(GO))
+    assert w.chose == "35 35"
+    // Once: the clock again does nothing.
+    w.chose = ""
+    w.hear(.Timeout(GO))
+    assert w.chose.is_empty()
+    // A line that is no longer in the note: the first place the word stands.
+    let other = found("No milk.\n", "milk", "…something else")
+    assert other.place == "3 0"
+    // No word, or a word that is not there: the top, as ever, and nothing is brought in.
+    let plain = opened("No milk.\n")
+    plain.hear(.Timeout(GO))
+    assert plain.place == "0 0" && plain.chose.is_empty()
+    let none = found("No milk.\n", "bread", "")
+    none.hear(.Timeout(GO))
+    assert none.place == "0 0" && none.chose.is_empty()
 }

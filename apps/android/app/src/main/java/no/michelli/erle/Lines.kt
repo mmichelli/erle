@@ -72,7 +72,23 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
     }
 
     /** The page is closed. What it was told stays on the shelf, and what was said until now is kept there too. */
+    /** The note the page is for, and whether the page was told that the laptop no longer has it. */
+    @Volatile private var open: String? = null
+    private var deleted = false
+
+    /**
+     * The laptop no longer has the open note: the page is told in a line that answers nothing,
+     * `{"note": "gone"}`, once. What is typed still comes here and is kept ([Shelf.keeps]).
+     */
+    @Synchronized fun look() {
+        val name = open ?: return
+        val now = Shelf.gone == name
+        if (now && !deleted) say(JSONObject().put("note", "gone").toString())
+        deleted = now
+    }
+
     fun close() {
+        if (Shelf.keeps == open) Shelf.keeps = null
         level?.cancel(false)
         hearing?.let { if (mic.hears(it)) mic.stop(c) }
         checks.shutdown(); editors.shutdown(); clock.shutdown()
@@ -139,7 +155,11 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
                 else -> no(failed.error.ifEmpty { "refused" }, failed.why)
             })
         }
-        if (shown) Shelf.readNow(c, name, answer) else answer(Laptop.Reply.Failed("", reached = false, sent = false))
+        if (shown) {
+            open = name
+            Shelf.keeps = name
+            Shelf.readNow(c, name) { failed -> answer(failed); look() }
+        } else answer(Laptop.Reply.Failed("", reached = false, sent = false))
     }
 
     /**

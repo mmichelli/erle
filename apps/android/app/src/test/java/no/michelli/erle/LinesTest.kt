@@ -320,12 +320,16 @@ class LinesTest {
         again()
     }
 
+    /** What the desk said about the open note by itself, in lines that answer nothing. */
+    private val aboutNote = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** The desk is killed, with no time to put anything away, and started again. */
     private fun again() {
         Shelf.forget()
         said.clear()
         mic = StandIn()
-        desk = Lines(phone, ::check, mic) { said.put(JSONObject(it)) }
+        aboutNote.clear()
+        desk = Lines(phone, ::check, mic) { line -> JSONObject(line).let { if (it.has("note")) aboutNote += it.getString("note"); said.put(it) } }
     }
 
     /** Somebody speaks: waited for until a loudness above 0 has come for the `hear` that is open. */
@@ -492,6 +496,31 @@ class LinesTest {
     private val one = """{"hear": "start", "name": "Plan", "near": "One."}"""
 
     /** The lines that were said to the page and answer no question: who wrote down what was said. */
+    @Test fun `the note is deleted on the laptop while it is open, and what is typed stays on the phone, the page is told once, and nothing brings the note back`() {
+        world()
+        put("Plan", "One.\n")
+        ask("""{"read": "Plan"}""")
+        put("Plan", null)
+        // Typed after that: it is on the phone's shelf, and the page has it.
+        val typed = ask("""{"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-gone-1"}""".replace("\n", "\\n"))
+        assertEquals("One.\n\nTwo.\n", typed.getString("text"))
+        // The page asks how the note reads, as it does every second. The laptop says it is not there: it is not sent as a new one.
+        for (again in 1..3) {
+            val there = ask("""{"read": "Plan"}""")
+            assertEquals("One.\n\nTwo.\n", there.getString("text"))
+            assertTrue("it waits: $there", there.optBoolean("later"))
+            assertEquals("the laptop has it again", null, note("Plan"))
+        }
+        assertEquals("One.\n\nTwo.\n", Shelf.sheet(phone, "Plan")?.now)
+        // The page is told, once.
+        assertEquals(listOf("gone"), aboutNote.toList())
+        // The page closes. From then on the shelf does what it always did with words the laptop has no note for:
+        // they go there as a new note, so that they are not only on the phone.
+        desk.close()
+        CompletableFuture<Boolean>().also { over -> Shelf.sendNow(phone) { over.complete(it) } }.get(30, TimeUnit.SECONDS)
+        assertTrue(note("Plan"), reads("Plan", "One.\n\nTwo.\n"))
+    }
+
     private fun heardBy(): List<String> = said.filter { it.has("heard") }.map { it.getString("heard") }
 
     private fun spoken(): JSONObject {

@@ -33,9 +33,13 @@ The app also puts `window.erleNote = [seed, name]` in the page before it loads: 
 other page had, for `once`. `{"key": "back"}` said to the page is the phone's Back: it closes what is open, and
 when nothing is, the page hands over what was typed and closes itself (`window.close()`).
 
-Two more lines answer no question, and are not in `spec/desk-lines.txt`. `{"key": "speak"}` presses the button for
+Three more lines answer no question, and are not in `spec/desk-lines.txt`. `{"key": "speak"}` presses the button for
 speaking (the microphone was just allowed). `{"heard": "laptop"}` or `"phone"` says who wrote down what was said, just
-before the answer to `hear` `stop` that has the note.
+before the answer to `hear` `stop` that has the note. `{"note": "gone"}` says the laptop no longer has the note: the
+page says so once and stays, and what is written still goes to the app, which keeps it.
+
+`window.erleNote` may have two more: the word the note was found by, and the line it was shown in. The page then
+opens with the caret at that word and brings it into view.
 
 ## Erle's own buttons
 
