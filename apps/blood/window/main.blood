@@ -508,10 +508,20 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     match move wire {
         .Some(w) => {
             if !d.kept() { last_hand(mut d, mut w, 3000) }
-            hang_up(.Some(move w))
+            let_go(move w, 3000)
         }
         .None => {}
     }
+}
+
+/// The window is going, and the desk is told nothing more. It ends by itself when it has sent what it can: what it
+/// answered for is on its disk, and is in the folder only when the service has it. A desk that takes too long is stopped,
+/// and sends the rest the next time it is started.
+fn let_go(move wire: Wire, ms: u64) needs { std.sys.Process } {
+    let Wire { child, .. } = wire
+    child.close_stdin()
+    let _ = child.wait_within(ms * MS) catch { std.sys.IoError { .. } => Option<std.sys.Exit>.None }
+    std.sys.IoChild.abort(move child)
 }
 
 const NO_DESK: str = "Erle is not running here. What you write stays on the page until it is."

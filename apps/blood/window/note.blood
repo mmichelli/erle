@@ -136,6 +136,11 @@ fn Desk.follow_note(mut d: Desk, text: str) {
     d.follow = false
 }
 
+pub const NOT_SENT: str = "Not sent yet. It is kept on this computer."
+
+/// What waits: the desk keeps something of the note that the service has not got. Said small in the corner.
+pub fn Desk.waiting_words(d: Desk) -> str { if d.shown && d.seam.later { NOT_SENT } else { "" } }
+
 /// The last part of a note's name: "Work/Plan" is "Plan".
 pub fn name_in(name: str) -> str {
     let part = name.split("/")

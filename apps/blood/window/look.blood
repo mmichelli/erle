@@ -401,7 +401,8 @@ pub fn draw(_w: ui.app.Main, d: Desk, mut v: ui.View<Msg>) {
         paper(d, mut v, p, at, w - at.list, h)
         bar(d, mut v, p, at, w - at.list)
         if d.editor.panel == .Review { over(mut v, "side-at", w - at.list, 0.0) { mut v => side(d, mut v, p, at.list, h) } } else if d.editor.panel != .None { panel(d, mut v, p, w, h) }
-        let says = mix.state_words(d.editor)
+        // What the checker cannot do goes first, and else what Erle has not sent.
+        let says = if mix.state_words(d.editor).is_empty() { d.waiting_words() } else { mix.state_words(d.editor) }
         if !d.editor.says.is_empty() { toast(d, mut v, p, w - at.list, h) } else if !says.is_empty() { state(mut v, p, says, h) }
     }
 }

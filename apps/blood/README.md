@@ -7,9 +7,10 @@ do before it is.
 
 The window has no notes folder, no key and no connection. It asks Erle's desk, a program of its own, one line
 at a time over its stdin and stdout. The lines are in `spec/desk-lines.txt`. The real desk is `erle-desk`
-(`crates/desk`), and `ERLE_NOTE_DESK` says where it is. The window has not been run with it yet: it needs the
-service, and the tests here start none. They use `try/desk-stand-in.py`, which answers the same lines from a
-folder and can be slow.
+(`crates/desk`), and `ERLE_NOTE_DESK` says where it is. `try/window-desk-test.sh` runs the window with it and with
+the real service on a folder of its own (`crates/desk/examples/stand-in-service.rs`: the world of the desk's own
+tests, with a recogniser and an AI editor that are stand-ins). The other tests use `try/desk-stand-in.py`, which
+answers the same lines from a folder, needs no service and can be slow.
 
 ## What is where
 
@@ -88,6 +89,11 @@ Every run of `wtype` is a new keyboard to sway, and sway can hand a program the 
 already down, without a press. No program types such a key. So `keys` in `try/hidden.sh` sends a key that
 means nothing first. `ERLE_DESK_TRACE=file` makes the stand-in write down every line both ways with the time,
 and `NOTE_DEBUG=1` makes the window write down what it gets from the desktop: together they say what happened.
+
+`try/window-desk-test.sh`: the same with `erle-desk` and the service. The phone writes in the note while it is open;
+the desk is killed; the service goes away, what is typed then is kept by the desk, the window and the desk are killed,
+and when all are back the folder has it and the desk keeps nothing. The window lets the desk end by itself when it
+closes (three seconds at most): what the desk answered for is on its disk, and in the folder only when it is sent.
 
 `try/speed.sh`: a note of 20,000 letters, a key every 40 ms, while the desk takes 2 s for an answer, then hangs,
 then is killed and started again. It fails if a key took more than 50 ms to become a frame, or if a word that

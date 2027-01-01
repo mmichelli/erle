@@ -14,6 +14,8 @@ struct Toy {
     slow: bool = false
     /// The service is away, and the desk has nothing of the note on its shelf.
     away: bool = false
+    /// The service is away, and the desk keeps what it was handed until it is back.
+    later: bool = false
     starts: u64 = 0
     /// What the editor keeps for itself.
     kept: Map<str, str> = Map.new()
@@ -44,7 +46,7 @@ fn Toy.hears(mut t: Toy, line: str) {
     let id = erle.number_in(line, "id")
     if erle.said(line, "read") is .Some(name) {
         t.says.push(if t.away { "{\"id\": $id, \"away\": true}" } else if t.notes.contains(name) {
-            "{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"}"
+            "{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"${if t.later { ", \"later\": true" } else { "" }}}"
         } else { "{\"id\": $id, \"error\": \"not there\", \"say\": \"It's no longer there\"}" })
     } else if erle.said(line, "write") is .Some(name) {
         let once = erle.said(line, "once") ?? ""
@@ -323,4 +325,20 @@ test "Ctrl+S hands the note at once" {
     d.did(.Key { key: .Char { ch: 115 }, mods: ui.Mods { cmd: true }, to: 0 }, 0.0)
     computer(mut d, mut t)
     assert t.note("Work/Boat") == "one\ntwo" && d.kept()
+}
+
+test "the laptop out of reach: what is typed is kept at the desk, and the window says quietly that it is not sent yet" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    assert d.waiting_words() == ""
+    t.later = true
+    type_all(mut d, "two")
+    pause(mut d, mut t)
+    second(mut d, mut t)
+    assert d.kept() && d.waiting_words() == NOT_SENT
+    // It is said small in the corner, and is no message that comes and goes.
+    assert d.editor.says == ""
+    t.later = false
+    second(mut d, mut t)
+    assert d.waiting_words() == ""
 }

@@ -158,7 +158,8 @@ impl World {
     /// The desk, started.
     pub fn desk(&self) -> Desk {
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.at("desk.log")).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_erle-desk"))
+        // Cargo says where the desk is to a test, and not to the example that serves a world.
+        let mut child = Command::new(option_env!("CARGO_BIN_EXE_erle-desk").expect("only a test starts the desk"))
             .env_clear()
             .env("HOME", self.at("home"))
             .env("XDG_CONFIG_HOME", self.at("home/config"))
