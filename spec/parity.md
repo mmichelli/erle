@@ -17,7 +17,7 @@ State: **no** not started, **try** works in the try and has no test, **green** i
 | 2 | What was written elsewhere comes on the page, around the caret | `NobodyOverwritten` | try |
 | 3 | Speaking into the note at the caret, kept until the service has heard it | `SaidIsKept`, `HeardOnce`, `SaidWhereAsked` | no |
 | 4 | The laptop out of reach: what is not sent yet, and that it says so | `InTheEnd` | no |
-| 5 | Marks, their reasons, "Which one?", who did it, other words | Penpal's promises 2, 3, 4, 7 | green in Penpal; to run here |
+| 5 | Marks, their reasons, "Which one?" with the drawings and meanings, the cause of a mistake, who did it, other words | Penpal's promises 2, 3, 4, 7 | green in Penpal; to run here |
 | 6 | Fix all, one Undo | Penpal's promises 5, 6 | green in Penpal; to run here |
 | 7 | What was found, as a list by kind | | try |
 | 8 | Changes, and taking each back | Penpal's promise 8 | green in Penpal; to run here |

@@ -106,7 +106,8 @@ at the same moment. There the service keeps both, one after the other, and a per
 
 ## What it has to do
 
-As Penpal's editor: marks and their reasons, "Which one?", who did it, other words, fix all, what
+As Penpal's editor, and looking as it does: marks and their reasons, "Which one?" with the drawings
+and meanings side by side, the cards with the cause of a mistake, who did it, other words, fix all, what
 was found, changes and taking them back, find and replace, text size, light and dark, read aloud,
 your dictionary, worth remembering.
 
