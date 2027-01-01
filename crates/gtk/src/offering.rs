@@ -23,8 +23,8 @@ pub struct Offer {
     pub slip: Option<Slip>,
     /// The checker knows that the first offer was meant.
     pub sure: bool,
-    /// For a word that can be right, the words it stands between. It is right there and not
-    /// everywhere, so that is what is remembered when it is kept.
+    /// The word with the one before it and the one after, which is what is remembered when it is
+    /// kept: it is right there, and not everywhere.
     pub around: String,
     /// It answers what the writer asked.
     pub asked: bool,
@@ -33,10 +33,10 @@ pub struct Offer {
 }
 
 impl Offer {
-    /// What is remembered when the writer keeps what the checker found: the word, or a word that
-    /// can be right where it stands.
-    fn kept(&self) -> &str {
-        if self.slip == Some(Slip::Doubt) { &self.around } else { &self.was }
+    /// Whether the writer who keeps it says so for the whole document: that it is a word, or how
+    /// it is written. "Their" is right in one place and wrong in the next.
+    fn everywhere(&self) -> bool {
+        matches!(self.slip, Some(Slip::Spelling | Slip::Yours))
     }
 
     /// The same offer, wherever on the page it stands now.
@@ -199,7 +199,7 @@ impl Offering {
 
     /// Whether the writer said to keep these words.
     pub fn mine(&self, found: &Offer) -> bool {
-        self.mine.contains(found.kept())
+        self.mine.contains(&found.around) || found.everywhere() && self.mine.contains(&found.was)
     }
 
     /// Whether something was written that the editor has not read.
@@ -251,7 +251,11 @@ impl Offering {
     pub fn keep(&mut self) {
         let Some((offer, _)) = self.shown.take() else { return };
         if offer.kind != Kind::Edited {
-            self.mine.insert(offer.kept().to_string());
+            // The model may call the same place something else than the dictionary did.
+            if offer.everywhere() {
+                self.mine.insert(offer.was);
+            }
+            self.mine.insert(offer.around);
         } else if offer.to.is_some() {
             self.editing.retain(|e| !(e.to.is_some() && e.was() == offer.was));
         } else {
@@ -336,7 +340,7 @@ mod tests {
     }
 
     fn found(start: usize, was: &str) -> Offer {
-        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, slip: Some(Slip::Spelling), sure: true, around: String::new(), asked: false, to: None }
+        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, slip: Some(Slip::Spelling), sure: true, around: around(was, 0, long(was)), asked: false, to: None }
     }
 
     /// A word that can be right, where it stands in `text`.
@@ -349,14 +353,29 @@ mod tests {
     fn a_word_kept_in_one_place_is_still_asked_about_in_another() {
         let text = "Put it over their now. We saw their over there.";
         let parts = [(0, text.to_string())];
-        let all = [12, 30].map(|start| doubt(text, 0, start, "their"));
+        for slip in [Slip::Doubt, Slip::Grammar, Slip::Marks] {
+            let all = [12, 30].map(|start| Offer { slip: Some(slip), ..doubt(text, 0, start, "their") });
+            let mut o = Offering::default();
+            assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0).unwrap().start, 12);
+            o.keep();
+            assert_eq!((o.mine(&all[0]), o.mine(&all[1])), (true, false));
+            assert_eq!(o.settle(&Page::new(text, &parts), &all, From::After(17), 0).unwrap().start, 30);
+            o.keep();
+            assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0), None);
+        }
+    }
+
+    #[test]
+    fn a_word_that_is_right_to_the_writer_is_right_everywhere() {
+        let text = "Nils Blix came. Then Blix left.";
+        let parts = [(0, text.to_string())];
+        let all = [5, 21].map(|start| Offer { slip: Some(Slip::Spelling), ..doubt(text, 0, start, "Blix") });
         let mut o = Offering::default();
-        assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0).unwrap().start, 12);
-        o.keep();
-        assert_eq!((o.mine(&all[0]), o.mine(&all[1])), (true, false));
-        assert_eq!(o.settle(&Page::new(text, &parts), &all, From::After(17), 0).unwrap().start, 30);
+        o.settle(&Page::new(text, &parts), &all, From::Cursor, 0);
         o.keep();
         assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0), None);
+        let grammar = all.map(|one| Offer { slip: Some(Slip::Grammar), ..one });
+        assert_eq!((o.mine(&grammar[0]), o.mine(&grammar[1])), (true, false), "where it was kept, whatever it is called");
     }
 
     #[test]

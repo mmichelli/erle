@@ -787,6 +787,8 @@ fn build(app: &adw::Application) {
     editor.set_visible(false);
     let others = tool(&tools, "Other words", Act::Others);
     others.set_sensitive(false);
+    // The writer goes on typing where they were.
+    others.set_focus_on_click(false);
     float.append(&tools);
     let bar = gtk::Button::builder().icon_name("open-menu-symbolic").build();
     bar.update_property(&[gtk::accessible::Property::Label("Actions")]);

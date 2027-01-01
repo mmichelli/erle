@@ -7,7 +7,7 @@ use crate::offering::long;
 use crate::page::Mark;
 use erle_writing::cause::{self, Lesson};
 use erle_writing::meanings::{self, Meaning};
-use erle_writing::others::{self, Sense};
+use erle_writing::others::{self, Put, Sense};
 use erle_writing::voice::{self, Passive};
 
 /// How many parts are looked through for what was done before the page shows what was found.
@@ -130,6 +130,13 @@ fn word_at(text: &str, place: usize) -> Option<(usize, usize)> {
 fn learnt(put_right: &[(String, String)], text: &str) -> Vec<Lesson> {
     let there: HashSet<String> = text.split(|c: char| !c.is_alphanumeric() && !"'’".contains(c)).map(str::to_lowercase).collect();
     cause::learnt(put_right.iter().filter(|(_, now)| there.contains(&now.to_lowercase())).map(|(was, now)| (was.as_str(), now.as_str())))
+}
+
+/// Another word in the place of `was`, if that still stands there. "A" in front of it becomes "an"
+/// where it has to.
+fn other(text: &str, start: usize, was: &str, word: &str) -> Option<Put> {
+    let end = start + long(was);
+    (view::cut(text, start, end) == was).then(|| others::put(text, start, end, word))
 }
 
 /// Signs that say how words look. They would be lost if the sentence were put together anew.
@@ -389,7 +396,7 @@ impl Ui {
                 let button = gtk::Button::with_label(word);
                 button.add_css_class("chip");
                 let (was, word) = (was.to_string(), word.clone());
-                self.on_card(&button, move |on| on.put(start, &was, &word));
+                self.on_card(&button, move |on| on.put(other(&on.sheet.text(), start, &was, &word)));
                 button
             }).collect();
             rows(&group, &words, room);
@@ -418,16 +425,14 @@ impl Ui {
         }
     }
 
-    /// Other words at a place, if what was there when they were offered still is. It is one change,
-    /// which undo takes back.
-    fn put(self: &Rc<Self>, start: usize, was: &str, new: &str) {
-        let end = start + long(was);
-        let stands = view::cut(&self.sheet.text(), start, end) == was;
+    /// Put it on the page, if what it was about still stands. It is one change, which undo takes
+    /// back.
+    fn put(self: &Rc<Self>, put: Option<Put>) {
         self.shut();
         self.sheet.view.grab_focus();
-        if stands {
-            self.sheet.swap(start, end, new);
-            self.after(start + long(new));
+        if let Some(Put { start, end, text }) = put {
+            self.sheet.swap(start, end, &text);
+            self.after(start + long(&text));
         } else {
             self.check();
         }
@@ -440,7 +445,8 @@ impl Ui {
             _ => None,
         };
         if let Some((start, was, new)) = turned {
-            self.put(start, &was, &new);
+            let end = start + long(&was);
+            self.put((view::cut(&self.sheet.text(), start, end) == was).then_some(Put { start, end, text: new }));
         }
     }
 
@@ -661,6 +667,15 @@ mod tests {
         assert_eq!([at(8), at(19), at(90)], [None; 3]);
         assert_eq!(word_at("🫐 blåbær", 2), Some((2, 8)));
         assert_eq!(word_at("", 0), None);
+    }
+
+    #[test]
+    fn another_word_brings_the_small_word_before_it_along_as_one_change() {
+        let text = "🫐 It was a big day.";
+        let put = other(text, 11, "big", "important").unwrap();
+        assert_eq!(view::cut(text, 0, put.start) + &put.text + &view::cut(text, put.end, usize::MAX), "🫐 It was an important day.");
+        assert_eq!(other(text, 11, "big", "major"), Some(Put { start: 11, end: 14, text: "major".into() }));
+        assert_eq!(other("🫐 It was a bad day.", 11, "big", "important"), None, "it is another word now");
     }
 
     #[test]

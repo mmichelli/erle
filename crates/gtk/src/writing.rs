@@ -484,7 +484,7 @@ impl Ui {
                 let offering = self.offering.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
                     start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, slip: Some(f.kind), sure: f.sure,
-                    around: if f.kind == Slip::Doubt { around(text, f.start, f.end) } else { String::new() }, asked: false, to: None,
+                    around: around(text, f.start, f.end), asked: false, to: None,
                 })
                 // The word being typed is not finished yet.
                 .filter(|o| !offering.mine(o) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
