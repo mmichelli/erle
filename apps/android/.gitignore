@@ -6,3 +6,4 @@ build/
 app/src/main/jniLibs/
 .kotlin/
 app/src/main/assets/typing/
+app/src/main/assets/NOTICE*.md
