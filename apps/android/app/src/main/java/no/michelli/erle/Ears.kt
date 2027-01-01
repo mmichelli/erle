@@ -43,6 +43,10 @@ object Ears {
     @Volatile var busy = false
         private set
 
+    /** Why the last recording did not become words here, or null if it did. Of what was said, nothing is in it. */
+    @Volatile var why: String? = null
+        private set
+
     /** Told, on the main thread, when it begins and ends, and when what it can do is known. */
     val told = CopyOnWriteArraySet<() -> Unit>()
 
@@ -131,24 +135,41 @@ object Ears {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val app = c.applicationContext
         busy = true
+        why = null
         tell(app)
+        fun not(reason: String): String? { why = reason; return null }
         try {
-            val sound = Sound.of(voice) ?: return null
+            val sound = Sound.of(voice) ?: return not("Couldn’t read the recording")
             val (used, ready) = used(app) to known(app).ready
-            var tag = Tongues.first(used, ready, tells) ?: return null
+            var tag = Tongues.first(used, ready, tells) ?: return not("No language ready")
             var heard = Session(app, sound, tag).words() ?: return null
             val next = Tongues.next(used, ready, tag, heard.spoken)
             if (next is Tongues.Next.Again) {
                 tag = next.tag
                 heard = Session(app, sound, tag).words() ?: return null
-                if (Tongues.next(used, ready, tag, heard.spoken) != Tongues.Next.Keep) return null
-            } else if (next != Tongues.Next.Keep) return null
-            return Helper.said(app, heard.text, Shelf.spelled(app), Tongues.of(tag) == "en").ifBlank { null }
-        } catch (e: Exception) { return null } finally {
+                if (Tongues.next(used, ready, tag, heard.spoken) != Tongues.Next.Keep) return not(unsure(heard.spoken))
+            } else if (next != Tongues.Next.Keep) return not(unsure(heard.spoken))
+            return Helper.said(app, heard.text, Shelf.spelled(app), Tongues.of(tag) == "en").ifBlank { not("Heard no words") }
+        } catch (e: Exception) { return not("Stopped: ${e.javaClass.simpleName}") } finally {
             busy = false
             tell(app)
         }
     }
+
+    private fun unsure(spoken: Set<String>) = when (val one = spoken.distinctBy(Tongues::of).singleOrNull()) {
+        null -> "Couldn’t tell which language it was"
+        else -> "That was ${Tongues.short(one)}, which isn’t ready"
+    }
+
+    /** What Android calls the ways it can go wrong, as far as they say something. */
+    private fun wrong(error: Int) = when (error) {
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "The phone doesn’t have this language"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "The language isn’t on the phone yet"
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Heard no words"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "The phone’s speech may not listen"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "The phone’s speech was busy"
+        else -> "The phone’s speech stopped"
+    } + " ($error)"
 
     private class Words(val text: String, val spoken: Set<String>)
 
@@ -169,14 +190,22 @@ object Ears {
                         it.setRecognitionListener(this)
                         it.startListening(listening(read))
                     }
-                } catch (e: Exception) { end(true) }
+                } catch (e: Exception) { why = "Stopped: ${e.javaClass.simpleName}"; end(true) }
             }
             Thread { give(write) }.start()
             val inTime = over.await(sound.size / Sound.RATE + 30L, TimeUnit.SECONDS)
             val came = given
             ui.post { on?.cancel(); on?.destroy() }
             try { read.close() } catch (e: Exception) { }       // whoever still writes is stopped by it
-            return synchronized(this) { if (inTime && !failed && all(came, sound)) Words(parts.joinToString(" "), spoken.toSet()) else null }
+            return synchronized(this) {
+                when {
+                    !inTime -> why = "The phone’s speech didn’t answer"
+                    failed -> { }       // it has said why
+                    !all(came, sound) -> why = "The phone’s speech didn’t take all of the recording"
+                    else -> return Words(parts.joinToString(" "), spoken.toSet())
+                }
+                null
+            }
         }
 
         private fun listening(from: ParcelFileDescriptor) = intent(tag)
@@ -224,7 +253,7 @@ object Ears {
         override fun onSegmentResults(b: Bundle) = add(b)
         override fun onEndOfSegmentedSession() = end(false)
         override fun onResults(b: Bundle?) { if (parts.isEmpty()) add(b); end(false) }
-        override fun onError(error: Int) = end(true)
+        override fun onError(error: Int) { why = wrong(error); end(true) }
         override fun onLanguageDetection(b: Bundle) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
             val sure = b.getInt(SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL) >= SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT

@@ -28,6 +28,7 @@ class Able(private val on: Activity) {
         view.removeAllViews()
         row("Speech on this phone", 14f, Look.faint(on))
         for (line in lines(can, Build.VERSION.SDK_INT, Ears.used(on))) row(line, 17f, Look.ink(on))
+        if (can.onDevice) Ears.why?.let { row("Last time: $it", 17f, Look.ink(on)) }
         val get = offer(can, Ears.used(on)) ?: return
         row(if (asked) "Getting ${Tongues.short(get)}" else "Get ${Tongues.short(get)}", 17f, if (asked) Look.faint(on) else Look.ink(on)).apply {
             minHeight = Look.dp(on, 48f)
