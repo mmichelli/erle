@@ -20,7 +20,8 @@ class Later : JobService() {
         private const val JOB = 1
 
         fun wanted(c: Context, on: Boolean) {
-            val jobs = c.getSystemService(JobScheduler::class.java)
+            // Where Android has no jobs there is nothing to ask: what waits goes when the app is opened.
+            val jobs = c.getSystemService(JobScheduler::class.java) ?: return
             if (!on) { jobs.cancel(JOB); return }
             if (jobs.getPendingJob(JOB) != null) return
             jobs.schedule(JobInfo.Builder(JOB, ComponentName(c, Later::class.java))

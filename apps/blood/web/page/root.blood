@@ -1,7 +1,11 @@
 /// What the page calls. The names are the ones blood-dom.js expects, as in Penpal's `editor/editor.blood`.
 namespace page
 
-fn page_draw(p: Page, mut v: web.View<mix.EditorMsg>) { mix.editor_draw(p.editor, mut v) }
+/// Penpal's editor, and beside it what is Erle's own. Before the note is there it is the editor alone, as the page was sent.
+fn page_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
+    mix.editor_draw(p.editor, mut v)
+    p.own_draw(mut v)
+}
 
 @export("bw_open")
 pub fn bw_open(start: [u8]) -> u64 {

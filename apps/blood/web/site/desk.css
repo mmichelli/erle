@@ -1,0 +1,10 @@
+/* Where Erle's own buttons stand on Penpal's page. The shapes are Penpal's: its round button with a drawing, in the box
+   of its button for other words. No colour is said here: see erle.css. */
+#say { position: fixed; z-index: 2; right: max(12px, env(safe-area-inset-right)); bottom: calc(var(--foot, 0px) + max(12px, env(safe-area-inset-bottom))); display: flex; align-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+#say span { padding: 0 2px 0 14px; color: var(--soft); font-size: 15px; white-space: nowrap; }
+#say .icon { border-radius: 13px; }
+/* How loud it is: a ring that grows with the voice. */
+#say [aria-pressed=true] { box-shadow: 0 0 0 calc(2px + var(--loud, 0) * 8px) color-mix(in srgb, var(--ask) 24%, transparent); }
+/* Over what the page says, and not under it. */
+body:has(#toast) #say { bottom: calc(var(--foot, 0px) + 88px); }
+@media print { #say { display: none; } }

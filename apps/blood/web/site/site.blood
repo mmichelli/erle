@@ -53,7 +53,7 @@ fn build() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malf
     write_page(Page {
         file: "index.html", name: "page", title: "Erle"
         about: "A note of Erle's."
-        style: ["base.css", "editor.css", "erle.css"], hooks: ["voice.js", "write.js", "desk.js"]
+        style: ["base.css", "editor.css", "erle.css", "desk.css"], hooks: ["voice.js", "write.js", "desk.js"]
         reach: "connect-src data:; img-src data:"
         state: move start, html: w.render_html(.Resumable)
     })?

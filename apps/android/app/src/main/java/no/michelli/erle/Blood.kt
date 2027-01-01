@@ -24,6 +24,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowInsetsControllerCompat
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,7 +68,7 @@ class Blood : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         name = intent.getStringExtra(NAME)!!
-        desk = Lines(this) { line -> ui.post { say(line) } }
+        desk = Lines(this, mic = listens()) { line -> ui.post { say(line) } }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         page = WebView(this)
         page.setBackgroundColor(Look.page(this))
@@ -102,6 +103,32 @@ class Blood : AppCompatActivity() {
     /** A line for the page. */
     private fun say(line: String, heard: ((String) -> Unit)? = null) {
         if (!isDestroyed) page.evaluateJavascript("window.erleSaid?(erleSaid(${JSONObject.quote(line)}),1):0", heard)
+    }
+
+    /**
+     * What listens when the page's button for speaking is pressed: the recorder. Without leave to
+     * use the microphone Android is asked for it, and the page is told why nothing is heard yet.
+     *
+     * A debug build can be told to do without a microphone, for an emulator that has none: a file
+     * `stand-in` among the app's own, which reads `phone` (the phone's own speech hears one fixed
+     * sentence) or `later` (nobody hears, so it is kept). All but the microphone and the recogniser
+     * is then as on a phone.
+     */
+    private fun listens(): Listens {
+        val told = if (BuildConfig.DEBUG) try { File(filesDir, "stand-in").readText().trim() } catch (e: Exception) { null } else null
+        if (told != null) {
+            Shelf.ears = Shelf.Hearer({ told == "phone" }, { _, _ -> "the list goes out on friday" })
+            return StandIn().apply { level = 0.6f }
+        }
+        return object : Listens by Microphone {
+            override fun cannot(c: Context) = Microphone.cannot(c).also { if (!Mic.allowed(c)) ui.post { Mic.ask(this@Blood) } }
+        }
+    }
+
+    /** The microphone was allowed: the button is pressed again for whoever pressed it. Refused for good, the way to it is shown. */
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
+        super.onRequestPermissionsResult(code, perms, got)
+        if (Mic.allowed(this)) say("{\"key\": \"speak\"}") else Mic.refused(this)
     }
 
     /** Back closes what is open on the page, and then the page, which hands over what was typed first. A page that never came is closed here. */

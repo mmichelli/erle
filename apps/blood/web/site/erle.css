@@ -17,6 +17,6 @@
 /* What is chosen, and the shadow under what floats. */
 [aria-pressed=true], [aria-current=true] { background: light-dark(#D5E0F0, #2C405F) !important; }
 .panel, .find, .help, #toast, #state { box-shadow: 0 10px 32px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
-#near { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
+#near, #say { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
 @media (max-width: 760px) { #checks { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); } }
 #text::selection { background: light-dark(#D5E0F0, #2C405F); }

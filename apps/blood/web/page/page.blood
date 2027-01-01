@@ -36,6 +36,9 @@ pub struct Page {
     look: Vec<u64> = [1, 1, 1, 0, 0]
     looked: u64 = 0
     ticking: bool = false
+    /// Who wrote down what was last said, as the app told it, and for how many seconds more the page says so.
+    wrote: str = ""
+    wrote_for: u64 = 0
     /// What is still to be heard by the editor.
     todo: Vec<web.HostEvent> = []
     /// Orders for the page and lines for the app, in the order they were given.
@@ -249,6 +252,17 @@ fn Page.looks(mut p: Page, key: str, value: Option<u64>) {
 fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     // The phone's own key for going back closes what is open, the innermost first, and then the page.
     if erle.said(line, "key") == .Some("back") { return p.back(mut cmds) }
+    // The app presses the button for speaking: the microphone was just allowed.
+    if erle.said(line, "key") == .Some("speak") {
+        if p.seam.ear == .Off { p.speak() }
+        return false
+    }
+    // Who wrote down what was said. It answers no question, and the words themselves come in the note.
+    if erle.said(line, "heard") is .Some(who) {
+        p.wrote = who.clone()
+        p.wrote_for = SAID_FOR
+        return false
+    }
     if erle.number_in(line, "id") > erle.CHECKS {
         p.checked(p.checking.heard(line, p.editor))
         return false
@@ -273,6 +287,7 @@ fn Page.leave(mut p: Page) {
 /// Something from the page: the text box, a clock, or a line from the app.
 pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     let dirty = false
+    let own = p.own()
     match event {
         .Timeout(id) if id == BEGIN => {
             for one in std.mem.replace(mut p.early, []) { p.get(one.id, one.key) }
@@ -281,8 +296,11 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
         .Timeout(id) if id == TICK => {
             p.orders(p.seam.tick(p.text()))
             p.out.timeout(TICK, 1000)
+            if p.wrote_for > 0 { p.wrote_for -= 1 }
+            if p.wrote_for == 0 { p.wrote = "" }
         }
         .Port(port) if port.event == "desk" => dirty = p.desk_said(port.data, mut cmds)
+        .Port(port) if port.event == "erle" => p.pressed(port.data)
         // Which note this page is for, and a name that no other page ever had.
         .Port(port) if port.event == "note" => {
             let (seed, name) = first_line(port.data)
@@ -306,7 +324,7 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
         _ => p.todo.push(move event)
     }
     let ran = p.run(mut cmds)
-    dirty || ran
+    dirty || ran || p.own() != own
 }
 
 /// One page is one note, and the desk has the only copy of it. Penpal's own list of texts is not here: a text in it would
@@ -326,10 +344,11 @@ pub fn page_on(mut p: Page, move msg: mix.EditorMsg, ev: web.Event, mut cmds: we
         p.leave()
         return p.run(mut cmds)
     }
+    let own = p.own()
     let dirty = mix.editor_on(mut p.editor, msg, ev, mut cmds)
     // A key can ask for the list of texts too.
     if p.editor.panel == .Texts { p.editor.panel = .None }
     p.seam.settle(p.editor)
     let ran = p.run(mut cmds)
-    dirty || ran
+    dirty || ran || p.own() != own
 }

@@ -13,6 +13,8 @@ struct World {
     left: bool = false
     /// Something was to be kept in the browser.
     stored: bool = false
+    /// The last thing it heard made it draw itself again.
+    drew: bool = false
 }
 
 fn World.obey(mut w: World, cmds: web.Cmds<mix.EditorMsg>) {
@@ -35,9 +37,19 @@ fn World.obey(mut w: World, cmds: web.Cmds<mix.EditorMsg>) {
 
 fn World.hear(mut w: World, move event: web.HostEvent) {
     let cmds = web.Cmds.new<mix.EditorMsg>()
-    let _ = page_hear(mut w.page, move event, mut cmds)
+    w.drew = page_hear(mut w.page, move event, mut cmds)
     w.obey(cmds)
 }
+
+/// The page as the browser is given it.
+fn World.shows(w: World) -> str {
+    let v = web.View.new<mix.EditorMsg>()
+    page_draw(w.page, mut v)
+    v.render_html(.Static)
+}
+
+/// A press on one of Erle's own buttons.
+fn World.tap(mut w: World, what: str) { w.port("erle", what) }
 
 fn World.port(mut w: World, event: str, data: str) { w.hear(.Port(web.PortEvent { id: "text", event: event.clone(), data: data.clone() })) }
 
@@ -209,4 +221,78 @@ test "a note that is not there yet is an empty page, begun by writing in it" {
     w.write("First words")
     w.pause()
     assert w.wrote() == "{\"id\": 7, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
+}
+
+test "the button for speaking is there with the note: it starts the desk's hearing, stops it, and waits for the words" {
+    let none = World { page: Page.open("") }
+    assert !none.shows().contains("id=\"say\"")
+    let w = opened("One.\n\nTwo.\n")
+    assert w.shows().contains("id=\"say\"") && w.shows().contains("aria-label=\"Speak\"") && w.shows().contains("aria-pressed=\"false\"")
+    // The caret is in the second paragraph.
+    w.port("at", "8 8 0 text")
+    w.tap("speak")
+    assert w.last() == "{\"id\": 7, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"Two.\"}"
+    assert w.drew && w.shows().contains("aria-label=\"Stop\"") && w.shows().contains("aria-pressed=\"true\"")
+    w.port("desk", "{\"id\": 7, \"level\": 0.5}")
+    assert w.drew && w.shows().contains("data-loud=\"50\"")
+    w.tap("speak")
+    assert w.last() == "{\"id\": 8, \"hear\": \"stop\"}"
+    assert w.drew && w.shows().contains("aria-label=\"Writing it down\"") && w.shows().contains("aria-disabled=\"true\"")
+    // A press while it waits asks nothing more.
+    let asked = w.lines.len()
+    w.tap("speak")
+    assert w.lines.len() == asked
+    // The page puts nothing in by itself: the words come in the note, and only there.
+    assert w.orders.is_empty() && w.box == "One.\n\nTwo.\n"
+    w.port("desk", "{\"heard\": \"phone\"}")
+    w.port("desk", "{\"id\": 8, \"text\": \"One.\\n\\nTwo.\\n\\nthe list goes out on friday\\n\", \"stamp\": 3}")
+    assert w.orders.len() == 1
+    w.put()
+    assert w.box == "One.\n\nTwo.\n\nthe list goes out on friday\n"
+    // Who wrote it down is said quietly, for a moment.
+    assert w.shows().contains("aria-label=\"Speak\"") && w.shows().contains("Written down on this phone")
+    for _ in 0..5 { w.hear(.Timeout(TICK)) }
+    assert !w.shows().contains("Written down")
+}
+
+test "typing goes on while it listens, and what was said comes once, where the desk put it" {
+    let w = opened("One.\n\nTwo.\n")
+    w.tap("speak")
+    assert w.last().contains("\"hear\": \"start\"") && w.last().contains("\"near\": \"One.\"")
+    w.write("One.\n\nTwo, typed meanwhile.\n")
+    w.pause()
+    assert w.last() == "{\"id\": 8, \"write\": \"Plan\", \"was\": \"One.\\n\\nTwo.\\n\", \"now\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"once\": \"typed-seed-1\"}"
+    w.port("desk", "{\"id\": 8, \"text\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": null}")
+    assert w.shows().contains("aria-label=\"Stop\"")
+    w.tap("speak")
+    assert w.last() == "{\"id\": 9, \"hear\": \"stop\"}"
+    w.port("desk", "{\"heard\": \"laptop\"}")
+    w.port("desk", "{\"id\": 9, \"text\": \"One.\\n\\nthe list goes out on friday\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": 4}")
+    w.put()
+    assert w.box == "One.\n\nthe list goes out on friday\n\nTwo, typed meanwhile.\n" && w.shows().contains("Written down on your laptop")
+    // It is the note's, and is not handed back as if somebody typed it.
+    let before = w.lines.len()
+    w.pause()
+    w.hear(.Timeout(TICK))
+    for i in before..w.lines.len() { assert !w.lines[i].contains("\"write\"") }
+}
+
+test "when it cannot listen the page says why in one line, the app can press the button, and what nobody heard yet is said to be kept" {
+    let w = opened("One.\n")
+    w.tap("speak")
+    w.port("desk", "{\"id\": 7, \"error\": \"no microphone\", \"say\": \"Erle needs the microphone first\"}")
+    assert w.page.editor.says == "Erle needs the microphone first" && w.shows().contains("aria-label=\"Speak\"")
+    // The microphone was allowed: the app presses it.
+    w.port("desk", "{\"key\": \"speak\"}")
+    assert w.last() == "{\"id\": 8, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"One.\"}"
+    // While it listens the button stays, whatever of Penpal's is opened. When it does not, it stands back for that.
+    w.press(.Open(.Look))
+    assert w.shows().contains("aria-label=\"Stop\"")
+    w.tap("speak")
+    w.port("desk", "{\"id\": 9, \"later\": true}")
+    assert w.page.editor.says.contains("kept") && !w.shows().contains("Written down")
+    // The panel is still open.
+    assert erle.brain_open(w.page.editor) && !w.shows().contains("id=\"say\"")
+    w.press(.Close)
+    assert w.shows().contains("aria-label=\"Speak\"")
 }

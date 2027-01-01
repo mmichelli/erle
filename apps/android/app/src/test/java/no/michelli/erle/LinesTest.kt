@@ -38,25 +38,29 @@ import org.junit.Test
  *    does what that does ([Shelf.sendNow]) while it waits in `reads`.
  *  - a sentence to show (`say`) is the phone's own where the laptop was not reached, and apostrophes
  *    are curly on a phone. The codes are the same.
+ *  - the microphone is a stand-in ([StandIn]): nothing is recorded, and what it hands over is kept
+ *    and sent as a recording is. The file's ears are the laptop's. The phone's own speech is a
+ *    stand-in too, and is off in the file's cases: a phone without the language.
+ *  - `ears back`: the phone does not send a recording that could not be read again at once, but
+ *    after twenty seconds. The test moves the phone's clock.
  *
  * [NOT_TRIED] has the cases that are not tried, each with why. A case in the file that is neither
  * tried nor there fails.
  */
 class LinesTest {
     companion object {
-        /** Asked by no page on the phone: the list of notes is the app's own screen, and speaking needs a microphone. */
-        val NOT_ASKED = setOf("notes", "find", "new", "back", "hear")
+        /** Asked by no page on the phone: the list of notes is the app's own screen, and the phone has no way back a version. */
+        val NOT_ASKED = setOf("notes", "find", "new", "back")
+
+        /** What the recogniser hears, whatever is recorded. */
+        const val HEARD = "the list goes out on friday"
 
         val NOT_TRIED = mapOf(
             "the list, and asked again only what changed" to "the list of notes is the app's own screen (Home), which asks the shelf",
             "find or create" to "finding is the app's own screen (Home)",
             "a new one, from a template, in a folder" to "a new note is made on the app's own screen, and the phone has no templates",
             "a name that is taken" to "a new note is made on the app's own screen",
-            "speaking into the page" to "needs a microphone, and the recorder is a service that only Android starts",
-            "what is said goes where speaking began, and what was typed meanwhile stays" to "needs a microphone",
-            "speaking when nothing can hear" to "needs a microphone",
-            "speaking while the service is away" to "needs a microphone",
-            "back a version: what was said is taken back, and typing is not" to "needs a microphone, and the phone has no way back a version",
+            "back a version: what was said is taken back, and typing is not" to "the phone has no way back a version",
         )
 
         private fun file(): File = generateSequence(File("").absoluteFile) { it.parentFile }
@@ -128,6 +132,15 @@ class LinesTest {
     private var changes = 0L
     @Volatile private var away = false
     @Volatile private var editor = true
+    /** The laptop can hear a recording. */
+    @Volatile private var ears = true
+    /** So many answers are lost on the way back: what was asked is done, and the phone is not told. */
+    @Volatile private var lost = 0
+    /** The answer to the next recording is lost. */
+    @Volatile private var losing = false
+
+    /** How many recordings came. */
+    @Volatile private var says = 0
 
     private fun put(name: String, text: String?) = synchronized(notes) {
         changes += 1
@@ -136,10 +149,21 @@ class LinesTest {
 
     private fun note(name: String) = synchronized(notes) { notes[name]?.text }
 
-    private val laptop = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1")).also { door ->
+    private fun door(port: Int) = ServerSocket().also { door ->
+        door.reuseAddress = true
+        door.bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 20)
         Thread {
             try { while (true) door.accept().use { call -> try { answer(call) } catch (e: Exception) { /* hung up */ } } } catch (e: Exception) { /* closed */ }
         }.apply { isDaemon = true }.start()
+    }
+
+    private var laptop = door(0)
+
+    /** Out of reach: nothing is there to knock on. And in reach again, at the same address. */
+    private fun reach(on: Boolean) {
+        val port = laptop.localPort
+        laptop.close()
+        if (on) laptop = door(port)
     }
 
     private class No(val code: Int, val error: String, val say: String? = null) : Exception()
@@ -148,7 +172,9 @@ class LinesTest {
         // Nothing answers where the service was: whoever asks is hung up on.
         if (away) return
         val read = call.getInputStream().buffered()
-        val head = generateSequence { generateSequence { read.read().toChar() }.takeWhile { it != '\n' }.joinToString("").trim() }.takeWhile { it.isNotEmpty() }.toList()
+        val head = generateSequence { generateSequence { read.read() }.takeWhile { it >= 0 && it != '\n'.code }.map { it.toChar() }.joinToString("").trim() }.takeWhile { it.isNotEmpty() }.toList()
+        // Only a knock, to see whether somebody is in.
+        if (head.isEmpty()) return
         val long = head.first { it.startsWith("Content-Length:", ignoreCase = true) }.substringAfter(':').trim().toInt()
         val said = String(read.readNBytes(long))
         val (path, query) = head[0].split(' ')[1].let { it.substringBefore('?') to it.substringAfter('?', "") }
@@ -157,6 +183,7 @@ class LinesTest {
         } catch (no: No) {
             no.code to JSONObject().put("error", no.error).apply { if (no.say != null) put("say", no.say) }
         }
+        if (lost > 0) { lost -= 1; return }
         val bytes = body.toString().toByteArray()
         call.getOutputStream().apply { write("HTTP/1.1 $code Said\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray()); write(bytes); flush() }
     }
@@ -166,8 +193,13 @@ class LinesTest {
         fun named(): String = body.getString("name").also { name ->
             if (name.isBlank() || name.split('/').any { it.isBlank() || it.startsWith(".") }) throw No(400, "name", "That can't be a note's name")
         }
-        fun whole(name: String) = notes[name]?.let { JSONObject().put("name", name).put("note", it.text).put("stamp", it.stamp).put("blocks", JSONArray()) }
-            ?: throw No(404, "not there", "It's no longer there")
+        fun parts(text: String) = text.trim('\n').split(Regex("\n{2,}")).filter { it.isNotBlank() }
+        // A part has a number of its own, which stays when others come before it.
+        fun id(part: String) = part.hashCode() and 0xffffff
+        fun whole(name: String) = notes[name]?.let { note ->
+            JSONObject().put("name", name).put("note", note.text).put("stamp", note.stamp)
+                .put("blocks", JSONArray(parts(note.text).map { JSONObject().put("id", id(it)).put("text", it) }))
+        } ?: throw No(404, "not there", "It's no longer there")
         when (path) {
             "/docs" -> {
                 val state = "s$changes"
@@ -188,6 +220,25 @@ class LinesTest {
                     body.optBoolean("together") -> put(name, Sheet.both(was, now, stands))
                     else -> return JSONObject().put("name", name).put("changed", stands)
                 }
+                whole(name)
+            }
+            "/doc/new" -> {
+                val name = named()
+                if (name in notes) throw No(409, "taken")
+                put(name, "")
+                whole(name)
+            }
+            // What was said, as a part of its own after the part `after`, or last. Whatever is recorded, it hears one thing.
+            "/doc/say" -> {
+                val name = java.net.URLDecoder.decode(asked.getValue("name"), "UTF-8")
+                says += 1
+                val stands = notes[name]?.text ?: throw No(404, "not there", "It's no longer there")
+                if (!ears) throw No(503, "not heard")
+                if (!taken.add(asked.getValue("once"))) return JSONObject().put("already", true)
+                val all = parts(stands)
+                val at = asked["after"]?.toInt()?.let { after -> all.indexOfLast { id(it) == after } + 1 }?.takeIf { it > 0 } ?: all.size
+                put(name, (all.take(at) + HEARD + all.drop(at)).joinToString("\n\n") + "\n")
+                if (losing) { losing = false; lost = 1 }
                 whole(name)
             }
             "/ask" -> when {
@@ -232,14 +283,22 @@ class LinesTest {
     // ── the desk ────────────────────────────────────────────────────────────
 
     private val said = LinkedBlockingQueue<JSONObject>()
-    private var desk = Lines(phone, ::check) { said.put(JSONObject(it)) }
+    private var mic = StandIn()
+    private var desk = Lines(phone, ::check, mic) { said.put(JSONObject(it)) }
     private var asked = 0
+    /** The number of the `hear` that is open, for the loudness that comes under it. */
+    private var hears: Any? = null
+
+    /** The phone's own speech: off, or it hears what the recogniser hears. */
+    private fun phoneHears(on: Boolean) { Shelf.ears = Shelf.Hearer({ on }, { _, _ -> HEARD }) }
 
     @After fun over() {
         laptop.close()
         helper?.destroy()
         disk.deleteRecursively()
         Shelf.forget()
+        Shelf.ears = Shelf.Hearer(Ears::able, Ears::hear)
+        android.os.SystemClock.now = 0
     }
 
     /** A new world: an empty folder, the service running on it, and a desk that keeps nothing. */
@@ -255,6 +314,9 @@ class LinesTest {
         synchronized(notes) { notes.clear(); taken.clear(); changes += 1 }
         away = false
         editor = true
+        ears = true
+        lost = 0
+        phoneHears(false)
         again()
     }
 
@@ -262,7 +324,19 @@ class LinesTest {
     private fun again() {
         Shelf.forget()
         said.clear()
-        desk = Lines(phone, ::check) { said.put(JSONObject(it)) }
+        mic = StandIn()
+        desk = Lines(phone, ::check, mic) { said.put(JSONObject(it)) }
+    }
+
+    /** Somebody speaks: waited for until a loudness above 0 has come for the `hear` that is open. */
+    private fun speaks() {
+        mic.level = 0.5f
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < until) {
+            val a = said.poll(100, TimeUnit.MILLISECONDS) ?: continue
+            if (a.opt("id")?.toString() == hears.toString() && a.optDouble("level", 0.0) > 0) return
+        }
+        throw AssertionError("nothing said how loud it is")
     }
 
     /** The answer to one line. Other answers that come meanwhile are nobody's here. */
@@ -270,11 +344,12 @@ class LinesTest {
         val q = JSONObject(line)
         val mine = !q.has("id")
         if (mine) q.put("id", "t${++asked}")
+        if (q.optString("hear") == "start") hears = q.get("id")
         desk.ask(q.toString())
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (System.nanoTime() < until) {
             val a = said.poll(100, TimeUnit.MILLISECONDS) ?: continue
-            if (a.opt("id").toString() != q.get("id").toString()) continue
+            if (a.opt("id")?.toString() != q.get("id").toString()) continue
             if (mine) a.remove("id")
             return a
         }
@@ -323,6 +398,10 @@ class LinesTest {
                     "service away" -> away = true
                     "service back" -> away = false
                     "editor away" -> editor = false
+                    "ears away" -> ears = false
+                    // What the laptop could not read is sent again after twenty seconds: they are over.
+                    "ears back" -> { ears = true; android.os.SystemClock.now += 21_000 }
+                    "speaks" -> speaks()
                     "desk again" -> again()
                     else -> return wrong("this world cannot do that")
                 }
@@ -406,5 +485,120 @@ class LinesTest {
         world()
         desk.ask("not a line")
         assertEquals(0, ask("""{"nothing": "known"}""").length())
+    }
+
+    // ── speaking: who writes it down ────────────────────────────────────────
+
+    private val one = """{"hear": "start", "name": "Plan", "near": "One."}"""
+
+    /** The lines that were said to the page and answer no question: who wrote down what was said. */
+    private fun heardBy(): List<String> = said.filter { it.has("heard") }.map { it.getString("heard") }
+
+    private fun spoken(): JSONObject {
+        assertEquals(0.0, ask(one).getDouble("level"), 0.0)
+        speaks()
+        said.clear()
+        val heard = ArrayList<JSONObject>()
+        // The line that says who heard it comes before the answer, and is kept for looking at.
+        val q = JSONObject("""{"hear": "stop", "id": "stop"}""")
+        desk.ask(q.toString())
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (System.nanoTime() < until) {
+            val a = said.poll(100, TimeUnit.MILLISECONDS) ?: continue
+            if (a.opt("id") == "stop") { heard.forEach(said::put); return a.apply { remove("id") } }
+            if (a.has("heard")) heard += a
+        }
+        throw AssertionError("no answer to stop")
+    }
+
+    @Test fun `the laptop in reach and able to hear writes down what was said, after the paragraph, and the page is told who did`() {
+        world()
+        put("Plan", "One.\n\nTwo.\n")
+        ask("""{"read": "Plan"}""")
+        phoneHears(true)        // the phone could, and is not asked to
+        val answer = spoken()
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", answer.getString("text"))
+        assertEquals(listOf("laptop"), heardBy())
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", note("Plan"))
+        assertEquals("nothing is kept when it has landed", 0, Shelf.unheard(phone, "Plan"))
+    }
+
+    @Test fun `with the laptop out of reach the phone's own speech writes it down, and the laptop gets the words once when it is back`() {
+        world()
+        put("Plan", "One.\n\nTwo.\n")
+        ask("""{"read": "Plan"}""")
+        Shelf.settle(phone)
+        reach(false)
+        phoneHears(true)
+        val answer = spoken()
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", answer.getString("text"))
+        assertEquals(listOf("phone"), heardBy())
+        assertEquals("the laptop has not got it yet", "One.\n\nTwo.\n", note("Plan"))
+        reach(true)
+        assertTrue(note("Plan"), reads("Plan", "One.\n\n$HEARD\n\nTwo.\n"))
+        // Sent again and again, it is there once.
+        repeat(3) { CompletableFuture<Boolean>().also { over -> Shelf.sendNow(phone) { over.complete(it) } }.get(30, TimeUnit.SECONDS) }
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", note("Plan"))
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", ask("""{"read": "Plan"}""").getString("text"))
+    }
+
+    @Test fun `when neither can hear it is kept and said to be later, and is in the note once when the laptop can`() {
+        world()
+        put("Plan", "One.\n\nTwo.\n")
+        ask("""{"read": "Plan"}""")
+        Shelf.settle(phone)
+        reach(false)
+        val answer = spoken()
+        assertTrue("$answer", answer.optBoolean("later") && answer.length() == 1)
+        assertEquals(emptyList<String>(), heardBy())
+        assertEquals(1, Shelf.unheard(phone, "Plan"))
+        // Typed meanwhile, on the phone.
+        ask("""{"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One.\n\nTwo, typed meanwhile.\n", "once": "typed-later-1"}""".replace("\n", "\\n"))
+        // The app is killed: the recording is on the disk.
+        again()
+        assertEquals(1, Shelf.unheard(phone, "Plan"))
+        reach(true)
+        assertTrue(note("Plan"), reads("Plan", "One.\n\n$HEARD\n\nTwo, typed meanwhile.\n"))
+        assertEquals(0, Shelf.unheard(phone, "Plan"))
+    }
+
+    @Test fun `a recording that is sent twice, because the answer was lost, is in the note once`() {
+        world()
+        put("Plan", "One.\n\nTwo.\n")
+        ask("""{"read": "Plan"}""")
+        // The laptop hears it and writes it down, and its answer never comes.
+        losing = true
+        phoneHears(true)        // the phone has words for nothing that went out: only the laptop knows what became of it
+        val answer = spoken()
+        assertEquals("it went out twice", 2, says)
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", note("Plan"))
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", answer.getString("text"))
+        assertEquals(listOf("laptop"), heardBy())
+        assertEquals(0, Shelf.unheard(phone, "Plan"))
+        // And whatever is sent after that changes nothing.
+        CompletableFuture<Boolean>().also { over -> Shelf.sendNow(phone) { over.complete(it) } }.get(30, TimeUnit.SECONDS)
+        assertEquals("One.\n\n$HEARD\n\nTwo.\n", note("Plan"))
+    }
+
+    @Test fun `without the microphone, or with nobody to hear, it says why and records nothing`() {
+        world()
+        put("Plan", "One.\n")
+        ask("""{"read": "Plan"}""")
+        mic.why = "no microphone" to "Erle needs the microphone first"
+        val no = ask(one)
+        assertEquals("no microphone", no.getString("error"))
+        assertEquals("Erle needs the microphone first", no.getString("say"))
+        assertEquals("not listening", ask("""{"hear": "stop"}""").getString("error"))
+        assertEquals(0, Shelf.unheard(phone, "Plan"))
+    }
+
+    @Test fun `the page closes while it listens, and what was said until then is kept`() {
+        world()
+        put("Plan", "One.\n")
+        ask("""{"read": "Plan"}""")
+        ask(one)
+        speaks()
+        desk.close()
+        assertTrue(note("Plan"), reads("Plan", "One.\n\n$HEARD\n"))
     }
 }

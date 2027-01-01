@@ -16,7 +16,7 @@ Nothing is fetched. The build needs Blood 0.0.25 and blood-web where Penpal's ow
 | `../mix`, `../checker` | Penpal's editor and its rules, unchanged (see [../README.md](../README.md)) |
 | `../erle` | the seam; `checking.blood` turns what the editor asks its checker into Erle's lines and back |
 | `page/` | the two joined for a browser: what the editor would keep in the browser or ask a worker is asked of the app |
-| `site/` | Penpal's page, copied; `desk.js` and `erle.css` are Erle's |
+| `site/` | Penpal's page, copied; `desk.js`, `erle.css` and `desk.css` are Erle's |
 | `vendor/blood-web/` | blood-web's script for the browser, unchanged, with its licence |
 
 The words with their drawings are Erle's own list, `crates/writing/src/meanings.txt`, and the letters are
@@ -32,6 +32,19 @@ One function out and one in, and what goes through them is a line of `spec/desk-
 The app also puts `window.erleNote = [seed, name]` in the page before it loads: the note's name, and a name no
 other page had, for `once`. `{"key": "back"}` said to the page is the phone's Back: it closes what is open, and
 when nothing is, the page hands over what was typed and closes itself (`window.close()`).
+
+Two more lines answer no question, and are not in `spec/desk-lines.txt`. `{"key": "speak"}` presses the button for
+speaking (the microphone was just allowed). `{"heard": "laptop"}` or `"phone"` says who wrote down what was said, just
+before the answer to `hear` `stop` that has the note.
+
+## Erle's own buttons
+
+Penpal's editor draws itself (`mix`), and is not changed. What is Erle's own is drawn beside it in `page/own.blood`, from
+the parts Penpal's page has: its round button with a drawing, in the box of its button for other words. Such a button
+carries a word (`data-erle`), and a press tells the page that word. `site/desk.css` says where they stand, and no colour.
+
+The button for speaking is at the foot, by the thumb and over the keyboard. It starts and stops the seam's `hear`. What
+was said is never put in by the page: it comes in the note.
 
 The checker is not in the page. `check`, `turn`, `others` and `names` are lines, with numbers from 1000000000 up
 so that their answers are not taken for the seam's. A line of the note is asked about once.
@@ -69,4 +82,4 @@ values, light and dark. `build.sh` stops if a colour there is not in `design/tok
 
 Said in [spec/parity.md](../../../spec/parity.md). In short: Penpal's own list of texts, files and printing are
 closed (the button for texts goes back to Erle's notes); the writer's own words and what was chosen to be left alone
-last only as long as the page is open; there is no button for speaking or for the AI editor, though the seam has both.
+last only as long as the page is open; there is no button for the AI editor, though the seam has it.

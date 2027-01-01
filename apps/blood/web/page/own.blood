@@ -1,0 +1,92 @@
+/// Erle's own on Penpal's page, drawn beside the editor from the parts Penpal's page is made of: its round button with a
+/// drawing, and the box of its button for other words. A press on one of them comes back as the word in `data-erle`.
+namespace page
+
+const MIC: str = "M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v3.5"
+/// As Penpal's button to stop reading aloud.
+const STOP: str = "M8 5.5h8a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H8A2.5 2.5 0 0 1 5.5 16V8A2.5 2.5 0 0 1 8 5.5z"
+const DOTS: str = "M5 12h.01M12 12h.01M19 12h.01"
+/// How many seconds it says who wrote down what was said.
+const SAID_FOR: u64 = 4
+
+fn drawn(mut v: web.View<mix.EditorMsg>, path: str) {
+    v.svg_el("svg", { v =>
+        v.attr("viewBox", "0 0 24 24")
+        v.aria_hidden()
+        v.svg_el("path", { v => v.attr("d", path) })
+    })
+}
+
+/// What it says of who wrote it down. The app tells which: the laptop, or the phone's own speech.
+fn wrote_words(who: str) -> str {
+    match who {
+        "phone" => "Written down on this phone"
+        "laptop" => "Written down on your laptop"
+        _ => ""
+    }
+}
+
+/// The button for speaking, at the foot by the thumb. It stands back while something of Penpal's is open, but never
+/// while it listens: then it is the only way to stop.
+fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
+    let ear = p.seam.ear
+    if ear == .Off && erle.brain_open(p.editor) { return }
+    let (name, path) = match ear {
+        .Off => ("Speak", MIC)
+        .On(_) => ("Stop", STOP)
+        .Ending(_) => ("Writing it down", DOTS)
+    }
+    v.div { v =>
+        v.id("say")
+        v.key("say")
+        if ear == .Off && !wrote_words(p.wrote).is_empty() {
+            v.span { v =>
+                v.role("status")
+                v.text(wrote_words(p.wrote))
+            }
+        }
+        v.button { v =>
+            v.type_attr("button")
+            v.class("icon")
+            v.aria_label(name)
+            v.title_attr(name)
+            v.aria("pressed", if ear is .On(_) { "true" } else { "false" })
+            if ear is .Ending(_) { v.aria("disabled", "true") }
+            v.data("erle", "speak")
+            v.data("loud", "${p.seam.level}")
+            v.hook("say")
+            drawn(mut v, path)
+        }
+    }
+}
+
+/// All of Erle's own. Nothing of it is there before the note is.
+fn Page.own_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
+    if !p.begun { return }
+    p.say_draw(mut v)
+}
+
+/// What of Erle's own is drawn, in short: when this reads otherwise the page is drawn again.
+fn Page.own(p: Page) -> str {
+    let ear = match p.seam.ear {
+        .Off => "off"
+        .On(_) => "on"
+        .Ending(_) => "ending"
+    }
+    "${p.begun} $ear ${p.seam.level} ${p.wrote} ${erle.brain_open(p.editor)}"
+}
+
+/// The key for speaking: it begins at the paragraph the caret is in, or it ends.
+fn Page.speak(mut p: Page) {
+    let text = p.text()
+    p.wrote = ""
+    p.orders(p.seam.speak(text, mix.byte_at(text, p.editor.caret)))
+}
+
+/// One of Erle's own buttons was pressed.
+fn Page.pressed(mut p: Page, what: str) {
+    match what {
+        "speak" => p.speak()
+        _ => ()
+    }
+}

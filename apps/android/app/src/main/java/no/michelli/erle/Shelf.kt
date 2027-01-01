@@ -131,11 +131,25 @@ object Shelf {
 
     private fun voices(c: Context) = held(c).all()
 
+    /** The phone's own speech: whether it can turn what is said into words, and the words of one recording, or null. */
+    class Hearer(val able: (Context) -> Boolean, val hear: (Context, ByteArray) -> String?)
+
+    /** [Ears], but where a test or a phone without a microphone puts something in its place. */
+    @Volatile internal var ears = Hearer(Ears::able, Ears::hear)
+
     /** The phone turns into words what the laptop is not there for. They stand in the document as if typed. */
-    private fun hearHere(c: Context) = held(c).here({ Ears.able(c) }, { Desk.near(c) }, { Ears.hear(c, it) }) { voice, words ->
+    private fun hearHere(c: Context) = held(c).here({ ears.able(c) }, { Desk.near(c) }, { ears.hear(c, it) }) { voice, words ->
         synchronized(came) { came[voice.name] = words }
+        notes.remove(voice.name)?.let { by[it] = "phone" }
         tell()
     }
+
+    /** The note each recording of this run was said into, and who wrote down the last thing said into a note. */
+    private val notes = ConcurrentHashMap<String, String>()
+    private val by = ConcurrentHashMap<String, String>()
+
+    /** Who wrote down what was last said into this note, "laptop" or "phone", told once. Null if nobody has yet. */
+    fun heardBy(name: String): String? = by.remove(name)
 
     private val came = object : LinkedHashMap<String, String>() {
         override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 20
@@ -161,6 +175,7 @@ object Shelf {
         val file = File(dir(c, "said"), "%015d.ogg".format(moment()))
         put(beside(file), JSONObject().put("name", name).put("near", near).put("once", UUID.randomUUID().toString()).toString().toByteArray())
         put(file, voice)
+        notes[file.name] = name
         send(c)
         tell()
         return file
@@ -406,7 +421,7 @@ object Shelf {
         // If the answer is lost, only this tells later which part it became.
         if (!about.has("were")) put(beside(voice), about.put("were", blocks).toString().toByteArray())
         val host = Config.host(c)
-        val gone = { Ears.able(c) && !Reach.near(host, fresh = true) }
+        val gone = { ears.able(c) && !Reach.near(host, fresh = true) }
         var reply = held(c).send(voice) { unless(gone, 3000, Laptop.Reply.Failed(Hearing.GONE.why, reached = false)) { ask(c, into, voice.readBytes(), "application/octet-stream") } }
         val already = reply is Laptop.Reply.Body && JSONObject(reply.text).optBoolean("already")
         if (already) reply = ask(c, "/doc", JSONObject().put("name", name))
@@ -414,6 +429,7 @@ object Shelf {
         if (reply is Laptop.Reply.Body) {
             read(c, name, reply.text)
             follow(c, voice, about, if (already) about.getJSONArray("were") else blocks, JSONObject(reply.text).getJSONArray("blocks"))
+            notes.remove(voice.name)?.let { by[it] = "laptop" }
         }
         if (reply is Laptop.Reply.Body || nothing) { voice.delete(); beside(voice).delete() }
         if (reply is Laptop.Reply.Failed && reply.reached && !nothing) { rest = SystemClock.elapsedRealtime() + REST; unread = reply.why }
@@ -519,7 +535,9 @@ object Shelf {
         val app = c.applicationContext
         if (!Config.ready(app)) {
             alone(app)
-            return done(Laptop.Reply.Failed(Desk.ALONE, reached = false, sent = false))
+            // After what the phone itself is turning into words: then they are in the note.
+            line.execute { done(Laptop.Reply.Failed(Desk.ALONE, reached = false, sent = false)) }
+            return
         }
         line.execute {
             val failed = try {
@@ -545,6 +563,7 @@ object Shelf {
     @Synchronized internal fun forget() {
         sheets.clear(); unwritten.clear(); names = null; held = null; listed = null; there = null
         state = ""; stamps = emptyMap(); seen.clear(); trouble = null; missing = null; gone = null
+        rest = 0L; unread = null; notes.clear(); by.clear()
     }
 
     // ── small slips ─────────────────────────────────────────────────────────

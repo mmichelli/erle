@@ -24,9 +24,14 @@ import org.json.JSONTokener
  * The list of notes, finding and a new note are the app's own screen and are not answered here,
  * and the phone has no way back a version.
  *
+ * What is said is listened to by [mic], kept by the shelf, and written down by whoever can: the
+ * laptop when it is in reach and can hear, else the phone's own speech, and else it waits. The
+ * page is told which in a line of its own, `{"heard": "laptop"}` or `"phone"`, before the answer
+ * that has the note: the answer is as `spec/desk-lines.txt` has it.
+ *
  * [say] is told each answer, on whatever thread it was found on.
  */
-class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, private val say: (String) -> Unit) {
+class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, private val mic: Listens = Microphone, private val say: (String) -> Unit) {
     private val c = c.applicationContext
     private val checker = checker ?: { line, spelled -> Helper.answer(this.c, line, spelled) }
 
@@ -66,9 +71,10 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
         }
     }
 
-    /** The page is closed. What it was told stays on the shelf; an open microphone is the recorder's to end. */
+    /** The page is closed. What it was told stays on the shelf, and what was said until now is kept there too. */
     fun close() {
         level?.cancel(false)
+        hearing?.let { if (mic.hears(it)) mic.stop(c) }
         checks.shutdown(); editors.shutdown(); clock.shutdown()
     }
 
@@ -197,46 +203,58 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
     private var level: ScheduledFuture<*>? = null
 
     /**
-     * The recorder does the listening, and the shelf keeps what was said until it is in the note.
-     * `stop` is answered when the recorder has put it away: with the note, or with `later` while
-     * what was said still waits to be heard.
+     * [mic] does the listening, and the shelf keeps what was said until it is in the note.
+     * `stop` is answered when that is put away and the shelf has tried to send it: with the note,
+     * or with `later` while what was said still waits to be heard.
      */
     private fun hear(q: JSONObject, tell: (JSONObject) -> Unit) {
-        val idle = Recorder.state == Recorder.Companion.State.IDLE
         when (q.optString("hear")) {
             "start" -> {
                 val name = q.optString("name")
-                if (!idle) return tell(no("listening", "Erle is listening already"))
+                if (hearing != null || !mic.idle) return tell(no("listening", "Erle is listening already"))
                 if (!named(name)) return tell(no("name", "That can’t be a note’s name"))
-                if (!Recorder.ready(c)) return tell(no("no microphone", "Erle can’t hear on this phone yet"))
+                mic.cannot(c)?.let { (code, why) -> return tell(no(code, why)) }
                 hearing = name
-                Recorder.toggle(c, Recorder.Companion.Into(name, q.optString("near")))
+                mic.start(c, name, q.optString("near"))
                 tell(JSONObject().put("level", 0))
                 level?.cancel(false)
                 level = clock.scheduleAtFixedRate({
-                    if (Recorder.hears(name)) tell(JSONObject().put("level", Widget.level.toDouble().coerceIn(0.0, 1.0)))
+                    if (mic.hears(name)) tell(JSONObject().put("level", mic.level.toDouble().coerceIn(0.0, 1.0)))
                 }, 100, 100, TimeUnit.MILLISECONDS)
             }
             "stop" -> {
-                val name = hearing?.takeIf { Recorder.hears(it) } ?: return tell(no("not listening", "Erle isn’t listening"))
+                val name = hearing ?: return tell(no("not listening", "Erle isn’t listening"))
                 level?.cancel(false)
-                hearing = null
-                Recorder.toggle(c)
-                put(name, tell, 0)
+                stop(name, tell, 0)
             }
             else -> tell(JSONObject())
         }
     }
 
-    /** Waits for the recorder to put away what was said, and then for the shelf to send it. */
+    /** The microphone may not be open yet when the page asks it to stop: Android opens it a moment after it is asked to. */
+    private fun stop(name: String, tell: (JSONObject) -> Unit, waited: Int) {
+        if (!mic.hears(name) && !mic.idle && waited < OPENS) {
+            clock.schedule({ stop(name, tell, waited + 1) }, 100, TimeUnit.MILLISECONDS)
+            return
+        }
+        if (mic.hears(name)) mic.stop(c)
+        put(name, tell, 0)
+    }
+
+    /** Waits for what was said to be put away, and then for the shelf to send it, or to hear it here. */
     private fun put(name: String, tell: (JSONObject) -> Unit, waited: Int) {
-        if (Recorder.state != Recorder.Companion.State.IDLE && waited < PATIENCE) {
+        if (!mic.idle && waited < PATIENCE) {
             clock.schedule({ put(name, tell, waited + 1) }, 100, TimeUnit.MILLISECONDS)
             return
         }
+        hearing = null
         Shelf.readNow(c, name) {
             val sheet = Shelf.sheet(c, name)
-            tell(if (sheet == null || Shelf.unheard(c, name) > 0) JSONObject().put("later", true) else told(sheet))
+            val who = Shelf.heardBy(name)
+            if (sheet == null || Shelf.unheard(c, name) > 0) return@readNow tell(JSONObject().put("later", true))
+            // Who wrote it down, in a line that answers nothing: the page says it quietly.
+            if (who != null) say(JSONObject().put("heard", who).toString())
+            tell(told(sheet))
         }
     }
 
@@ -248,5 +266,7 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
         const val READS = 180_000
         /** Tenths of a second to wait for the recorder. */
         const val PATIENCE = 2200
+        /** And for the microphone to open. */
+        const val OPENS = 30
     }
 }
