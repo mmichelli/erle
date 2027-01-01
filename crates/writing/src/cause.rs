@@ -274,7 +274,9 @@ pub fn of(text: &str, found: &Found) -> Option<Cause> {
         return None;
     }
     let was: String = text.chars().skip(found.start).take(found.end - found.start).collect();
-    cause(&was, found.offers.first()?)
+    let right = found.offers.first()?;
+    // The question mark that comes with it is no letter of it.
+    cause(&was, if was.ends_with('?') { right } else { right.trim_end_matches('?') })
 }
 
 #[cfg(test)]
