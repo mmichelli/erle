@@ -16,4 +16,6 @@
     <color name="spelling">#A8201A</color>
     <color name="grammar">#BC7C00</color>
     <color name="marks">#6B4BB8</color>
+    <!-- Behind the sign on the home screen. -->
+    <color name="app_ground">#18233A</color>
 </resources>

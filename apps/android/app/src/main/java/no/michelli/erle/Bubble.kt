@@ -408,7 +408,7 @@ class Bubble : Service() {
         }
         strip = Strip(this, ::take, ::keep, ::someone) { field?.let { now -> undo?.let { undone(now, it) } } }
         strip.setOnTouchListener { _, e -> (e.actionMasked == MotionEvent.ACTION_OUTSIDE).also { if (it && fixing) { shut(); draw() } } }
-        quick = Quick(this, ::take, ::keep)
+        quick = Quick(this, ::take, ::keep, ::number)
         learnt = null
         review = Review(this, ::take, ::keep, ::turn, { other = null; pointed = it; draw() }, ::look, ::someone, ::undoAll, ::read)
         review.setOnTouchListener { _, e -> (e.actionMasked == MotionEvent.ACTION_OUTSIDE).also { if (it) ui.postDelayed(outside, 60) } }
@@ -522,14 +522,14 @@ class Bubble : Service() {
             else -> drop(strip)
         }
         val one = Quick.of(found).takeIf { above == Asking.Above.NUMBER && all == null && !fixing && !typing && !dragging }
-        if (one == null) drop(quick) else beside(one)
+        if (one == null) drop(quick) else beside(one, found.count { it.certain } > 1)
         if (more > 0) drop(waves) else underline(now, if (other == null) open else open + other!!, one ?: next.takeIf { fixing || all != null })
     }
 
     /** Beside the number, on the side with more room, and no lower: the field is there. */
-    private fun beside(find: Find) {
+    private fun beside(find: Find, all: Boolean) {
         val at = up[frame] ?: return
-        val wide = quick.offer(find)
+        val wide = quick.offer(find, all)
         val left = at.x + dp(AROUND)
         val right = left + dp(ACROSS)
         val x = if (screen.right - right >= left) right + dp(4f) else left - dp(4f) - wide

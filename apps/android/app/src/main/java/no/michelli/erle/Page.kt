@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -58,7 +59,7 @@ class Page : AppCompatActivity() {
     private lateinit var undo: View
     private lateinit var redo: View
     private lateinit var pencil: ImageButton
-    private lateinit var all: View
+    private lateinit var all: Button
     private lateinit var card: View
     private lateinit var note: Note
     private lateinit var panel: Panel
@@ -97,6 +98,9 @@ class Page : AppCompatActivity() {
 
     /** Somebody was writing when the card opened, and gets the keyboard back. */
     private var wrote = false
+
+    /** The card was closed or gone through, and does not open by itself again until the words are others. */
+    private var resting = false
 
     /** What has come since is about a page that is not like that any more. */
     private var turn = 0
@@ -402,6 +406,8 @@ class Page : AppCompatActivity() {
         marked = text
         finds = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
         val hidden = seen || ink.on || Recorder.hears(name)
+        // Nobody is writing: what the first one is, and why, is shown without a press.
+        if (!hidden && !opened && !resting && cursor < 0 && other == null && lessons.isEmpty() && finds.any { it.wrong }) { opened = true; after = 0 }
         val next = when {
             hidden -> null
             other != null -> other
@@ -413,7 +419,7 @@ class Page : AppCompatActivity() {
         }
         if (hidden) { other = null; lessons = emptyList() }
         val read = known.keys.containsAll(Finds.lines(text))
-        if (next == null && opened && (hidden || read)) { opened = false; if (!hidden) over() }
+        if (next == null && opened && (hidden || read)) { opened = false; if (!hidden) { resting = true; over() } }
         val whole = opened || other != null
         paper.mark(if (ink.on) emptyList() else finds, next)
         val same = next != null && next.was == on?.was && next.offers == on?.offers && next.to == on?.to && next.slip == on?.slip && whole == onWhole
@@ -430,7 +436,8 @@ class Page : AppCompatActivity() {
         // What is large has the room of the number too.
         number.visibility = if (hidden || wrong == 0 || large) View.GONE else View.VISIBLE
         pill.elevation = if (number.visibility == View.VISIBLE) Look.dp(this, 4f).toFloat() else 0f
-        all.visibility = if (!hidden && !large && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 1) View.VISIBLE else View.GONE
+        all.text = if (edits.isEmpty()) "Fix all" else "Take all"
+        all.visibility = if (!hidden && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 0) View.VISIBLE else View.GONE
         if (hidden) more = null
         says()
         place()
@@ -567,6 +574,7 @@ class Page : AppCompatActivity() {
     /** The card is closed, and nothing is answered. */
     private fun shut() {
         nothing()
+        resting = true
         opened = false
         after = 0
         again()
@@ -708,6 +716,7 @@ class Page : AppCompatActivity() {
         more = null
         other = other?.let { Finds.still(was, text, listOf(it)).firstOrNull() }
         if (showing) return
+        if (!accepting && !ours) resting = false
         if (!accepting) untouched = false
         if (!accepting && !ours) { opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
         undone.clear()
@@ -823,7 +832,7 @@ class Page : AppCompatActivity() {
             imageTintList = ColorStateList(arrayOf(on, intArrayOf()), intArrayOf(Look.onInk(context), Look.ink(context)))
             background = StateListDrawable().apply { addState(on, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Look.ink(context)) }) }
         }
-        all = Look.answer(this, "All", Look.ink(this)) { if (edits.isEmpty()) fixAll() else takeAll() }.apply { typeface = Typeface.create(typeface, Typeface.BOLD); visibility = View.GONE }
+        all = Look.loud(Button(this)).apply { setOnClickListener { if (edits.isEmpty()) fixAll() else takeAll() }; minWidth = 0; minimumWidth = 0; setPadding(dp(20f), 0, dp(20f), 0); visibility = View.GONE }
         scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = true
@@ -876,7 +885,7 @@ class Page : AppCompatActivity() {
             addView(pencil, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) })
             addView(redo, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) })
             addView(line, LinearLayout.LayoutParams(0, dp(48f), 1f))
-            addView(all, LinearLayout.LayoutParams(dp(60f), dp(48f)))
+            addView(all, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48f)))
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

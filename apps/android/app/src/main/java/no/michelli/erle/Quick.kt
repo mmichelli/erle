@@ -3,6 +3,7 @@ package no.michelli.erle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -12,10 +13,11 @@ import android.widget.TextView
 
 /** Beside the number: one fix, as it will read. One press and it is in the field, with the keyboard still there. */
 @SuppressLint("ViewConstructor")
-class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit) : LinearLayout(c) {
+class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit, all: () -> Unit) : LinearLayout(c) {
     private val why = Look.label(TextView(c), 13f, Look.faint(c))
     private val words = Look.label(TextView(c), 17f, Look.ink(c))
     private val answer = LinearLayout(c)
+    private val every = Look.answer(c, "Fix all", Look.ink(c), all).apply { typeface = Typeface.create(typeface, Typeface.BOLD); maxLines = 1 }
     private var on: Find? = null
 
     init {
@@ -26,7 +28,7 @@ class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit) : Li
             line.isSingleLine = true
             line.includeFontPadding = false
             line.ellipsize = TextUtils.TruncateAt.END
-            line.maxWidth = dp(200f)
+            line.maxWidth = dp(160f)
             answer.addView(line)
         }
         answer.orientation = VERTICAL
@@ -35,13 +37,15 @@ class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit) : Li
         answer.setPadding(dp(20f), 0, dp(4f), 0)
         answer.setOnClickListener { on?.let { take(it, it.offers[0]) } }
         addView(answer, LayoutParams(WRAP_CONTENT, dp(HIGH)))
+        addView(every, LayoutParams(WRAP_CONTENT, dp(HIGH)))
         addView(Look.sign(c, R.drawable.ic_close, "Dismiss") { on?.let(keep) }.apply { imageTintList = ColorStateList.valueOf(Look.faint(c)) },
             LayoutParams(dp(HIGH), dp(HIGH)))
     }
 
-    /** How wide it is with [find] in it. */
-    fun offer(find: Find): Int {
+    /** How wide it is with [find] in it, and with a press for [all] of them where there are more. */
+    fun offer(find: Find, all: Boolean): Int {
         on = find
+        every.visibility = if (all) VISIBLE else GONE
         why.text = reason(find)
         words.text = Look.lit(context, find.offers[0], find.lit, find.slip)
         answer.contentDescription = "Fix: ${find.offers[0]}"

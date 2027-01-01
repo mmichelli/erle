@@ -30,6 +30,9 @@ android {
         if (project.hasProperty("beside")) debug {
             applicationIdSuffix = ".beside"
             resValue("string", "app_name", "Erle Try")
+            resValue("color", "app_ground", "#B4235A")
+            // No number that the real one's releases are newer than: it is not replaced by one.
+            versionNameSuffix = "-try${project.property("beside")}"
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
