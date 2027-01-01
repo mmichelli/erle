@@ -92,4 +92,10 @@ class InserterTest {
         assertEquals("The path ", Inserter.spaced("is quiet", 0, 0, "The path"))
         assertEquals("The path", Inserter.spaced("", -1, -1, "The path"))
     }
+
+    @Test fun `the cursor goes after the word it was in, and else stays in its words`() {
+        // "I was runing over": runing is 6..12 and becomes seven letters.
+        assertEquals(listOf(3, 6, 13, 13, 18), listOf(3, 6, 8, 12, 17).map { Inserter.after(it, 6, 12, 7) })
+        assertEquals(0, Inserter.after(-1, 6, 12, 7))
+    }
 }

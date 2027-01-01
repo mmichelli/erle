@@ -107,4 +107,88 @@ class FindsTest {
         assertEquals(listOf("don't", "no", "which", "one"), reads(more))
         assertEquals(text, Finds.fixed(text, finds.filterNot { it.sure }).text)
     }
+
+    private val window = """{"found":[{"start":26,"end":32,"kind":"spelling","why":"Double the n before -ing","offers":["running"],"sure":true,"lit":[3]},
+        {"start":38,"end":43,"kind":"doubt","why":"Are you sure?","offers":["there"],"sure":true,"cards":[{"meaning":"in that place","example":"Over there.","drawing":"<svg/>"},null]}],
+        "passives":[{"start":2,"end":14,"at":[5,13],"asks":"Who broke it?","who":[{"name":"Anna","text":"Anna broke it."},{"name":"They","text":"They broke it."}]}]}"""
+    private val said = "\uD83D\uDE00 It was lost. Then I was runing over their."
+
+    @Test fun `a find has its reason, its meanings, and who may have done it`() {
+        val (who, slip, doubt) = Finds.answer(listOf(said), window).getValue(said).sortedBy { it.start }
+        assertEquals("It was lost.", who.was)
+        assertEquals("was lost", said.substring(who.from, who.until))
+        assertEquals(listOf("Anna", "They") to listOf("Anna broke it.", "They broke it."), who.who to who.offers)
+        assertEquals(listOf(3), slip.lit)
+        assertEquals(listOf(Card("in that place", "Over there.", "<svg/>"), null), doubt.cards)
+        assertEquals(listOf(false, true, true), listOf(who.wrong, slip.wrong, doubt.wrong))
+    }
+
+    @Test fun `a doubt and who did it are never put right with the others`() {
+        val fixed = Finds.fixed(said, Finds.answer(listOf(said), window).getValue(said))
+        assertEquals("\uD83D\uDE00 It was lost. Then I was running over their.", fixed.text)
+        assertEquals(listOf("runing"), fixed.words.map { it.mine })
+    }
+
+    @Test fun `a doubt that is kept is kept where it stands, and a misspelt name everywhere`() {
+        val text = "We sat over their. They lost their hats."
+        fun at(from: Int) = Find(from, from + 5, "their", listOf("there"), slip = Slip.DOUBT)
+        val known = mapOf(text to listOf(at(12), at(29)))
+        assertEquals(listOf(29), Finds.on(text, known, setOf(at(12).name(text))).map { it.start })
+        assertEquals("Ingrd", Find(0, 5, "Ingrd", listOf("Ingrid"), slip = Slip.SPELLING).name("Ingrd"))
+    }
+
+    @Test fun `who did it stands while something else is written, and not when its sentence changes`() {
+        val who = Finds.answer(listOf(said), window).getValue(said).first { it.slip == Slip.WHO }
+        val moved = Finds.still(said, "So. $said", listOf(who)).single()
+        assertEquals("was lost", "So. $said".substring(moved.from, moved.from + 8))
+        assertEquals(emptyList<Find>(), Finds.still(said, said.replace("lost", "los"), listOf(who)))
+    }
+
+    @Test fun `the one who is typed comes into the sentence, or it can't be turned`() {
+        val find = Find(4, 17, "\uD83D\uDE00 It was lost.", emptyList())
+        assertEquals("\uD83D\uDE00 Tom lost it.", Finds.turned(find, """{"start":2,"end":14,"text":"Tom lost it."}"""))
+        assertEquals(null, Finds.turned(find, "{}"))
+    }
+
+    @Test fun `other words are for the word that was pressed`() {
+        val text = "He's able to."
+        assertEquals(listOf(0..3, 5..8, 5..8, null), listOf(2, 5, 9, 13).map { Finds.word(text, it) })
+        val find = Finds.others(text, 5..8, 0, """{"senses":[{"says":"can do it","offers":["capable","fit"]},{"says":"","offers":[]}]}""")!!
+        assertEquals(Triple(5, 9, "able"), Triple(find.start, find.end, find.was))
+        assertEquals(listOf(Sense("can do it", listOf("capable", "fit"))), find.senses)
+        assertEquals("He's fit to.", Finds.taken(text, find, "fit", emptyList()).first)
+        assertEquals(null, Finds.others(text, 5..8, 0, """{"senses":[]}"""))
+    }
+
+    @Test fun `what is worth remembering has its letters`() {
+        assertEquals(listOf(Lesson("Double the letter", listOf("running" to listOf(2, 3)))),
+            Finds.lessons("""{"lessons":[{"name":"Double the letter","words":[{"word":"running","lit":[2,3,40]}]}]}"""))
+        assertEquals(emptyList<Lesson>(), Finds.lessons("{}"))
+    }
+
+    @Test fun `a sentence that is turned takes the words in it with it`() {
+        val text = "So. It was brokn. Yes teh end."
+        val fixed = Fixed(text).with(Find(11, 16, "brokn", listOf("broken")), "broken").with(Find(23, 26, "teh", listOf("the")), "the")
+        val turned = fixed.with(Find(4, 18, "It was broken.", listOf("Anna broke it."), slip = Slip.WHO), "Anna broke it.")
+        assertEquals("So. Anna broke it. Yes the end.", turned.text)
+        assertEquals(listOf("It was broken." to false, "teh" to true), turned.words.map { it.mine to it.slipped })
+        assertEquals("the", turned.text.substring(turned.words[1].start, turned.words[1].end))
+    }
+
+    @Test fun `a becomes an where the other word needs it`() {
+        val text = "Yes.\n\uD83D\uDE00 A big day."
+        val at = text.indexOf("big")
+        // Asked about the line alone, and counted in characters.
+        val find = Finds.others(text, at until at + 3, 5, """{"senses":[{"says":"","offers":["huge","important"],"puts":[{"start":4,"end":7,"text":"huge"},{"start":2,"end":7,"text":"An important"}]}]}""")!!
+        fun taken(offer: String) = find.with(offer).let { (now, put) -> Finds.taken(text, now, put, emptyList()).first }
+        assertEquals("Yes.\n\uD83D\uDE00 A huge day.", taken("huge"))
+        assertEquals("Yes.\n\uD83D\uDE00 An important day.", taken("important"))
+        assertEquals("the", Find(0, 3, "teh", listOf("the")).with("the").second)
+    }
+
+    @Test fun `a paragraph that begins with a word that is kept does not keep the next one`() {
+        val text = "Their going home.\n\nTheir coming back."
+        fun at(from: Int) = Find(from, from + 5, "Their", listOf("They're"), slip = Slip.GRAMMAR)
+        assertEquals(false, at(0).name(text) == at(19).name(text))
+    }
 }

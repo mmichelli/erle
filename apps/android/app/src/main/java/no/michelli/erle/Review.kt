@@ -19,17 +19,29 @@ import android.widget.TextView
 /**
  * What the field says, in the keyboard's place while it is put right. A word that was put right
  * lies on blue, and pressed it is the writer's own again. One that is not sure has its wave, and
- * is asked about below. Drawn down, it goes.
+ * is asked about below. Any other word can be pressed for other words, and under it all is what is
+ * worth remembering. Drawn down, it goes.
  */
 @SuppressLint("ViewConstructor")
 class Review(
     c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit, private val turn: (Put) -> Unit,
-    private val ask: (Find) -> Unit, undo: () -> Unit, private val close: () -> Unit,
+    private val ask: (Find) -> Unit, private val look: (Int) -> Unit, someone: (Find) -> Unit, undo: () -> Unit, private val close: () -> Unit,
 ) : LinearLayout(c) {
     private fun dp(n: Float) = Look.dp(context, n)
     private val said = Said(c)
-    private val scroll = ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(said) }
-    private val strip = Strip(c, take, keep)
+    private val learnt = Sides(c, { }, { })
+    private val worth = LinearLayout(c).apply {
+        orientation = VERTICAL
+        setPadding(dp(24f), dp(12f), dp(24f), dp(12f))
+        addView(Look.title(c, "Worth remembering"))
+        addView(learnt, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8f) })
+        visibility = GONE
+    }
+    private val scroll = ScrollView(c).apply {
+        isVerticalScrollBarEnabled = false
+        addView(LinearLayout(c).apply { orientation = VERTICAL; addView(said, LayoutParams(MATCH_PARENT, WRAP_CONTENT)); addView(worth, LayoutParams(MATCH_PARENT, WRAP_CONTENT)) })
+    }
+    private val strip = Strip(c, take, keep, someone) { }
     private val back = Look.answer(c, "Undo", Look.ink(c), undo).apply { typeface = Typeface.create(typeface, Typeface.BOLD); setPadding(dp(24f), 0, dp(24f), 0) }
 
     init {
@@ -52,7 +64,27 @@ class Review(
         back.visibility = if (put.isEmpty()) View.INVISIBLE else View.VISIBLE
         strip.visibility = if (asked == null) View.GONE else View.VISIBLE
         if (asked != null) strip.offer(asked)
+        // When nothing is asked any more.
+        worth.visibility = if (taught && asked == null) View.VISIBLE else View.GONE
+        val now = asked?.from
+        if (now != null && now != at) scroll.post { said.top(now)?.let { if (it < scroll.scrollY || it + dp(40f) > scroll.scrollY + scroll.height) scroll.smoothScrollTo(0, it - dp(8f)) } }
+        at = now
     }
+
+    /** Where the one is that was asked about last. */
+    private var at: Int? = null
+
+    /** What is worth remembering of the words that were put right. */
+    fun remember(lessons: List<Lesson>) {
+        taught = lessons.isNotEmpty()
+        learnt.remember(lessons)
+    }
+
+    private var taught = false
+    val teaches get() = worth.visibility == View.VISIBLE
+
+    /** How high the question may be in all of [high], so that the words are still read above it. */
+    fun room(high: Int) { strip.most = maxOf(dp(96f), high - dp(72f + Strip.HIGH + 72f)) }
 
     // ── drawn down ──────────────────────────────────────────────────────────
 
@@ -107,10 +139,10 @@ class Review(
         }
 
         /** The top of the line that the first word that was put right is on. */
-        fun first(): Int? {
-            val lines = layout ?: return null
-            return put.firstOrNull()?.let { totalPaddingTop + lines.getLineTop(lines.getLineForOffset(it.start.coerceAtMost(text.length))) }
-        }
+        fun first(): Int? = put.firstOrNull()?.let { top(it.start) }
+
+        /** The top of the line that this place is on. */
+        fun top(at: Int): Int? = layout?.let { totalPaddingTop + it.getLineTop(it.getLineForOffset(at.coerceAtMost(text.length))) }
 
         /** Each line of the words from [start] to [end]: left, top, right and the foot of its letters. */
         private fun each(start: Int, end: Int, draw: (Float, Float, Float, Float) -> Unit) {
@@ -132,7 +164,7 @@ class Review(
             for (word in put) each(word.start, word.end) { left, top, right, foot ->
                 if (word.back) wave.straight(canvas, left, right, foot) else ground(canvas, left, top, right, foot, Slip.NONE)
             }
-            for (find in open) each(find.start, find.end) { left, top, right, foot ->
+            for (find in open) each(find.from, find.until) { left, top, right, foot ->
                 if (find == asked) ground(canvas, left, top, right, foot, find.slip)
                 wave.draw(canvas, left, right, foot, find.slip, find == asked)
             }
@@ -153,7 +185,8 @@ class Review(
                 MotionEvent.ACTION_DOWN -> pressed = getOffsetForPosition(e.x, e.y)
                 MotionEvent.ACTION_UP -> {
                     val at = pressed
-                    put.firstOrNull { at in it.start..it.end }?.let(turn) ?: open.firstOrNull { at in it.start..it.end }?.let(ask)
+                    put.firstOrNull { at in it.start..it.end }?.let(turn)
+                        ?: open.filter { at in it.from..it.until }.minByOrNull { if (it.wrong) 0 else 1 }?.let(ask) ?: look(at)
                 }
             }
             return true

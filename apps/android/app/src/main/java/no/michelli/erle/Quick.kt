@@ -43,7 +43,7 @@ class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit) : Li
     fun offer(find: Find): Int {
         on = find
         why.text = reason(find)
-        words.text = find.offers[0]
+        words.text = Look.lit(context, find.offers[0], find.lit, find.slip)
         answer.contentDescription = "Fix: ${find.offers[0]}"
         measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
         return measuredWidth
@@ -52,12 +52,20 @@ class Quick(c: Context, take: (Find, String) -> Unit, keep: (Find) -> Unit) : Li
     companion object {
         const val HIGH = 48f
 
-        /** The first with one answer to it. One with several is chosen on the strip, and a word to leave out has nothing to show. */
-        fun of(finds: List<Find>): Find? = finds.firstOrNull { it.to == null && it.offers.size == 1 && it.offers[0].isNotBlank() }
+        /** A reason no longer than this has room there. */
+        private const val SHORT = 32
 
-        /** A word or two. The rules explain themselves in sentences. */
+        /**
+         * The first with one answer to it. One with several is chosen on the strip, and a word to leave out has nothing
+         * to show. One that can be right as it stands is asked about there too.
+         */
+        fun of(finds: List<Find>): Find? = finds.firstOrNull {
+            it.wrong && it.to == null && it.offers.size == 1 && it.offers[0].isNotBlank() && it.slip != Slip.DOUBT && (it.sure || it.cards.isEmpty())
+        }
+
+        /** A few words. The rules explain themselves in sentences. */
         fun reason(find: Find) = when {
-            find.why.length in 1..Strip.SHORT -> find.why
+            find.why.length in 1..SHORT -> find.why
             find.slip == Slip.SPELLING -> "Spelling"
             find.slip == Slip.GRAMMAR -> "Grammar"
             find.slip == Slip.MARKS -> "Punctuation"

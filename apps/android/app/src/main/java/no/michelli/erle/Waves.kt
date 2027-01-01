@@ -14,6 +14,7 @@ class Wave(private val c: Context) {
     private val path = Path()
 
     fun draw(canvas: Canvas, from: Float, to: Float, y: Float, slip: Slip, offered: Boolean) {
+        if (slip.asks) return question(canvas, from, to, y, slip, offered)
         pen.color = if (offered && slip == Slip.NONE) Look.ink(c) else Look.slip(c, slip)
         pen.strokeWidth = c.resources.displayMetrics.density * if (offered) 2f else 1f
         val half = Look.dp(c, 3f).toFloat()
@@ -28,9 +29,22 @@ class Wave(private val c: Context) {
         canvas.restore()
     }
 
+    /** Not a mistake: dashes under a word that is asked about, and dots under one that could say who did it. */
+    private fun question(canvas: Canvas, from: Float, to: Float, y: Float, slip: Slip, offered: Boolean) {
+        val dp = c.resources.displayMetrics.density
+        pen.color = if (offered) Look.ink(c) else Look.slip(c, slip)
+        pen.strokeWidth = 2 * dp
+        val (long, gap) = if (slip == Slip.DOUBT) 5 * dp to 5 * dp else 0f to 5 * dp
+        var x = from + dp
+        while (x + long <= to) {
+            if (long > 0) canvas.drawLine(x, y, x + long, y, pen) else canvas.drawPoint(x, y, pen)
+            x += long + gap
+        }
+    }
+
     /** Behind the word that is offered, as behind what could stand there. It lies over the word, so it is thin. */
     fun ground(canvas: Canvas, from: Float, top: Float, to: Float, foot: Float, slip: Slip) {
-        ground.color = ColorUtils.setAlphaComponent(if (slip == Slip.NONE) Look.live(c) else Look.slip(c, slip), 36)
+        ground.color = ColorUtils.setAlphaComponent(if (slip.calm) Look.live(c) else Look.slip(c, slip), 36)
         canvas.drawRect(from, top, to, foot, ground)
     }
 
