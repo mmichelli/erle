@@ -15,6 +15,117 @@ struct Offer: Equatable {
 
     /// The words and what could stand there: what is remembered when it is turned down.
     fileprivate var turned: String { was + "\n" + found.offers.joined(separator: "\n") }
+
+    /// What can be chosen: each once, and no more than three.
+    var choices: [Choice] {
+        var seen = Set<String>()
+        let once = found.offers.enumerated().filter { seen.insert($0.element.trimmingCharacters(in: .whitespaces)).inserted }
+        return once.prefix(3).map { Choice(fix: $0.element, card: card($0.offset), lit: $0.offset == 0 ? found.lit ?? [] : []) }
+    }
+    /// What the words that were written mean, if that is known.
+    var wrote: Card? { card(found.offers.count) }
+    /// Whether it is known what the words mean, so that they can be shown side by side.
+    var which: Bool { choices.contains { $0.card != nil } }
+
+    private func card(_ at: Int) -> Card? {
+        guard let cards = found.cards, cards.count == found.offers.count + 1 else { return nil }
+        return cards[at]
+    }
+}
+
+/// One thing that could stand there, what it means, and the letters in it to look at.
+struct Choice: Equatable {
+    let fix: String
+    let card: Card?
+    let lit: [Int]
+}
+
+/// What the writer pressed or selected in a part that is no mistake.
+enum Pressed: Equatable {
+    /// A sentence that could say who did it.
+    case who(Block, Passive)
+    /// A word that is right, and other words for it.
+    case word(Block, Place, [Sense])
+
+    var block: Block {
+        switch self {
+        case .who(let block, _), .word(let block, _, _): return block
+        }
+    }
+}
+
+/// What is open over the line: one thing at a time. It keeps what it is about, for the caret
+/// may leave the part while it is open.
+enum Panel: Equatable {
+    case which(Offer)
+    case pressed(Pressed)
+    case lessons([Lesson])
+
+    /// The part it is about, as it read when it was opened.
+    var block: Block? {
+        switch self {
+        case .which(let offer): return offer.block
+        case .pressed(let one): return one.block
+        case .lessons: return nil
+        }
+    }
+}
+
+/// What the line above the bar is about: one thing at a time.
+enum Line: Equatable {
+    case wish
+    case pressed(Pressed)
+    case offer(Offer)
+    case lesson(Lesson)
+
+    /// What the writer asked for comes before what Erle offers, and a mistake before what is worth remembering.
+    static func now(asking: Bool, pressed: Pressed?, offer: Offer?, lesson: Lesson?) -> Line? {
+        if asking { return .wish }
+        return pressed.map(Line.pressed) ?? offer.map(Line.offer) ?? lesson.map(Line.lesson)
+    }
+}
+
+/// The words the writer had put right, and the patterns they follow.
+struct Learnt {
+    private struct Right: Equatable {
+        let name: String
+        let was: String
+        let now: String
+    }
+    private var all: [Right] = []
+    private(set) var lessons: [Lesson] = []
+    /// The names of those the writer has put away.
+    private var away: Set<String> = []
+    /// The pairs that the lessons are about, or that are being asked about.
+    private var asked: [[String]] = []
+
+    /// The one to show.
+    var shown: Lesson? { lessons.first { !away.contains($0.name) } }
+
+    mutating func right(_ was: String, _ now: String, in name: String) {
+        let one = Right(name: name, was: was, now: now.trimmingCharacters(in: .whitespaces))
+        if !all.contains(one) { all.append(one) }
+    }
+
+    /// What to ask about now that the document reads so, or nothing if that is known. A fix that
+    /// was undone is not in it.
+    mutating func ask(_ name: String, _ blocks: [Block]) -> [[String]]? {
+        let pairs = all.filter { one in one.name == name && blocks.contains { Offering.holds($0.text, one.now) } }.map { [$0.was, $0.now] }
+        guard pairs != asked else { return nil }
+        asked = pairs
+        // One slip is no pattern.
+        if pairs.count < 2 { lessons = []; return nil }
+        return pairs
+    }
+
+    /// The answer, if it is still about what stands.
+    mutating func told(_ now: [Lesson], about pairs: [[String]]) {
+        if pairs == asked { lessons = now }
+    }
+
+    mutating func leave() {
+        if let shown { away.insert(shown.name) }
+    }
 }
 
 /// What the editor suggests about one part, and what the part read when it was read.
@@ -34,47 +145,94 @@ struct Offering {
     /// What the checker found in each part, and the words of the part it was found in.
     private(set) var found: [Int: [Found]] = [:]
     private var looked: [Int: String] = [:]
+    /// The sentences in each part that could say who did it.
+    private(set) var passives: [Int: [Passive]] = [:]
+    /// What the writer pressed, for as long as it stands.
+    private(set) var pressed: Pressed?
     /// What the editor suggested and the writer has not yet answered.
     private(set) var editing: [Edit] = []
     /// Words the writer said to keep, and suggestions turned down, for as long as the window is open.
     private var mine: Set<String> = []
     private var refused: Set<String> = []
+    /// Words that were asked about and are right, each with the words beside it: the same word can be wrong elsewhere.
+    private var certain: Set<String> = []
     /// What is offered. It stays until the writer does something about it.
     private(set) var shown: Offer?
 
     /// Another document is opened.
     mutating func open(_ now: [Block]) {
         (blocks, found, looked, editing, shown) = (now, [:], [:], [], nil)
+        (passives, pressed) = ([:], nil)
         settle()
     }
 
     /// The document reads so now.
     mutating func stand(_ now: [Block]) {
         blocks = now
-        let here = Set(now.map(\.id))
-        found = found.filter { here.contains($0.key) }
+        // What was found in other words than stand there now is not about them.
+        let same = Set(now.filter(knows).map(\.id))
+        found = found.filter { same.contains($0.key) }
+        passives = passives.filter { same.contains($0.key) }
+        if let pressed, !stands(pressed.block) { self.pressed = nil }
         editing = editing.filter { offer($0) != nil }
         settle()
     }
 
     /// The caret goes to a part: what is about that part comes before what was offered.
     mutating func go(_ part: Int?) {
-        if let part, part != writing { shown = nil }
+        if let part, part != writing { (shown, pressed) = (nil, nil) }
         writing = part
         settle()
     }
 
     func knows(_ block: Block) -> Bool { looked[block.id] == block.text }
 
-    /// The checker found these in a part.
-    mutating func checked(_ block: Block, _ all: [Found]) {
+    private func stands(_ block: Block) -> Bool { blocks.contains { $0.id == block.id && $0.text == block.text } }
+
+    /// The checker found these in a part. If it has changed since, they are not about it.
+    mutating func checked(_ block: Block, _ all: [Found], _ could: [Passive] = []) {
+        guard stands(block) else { return }
         looked[block.id] = block.text
         let left = all.filter { one in
             let was = Offering.words(block.text, one.start, one.end)
-            return !was.isEmpty && !mine.contains(was)
+            return !was.isEmpty && !mine.contains(was) && !(one.kind == "doubt" && certain.contains(Offering.around(block.text, one.start, one.end)))
         }
         found[block.id] = left.isEmpty ? nil : left
+        let whole = could.filter { $0.at.count == 2 && !$0.who.isEmpty }
+        passives[block.id] = whole.isEmpty ? nil : whole
         settle()
+    }
+
+    /// The writer pressed here, counted in characters: what was found there is offered, or else it is
+    /// asked who did it.
+    mutating func press(_ block: Block, _ at: Int) {
+        pressed = nil
+        guard stands(block), knows(block) else { return }
+        if let one = found[block.id]?.first(where: { $0.start <= at && at <= $0.end }) {
+            shown = Offer(block: block, found: one, was: Offering.words(block.text, one.start, one.end))
+            settle()
+        } else if let one = passives[block.id]?.first(where: { $0.at[0] <= at && at <= $0.at[1] }) {
+            pressed = .who(block, one)
+        }
+    }
+
+    /// The sentence the caret is in, if it could say who did it.
+    mutating func who(_ block: Block, _ at: Int) {
+        guard stands(block), knows(block), let one = passives[block.id]?.first(where: { $0.start <= at && at <= $0.end }) else { return }
+        pressed = .who(block, one)
+    }
+
+    /// There are other words for this one.
+    mutating func pick(_ block: Block, _ word: Place, _ senses: [Sense]) {
+        pressed = stands(block) && !senses.isEmpty ? .word(block, word, senses) : nil
+    }
+
+    mutating func letGo() { pressed = nil }
+
+    /// Where the dots go in a part: under what was done, if nothing else was found there.
+    static func dots(_ passives: [Passive], beside found: [Found]) -> [Found] {
+        passives.map { Found(start: $0.at[0], end: $0.at[1], kind: "passive", why: "", offers: []) }
+            .filter { dot in found.allSatisfy { $0.end <= dot.start || $0.start >= dot.end } }
     }
 
     /// The editor suggested these about the document as it read then. They come after the ones
@@ -91,6 +249,7 @@ struct Offering {
 
     /// The editor answered what the writer asked. The first answer is offered at once.
     mutating func answered(_ all: [Answer], about then: [Block]) {
+        pressed = nil
         for one in all {
             let parts = one.marks.compactMap { mark in then.first { $0.id == mark.block } }
             guard let first = one.marks.first, parts.count == one.marks.count else { continue }
@@ -153,14 +312,21 @@ struct Offering {
         return Edit(block: edit.block, text: parts[0].text, found: found, answer: new, parts: parts)
     }
 
-    /// The writer keeps the words as they are.
-    mutating func keep() {
-        guard let shown else { return }
+    /// The writer keeps the words as they are: those shown, or those of an offer that was opened.
+    mutating func keep(_ opened: Offer? = nil) {
+        guard let shown = opened ?? shown else { return }
         if let answer = shown.answer {
             editing.removeAll { $0.answer == answer }
         } else if shown.edited {
             refused.insert(shown.turned)
             editing = editing.filter { edit in edit.answer != nil || offer(edit).map { !refused.contains($0.turned) } ?? false }
+        } else if shown.found.kind == "doubt" {
+            let sure = Offering.around(shown.block.text, shown.found.start, shown.found.end)
+            certain.insert(sure)
+            for (id, all) in found {
+                let left = all.filter { $0.kind != "doubt" || Offering.around(looked[id] ?? "", $0.start, $0.end) != sure }
+                found[id] = left.isEmpty ? nil : left
+            }
         } else {
             mine.insert(shown.was)
             for (id, all) in found {
@@ -213,4 +379,62 @@ struct Offering {
         out.append(contentsOf: all[from..<to])
         return String(out)
     }
+
+    /// A text with other words from one place to another.
+    static func put(_ new: String, _ from: Int, _ to: Int, in text: String) -> String {
+        words(text, 0, from) + new + words(text, to, text.unicodeScalars.count)
+    }
+
+    /// Words with the one before and the one after.
+    static func around(_ text: String, _ from: Int, _ to: Int) -> String {
+        let before = words(text, 0, from).split(whereSeparator: \.isWhitespace).last ?? ""
+        let after = words(text, to, text.unicodeScalars.count).split(whereSeparator: \.isWhitespace).first ?? ""
+        return "\(before)\n\(words(text, from, to))\n\(after)"
+    }
+
+    private static func letter(_ one: Unicode.Scalar) -> Bool { CharacterSet.letters.contains(one) || "'’-".unicodeScalars.contains(one) }
+
+    /// The one word that is selected, or that the caret is in. Nothing if it is part of one, or several.
+    static func word(_ text: String, _ from: Int, _ to: Int) -> (start: Int, end: Int)? {
+        let all = Array(text.unicodeScalars)
+        guard from >= 0, from <= to, to <= all.count else { return nil }
+        var (start, end) = (from, to)
+        if from == to {
+            while start > 0, letter(all[start - 1]) { start -= 1 }
+            while end < all.count, letter(all[end]) { end += 1 }
+        } else {
+            // A double click can take the space after it too.
+            while start < end, all[start].properties.isWhitespace { start += 1 }
+            while end > start, all[end - 1].properties.isWhitespace { end -= 1 }
+        }
+        guard start < end, all[start..<end].allSatisfy(letter) else { return nil }
+        guard start == 0 || !letter(all[start - 1]), end == all.count || !letter(all[end]) else { return nil }
+        return (start, end)
+    }
+
+    /// Whether these words stand in a text, and not as a part of longer ones.
+    static func holds(_ text: String, _ words: String) -> Bool {
+        var rest = text.startIndex..<text.endIndex
+        while !words.isEmpty, let at = text.range(of: words, range: rest) {
+            let before = text[..<at.lowerBound].unicodeScalars.last, after = text[at.upperBound...].unicodeScalars.first
+            if !(before.map(letter) ?? false), !(after.map(letter) ?? false) { return true }
+            rest = at.upperBound..<text.endIndex
+        }
+        return false
+    }
+
+    /// A word in pieces, those to look at apart from the rest.
+    static func pieces(_ word: String, lit: [Int]) -> [Piece] {
+        var all: [Piece] = []
+        for (at, one) in word.unicodeScalars.enumerated() {
+            let on = lit.contains(at)
+            if let last = all.last, last.lit == on { all[all.count - 1].text.unicodeScalars.append(one) } else { all.append(Piece(text: String(one), lit: on)) }
+        }
+        return all
+    }
+}
+
+struct Piece: Equatable {
+    var text: String
+    let lit: Bool
 }

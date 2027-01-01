@@ -39,6 +39,9 @@ struct ErleApp: App {
                 Button("Move Paragraph Down") { desk.run(.moveDown) }.keyboardShortcut(.downArrow, modifiers: .option)
                 Button("Change Heading Level") { desk.run(.heading) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Cut Paragraph") { desk.run(.cut) }.keyboardShortcut("k", modifiers: [.command, .shift])
+                Button("Other Words") { desk.run(.others) }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Say Who Did It") { desk.run(.who) }
+                Button("Worth Remembering") { desk.run(.learnt) }
                 Divider()
                 Button("Next Document") { desk.run(.next) }.keyboardShortcut("]", modifiers: [.command, .shift])
                 Button("Previous Document") { desk.run(.previous) }.keyboardShortcut("[", modifiers: [.command, .shift])
@@ -80,13 +83,26 @@ struct Window: View {
                             .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
                             .overlay(Capsule().stroke(Sys.line))
                     }
-                    if desk.asking != nil { Wish() } else if let offer = desk.offer { Offers(offer: offer) }
+                    switch desk.line {
+                    case .wish: Wish()
+                    case .pressed(let one): Asks(pressed: one)
+                    case .offer(let offer): Offers(offer: offer)
+                    case .lesson(let lesson): Worth(lesson: lesson)
+                    case nil: EmptyView()
+                    }
                     Bar()
+                }
+                // One at a time. A press outside or Esc closes it.
+                .popover(isPresented: Binding(get: { desk.panel != nil }, set: { if !$0 { desk.panel = nil } }), arrowEdge: .top) {
+                    if let panel = desk.panel { Opened(panel: panel).environmentObject(desk) }
                 }
                 .padding(.bottom, Sys.group)
             }
         }
         .background(Sys.ground)
+        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { note in
+            if let field = note.object as? NSTextView { desk.moved(field) }
+        }
         .sheet(isPresented: $desk.palette) { Palette() }
         .sheet(isPresented: $desk.pairing) { Pairing() }
         .sheet(isPresented: $desk.choosing) { Choosing() }
@@ -299,6 +315,7 @@ struct Part: View {
 }
 
 /// Under a word something was found in: a thin wave, whose colour says what kind of slip it is. Thicker for the one on offer.
+/// What may be right has grey dashes, and a sentence that could say who did it has dots.
 @available(macOS 15, *)
 struct Wave: TextAttribute {
     let kind: String
@@ -317,6 +334,12 @@ struct Waves: TextRenderer {
                 let (from, to, y) = (box.rect.minX, box.rect.maxX, box.origin.y + 3.5)
                 var path = Path()
                 path.move(to: CGPoint(x: from, y: y))
+                if wave.kind == "doubt" || wave.kind == "passive" {
+                    path.addLine(to: CGPoint(x: to, y: y))
+                    let (wide, dots) = (wave.offered ? 2.0 : 1.5, wave.kind == "passive")
+                    context.stroke(path, with: .color(Sys.soft), style: StrokeStyle(lineWidth: wide, lineCap: dots ? .round : .butt, dash: dots ? [0, 4] : [4, 3]))
+                    continue
+                }
                 var (x, up) = (from, true)
                 while x < to {
                     let next = min(x + 3, to)
@@ -351,30 +374,33 @@ struct Marks: View {
     }
 }
 
-/// What is offered now, on a line above the bar: the words, what could stand there, and a cross to leave them.
+/// What is offered now, on a line above the bar: why, what could stand there, and a cross to leave the words as they are.
 struct Offers: View {
     @EnvironmentObject var desk: Desk
     let offer: Offer
 
     var body: some View {
-        var seen = Set<String>()
-        let fixes = offer.found.offers.filter { seen.insert($0.trimmingCharacters(in: .whitespaces)).inserted }.prefix(3)
-        return HStack(spacing: Sys.apart) {
-            // The editor says why. A slip needs no reason.
-            Text(offer.edited && !offer.found.why.isEmpty ? offer.found.why : offer.was).font(Sys.aside).foregroundStyle(Sys.soft).lineLimit(1).layoutPriority(-1)
+        let choices = offer.choices
+        HStack(spacing: Sys.apart) {
+            Text(offer.found.why.isEmpty ? offer.was : offer.found.why).font(Sys.aside).foregroundStyle(Sys.soft).lineLimit(1).layoutPriority(-1)
+                .help(offer.was)
                 .onTapGesture { desk.reveal() }
             if offer.answer?.moves == true {
-                Button("Move it") { desk.take("") }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
+                Button("Move it") { desk.take("") }.buttonStyle(Plain()).fixedSize()
             }
-            ForEach(Array(fixes), id: \.self) { fix in
-                Button(fix.isEmpty ? "Remove" : fix.trimmingCharacters(in: .whitespaces)) { desk.take(fix) }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).lineLimit(1)
+            ForEach(choices, id: \.fix) { choice in
+                Button { desk.take(choice.fix) } label: { Lit(word: choice.fix, lit: choice.lit) }.buttonStyle(Plain())
             }
-            Button { desk.keep() } label: { Image(systemName: "xmark").frame(width: Sys.button, height: Sys.button).contentShape(Rectangle()) }
-                .buttonStyle(.plain).font(Sys.aside).foregroundStyle(Sys.soft).help("Dismiss").accessibilityLabel("Dismiss")
+            if offer.which {
+                Button("Which one?") { desk.panel = .which(offer) }.buttonStyle(Plain()).fixedSize()
+            }
+            if offer.found.kind == "doubt" {
+                Button("Keep") { desk.keep() }.buttonStyle(Plain()).fixedSize()
+            } else {
+                Cross { desk.keep() }
+            }
         }
-        .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
-        .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
-        .overlay(Capsule().stroke(Sys.line))
+        .modifier(Floating())
         .frame(maxWidth: Sys.column + 2 * Sys.margin)
     }
 }
@@ -392,9 +418,7 @@ struct Wish: View {
                 .onExitCommand { desk.asking = nil }
             Button("Ask") { Task { await desk.send() } }.buttonStyle(.plain).font(Sys.press).foregroundStyle(Sys.ink).fixedSize()
         }
-        .padding(.horizontal, Sys.group).frame(height: Sys.button + 2 * Sys.joined)
-        .background(Capsule().fill(Sys.sheet).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
-        .overlay(Capsule().stroke(Sys.line))
+        .modifier(Floating())
         .frame(maxWidth: Sys.column - 2 * Sys.margin)
         .onAppear { DispatchQueue.main.async { typing = true } }
     }
