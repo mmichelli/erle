@@ -96,7 +96,7 @@ things, by the same names.
 | B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Nothing leaves the device but to the writer's own service. | The log and every line to the desk are searched for a word that was written. On Android the page has no network of its own. |
 | B7 | **One thing open at a time.** One panel or card. Escape or Back closes it, and the text has the keys again. | `verify`, any presses in any order. |
 | B8 | **It can be used without a mouse, and read aloud.** Every action has a key; every control has a name a screen reader gets. | Listed and counted from the window. Where Blood cannot do it yet, it is written here as not done. |
-| B9 | **It looks like Erle.** Every colour, size and space comes from Erle's design system, in one file. Light and dark. | The one file is compared with `design/tokens.css`; pictures of every screen. |
+| B9 | **It looks like Penpal's editor.** The same grid, sizes, buttons and panels, from Penpal's one file (`window/grid.blood`), which Erle does not change. Only the name, the icon and the colours are Erle's, and the colours are in one file. Light and dark. | The colours are compared with `design/tokens.css`; pictures of every screen beside Penpal's. |
 
 Each promise has a second test that breaks the editor or the world on purpose, and the promise has
 to notice. A promise that cannot be broken by its own test is not tested.
