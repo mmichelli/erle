@@ -188,6 +188,22 @@ object Finds {
         return was.replaceRange(was.offsetByCodePoints(0, one.getInt("start")), was.offsetByCodePoints(0, one.getInt("end")), one.getString("text"))
     }
 
+    /** What to call each kind of them in a list, in the order they stand there. */
+    private val KINDS = listOf("Spelling", "Mixed up", "Grammar", "Punctuation", "Are you sure?", "Editor")
+
+    private fun kind(find: Find) = KINDS[when {
+        find.slip == Slip.DOUBT -> 4
+        find.cards.isNotEmpty() -> 1
+        find.slip == Slip.SPELLING -> 0
+        find.slip == Slip.GRAMMAR -> 2
+        find.slip == Slip.MARKS -> 3
+        else -> 5
+    }]
+
+    /** All that may be wrong, by kind, and each kind in the order of the text. */
+    fun kinds(finds: List<Find>): List<Pair<String, List<Find>>> =
+        finds.filter { it.wrong }.groupBy(::kind).toList().sortedBy { KINDS.indexOf(it.first) }
+
     private fun slip(kind: String) = when (kind) {
         "spelling", "yours" -> Slip.SPELLING
         "grammar" -> Slip.GRAMMAR
@@ -263,6 +279,15 @@ object Finds {
                 else -> null
             }
         }.filter { stands(to, it) }
+    }
+
+    /** Those of [finds] that still stand when each of [puts] was put in [text], one by one: what stands between two of them stays. */
+    fun after(text: String, puts: List<Put>, finds: List<Find>): List<Find> {
+        var now = text
+        return puts.sortedBy { it.start }.fold(finds) { left, put ->
+            val next = now.replaceRange(put.start, put.start + put.mine.length, put.right)
+            still(now, next, left.filter { it.end <= put.start || it.start >= put.start + put.mine.length }).also { now = next }
+        }
     }
 
     /** Those of [finds] about [from] that are still about something in [to], however much was written since. */

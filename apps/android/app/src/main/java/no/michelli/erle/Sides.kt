@@ -4,9 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.LayerDrawable
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -14,7 +11,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -106,14 +102,7 @@ class Sides(c: Context, private val take: (String) -> Unit, private val keep: ()
             if (typed == null) names.addView(Look.choice(context, "Someone else") { someone() })
             put(names)
         }
-        if (typed != null) put(EditText(context).apply {
-            Look.label(this, 17f, Look.ink(context))
-            hint = "Someone else"
-            setHintTextColor(Look.faint(context))
-            background = LayerDrawable(arrayOf(ColorDrawable(Look.faint(context)), ColorDrawable(Look.float(context)))).apply { setLayerInset(1, 0, 0, 0, dp(1f)) }
-            minHeight = dp(48f)
-            setPadding(0, dp(8f), 0, dp(8f))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        if (typed != null) put(Look.field(context, "Someone else").apply {
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             doAfterTextChanged { said ->
                 val who = said.toString().trim()

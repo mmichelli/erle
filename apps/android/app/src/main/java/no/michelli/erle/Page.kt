@@ -14,12 +14,14 @@ import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -42,6 +44,10 @@ class Page : AppCompatActivity() {
         private const val SETTLED = 800L
         private const val WORD = 4000L
 
+        /** From this width, in dp, what is open stands beside the page, and is this wide. */
+        private const val WIDE = 720
+        private const val BESIDE = 360f
+
         /** [find] is what was looked for, and [line] what was shown of the page: it opens there. */
         fun of(c: Context, name: String, find: String? = null, line: String? = null) = Intent(c, Page::class.java)
             .putExtra(NAME, name).putExtra(FIND, find).putExtra(LINE, line)
@@ -63,6 +69,10 @@ class Page : AppCompatActivity() {
     private lateinit var card: View
     private lateinit var note: Note
     private lateinit var panel: Panel
+    private lateinit var tools: Tools
+    private lateinit var seek: Seek
+    private lateinit var band: View
+    private lateinit var sheet: View
     private lateinit var whole: View
     private lateinit var overview: Headings
 
@@ -102,6 +112,9 @@ class Page : AppCompatActivity() {
     /** The card was closed or gone through, and does not open by itself again until the words are others. */
     private var resting = false
 
+    /** What is open over the page. Nothing else is, then: no card, no headings and no pencil. */
+    private var tool: Tool? = null
+
     /** What has come since is about a page that is not like that any more. */
     private var turn = 0
 
@@ -118,15 +131,21 @@ class Page : AppCompatActivity() {
     private var ended: String? = null
     private val quiet = Runnable { word = null; show() }
 
-    /** How the page read, and where the cursor was. [taken] says that what differs from it is a suggestion's. */
-    private class Step(val text: String, val at: Int, val taken: Boolean)
-
     /** How it read before each stretch of typing, for Undo. */
     private val before = ArrayDeque<Step>()
 
     /** What Undo took back, for Redo. Gone when something else is written. */
     private val undone = ArrayDeque<Step>()
     private var settled = true
+
+    /** What is being put in by a press. */
+    private var puts: List<Put> = emptyList()
+
+    /** What was done last is a step by itself: what is typed next is another. */
+    private var apart = false
+
+    /** The keyboard is up, or there is one of its own. Without one nobody is writing, wherever the cursor is. */
+    private var keys = false
 
     /** How many things said here are not written out yet. */
     private var unheard = 0
@@ -144,7 +163,9 @@ class Page : AppCompatActivity() {
         name = intent.getStringExtra(NAME)!!
         ended = Recorder.told(name)
         find = intent.getStringExtra(FIND).takeIf { b == null }
+        resting = find != null      // it opens where that is, and not at a mistake
         setContentView(screen())
+        beside()
         onBackPressedDispatcher.addCallback(this, out)
         Shelf.opened(this, name)
         show()
@@ -177,14 +198,243 @@ class Page : AppCompatActivity() {
     override fun onConfigurationChanged(now: Configuration) {
         super.onConfigurationChanged(now)
         if (on?.cards?.isNotEmpty() == true) { on = null; slips() }
+        beside()
     }
 
     private val told: () -> Unit = { show() }
 
     /** Back closes what is open: the headings, the pencil or the card. */
     private val out = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() {
-        if (seen) whole(false) else if (ink.on) pencil(false) else shut()
+        if (tool != null) closed() else if (seen) whole(false) else if (ink.on) pencil(false) else shut()
     } }
+
+    // ── what is behind the one button ───────────────────────────────────────
+
+    /** [to] is open from here on, and nothing else; or nothing is. */
+    private fun open(to: Tool?) {
+        if (to == tool) return
+        val chosen = if (to == Tool.FIND && paper.hasFocus()) paper.text!!.substring(paper.selectionStart, paper.selectionEnd).takeIf { '\n' !in it }.orEmpty() else ""
+        if (to != null) {
+            if (!paper.isEnabled) return
+            whole(false)
+            pencil(false)
+            hold()
+            opened = false
+        }
+        panelOff()
+        tool = to
+        tools.visibility = if (to != null && to != Tool.FIND) View.VISIBLE else View.GONE
+        seek.visibility = if (to == Tool.FIND) View.VISIBLE else View.GONE
+        band.visibility = if (to == Tool.FIND) View.GONE else View.VISIBLE
+        beside()
+        if (to == Tool.FIND) write(seek.begin(chosen, false))
+        slips()
+        if (to != null && to != Tool.FIND) tools.requestFocus()
+    }
+
+    /** What was open is put away. */
+    private fun panelOff() {
+        tools.findFocus()?.let(::quietly)
+        tools.shut()
+        if (tool != Tool.FIND) return
+        seek.findFocus()?.let(::quietly)
+        // The cursor goes to what was found.
+        places.getOrNull(place)?.let { ours = true; paper.setSelection(it.first, it.last + 1); ours = false }
+        places = emptyList()
+        paper.places(places, -1)
+    }
+
+    /** The cursor is in [field], and the keyboard is there. */
+    private fun write(field: View) {
+        field.requestFocus()
+        field.post { getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
+    // ── finding in it ───────────────────────────────────────────────────────
+
+    /** Where it is that is looked for, and which of those it is at. */
+    private var places: List<IntRange> = emptyList()
+    private var place = -1
+
+    private val seeks = object : Seek.Does {
+        override fun sought() { if (tool == Tool.FIND) at(places.getOrNull(place)?.first ?: top(), show = true) }
+
+        /** Look again, and be at the first from [from] on. */
+        fun at(from: Int, show: Boolean) {
+            places = Places.of(paper.text.toString(), seek.what, seek.caps, seek.whole)
+            to(places.indexOfFirst { it.first >= from }.let { if (it < 0) 0 else it }, show)
+        }
+
+        fun to(at: Int, show: Boolean) {
+            place = if (places.isEmpty()) -1 else Math.floorMod(at, places.size)
+            seek.says(place, places.size)
+            paper.places(places, place)
+            if (show) places.getOrNull(place)?.let { bring(it.first, it.last + 1) }
+        }
+
+        override fun next(before: Boolean) = to(if (before) place - 1 else place + 1, true)
+
+        override fun replace() {
+            val one = places.getOrNull(place) ?: return
+            put(listOf(one))
+            at(one.first + seek.instead.length, true)
+        }
+
+        override fun replaceAll() {
+            if (places.isEmpty()) return
+            val many = places.size
+            put(places)
+            seek.findFocus()?.let(::quietly)        // so that it is seen, and Undo with it
+            say("$many replaced")
+            show()
+        }
+
+        private fun put(all: List<IntRange>) {
+            val text = paper.text.toString()
+            val (now, puts) = Places.replaced(text, all, seek.instead)
+            slips = Finds.after(text, puts, slips)
+            marked = now
+            becomes(now, Finds.after(text, puts, edits), false, puts = puts)
+        }
+
+        override fun close() = closed()
+    }
+
+    /** What stands first on the screen. */
+    private fun top(): Int = paper.layout?.let { it.getLineStart(it.getLineForVertical(scroll.scrollY - paper.totalPaddingTop)) } ?: 0
+
+    /** With a keyboard: what VS Code does with these. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && keyed(e)) { eaten = e.keyCode; return true }
+        // Let go, Enter would go on to the next field.
+        if (e.action == KeyEvent.ACTION_UP && e.keyCode == eaten) { eaten = -1; return true }
+        return super.dispatchKeyEvent(e)
+    }
+
+    /** The key that is down and was dealt with here. */
+    private var eaten = -1
+
+    private fun keyed(e: KeyEvent): Boolean {
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        val (shift, alt) = e.isShiftPressed to e.isAltPressed
+        val finding = tool == Tool.FIND
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_F -> if (ctrl && !alt && !shift) { open(Tool.FIND); write(seek.begin("", false)) } else return false
+            KeyEvent.KEYCODE_H -> if (ctrl && !alt && !shift) { open(Tool.FIND); write(seek.begin("", true)) } else return false
+            KeyEvent.KEYCODE_F3 -> if (finding) seeks.next(shift) else open(Tool.FIND)
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> when {
+                !finding || seek.findFocus() !is EditText -> return false
+                ctrl && alt -> seeks.replaceAll()
+                seek.replacing -> seeks.replace()
+                else -> seeks.next(shift)
+            }
+            KeyEvent.KEYCODE_W -> if (finding && alt && !ctrl) seek.turnWhole() else return false
+            KeyEvent.KEYCODE_C -> if (finding && alt && !ctrl) seek.turnCapitals() else return false
+            // The page's own, and not the one Android has for each field. It knows nothing of what was put right.
+            KeyEvent.KEYCODE_Z -> if (ctrl && !alt && seek.findFocus() == null && !note.hasFocus()) { if (shift) { if (undone.isNotEmpty()) step(undone, before) } else undo() } else return false
+            KeyEvent.KEYCODE_ESCAPE -> if (out.isEnabled) out.handleOnBackPressed() else return false
+            else -> return false
+        }
+        return true
+    }
+
+    /** It was closed, and not left for something else: whoever was writing goes on. */
+    private fun closed() {
+        // The keyboard is on its way, and the hint is for when it goes.
+        if (wrote) resting = true
+        open(null)
+        again()
+    }
+
+    /** What the sheet shows, of the page as it is now. */
+    private fun fill() {
+        val text = marked
+        when (val open = tool ?: return) {
+            Tool.MORE -> {
+                val wrong = finds.count { it.wrong }
+                tools.show(open, wrong) { listOf(
+                    Item.Thing("To look at", end = "$wrong") { open(Tool.FOUND) },
+                    Item.Thing("Changes") { open(Tool.CHANGES) },
+                    Item.Rule,
+                    Item.Thing("Find and replace") { open(Tool.FIND) },
+                ) }
+            }
+            Tool.FOUND -> tools.show(open, text to finds) { found(text) }
+            Tool.CHANGES -> tools.show(open, text) { changes(text) }
+            // Something was written by somebody else meanwhile, or taken back.
+            Tool.FIND -> if (sought != text) { sought = text; seeks.at(places.getOrNull(place)?.first ?: top(), false) }
+        }
+    }
+
+    /** The page as it read when it was looked through last. */
+    private var sought: String? = null
+
+    /** Everything that was found, by kind, each in its sentence with what could stand there. */
+    private fun found(text: String): List<Item> = Finds.kinds(finds).flatMap { (kind, all) ->
+        listOf(Item.Head(kind, all.size)) + all.map { find ->
+            val (words, from, to) = Places.around(text, find.start, find.end)
+            val offers = if (find.to != null) "Move it" else find.offers.take(3).joinToString(", ") { it.ifEmpty { "Leave out" } }
+            Item.Thing(Look.marked(this, words, from until to), Look.both(this, offers, if (find.why == kind) "" else find.why)) { go(find) }
+        }
+    }.ifEmpty { listOf(Item.Thing("Nothing to look at")) }
+
+    /** What was changed by a press, in the sentence it stands in now, and a way to have it as it was. */
+    private fun changes(text: String): List<Item> = Changes.of(before, text).map { one ->
+        val (words, from, to) = Places.around(text, one.start, one.end)
+        val was = one.was.ifBlank { "nothing" }
+        Item.Thing(Look.marked(this, words, from until to), "Was: $was", sign = R.drawable.ic_undo, says = "Take back ${one.now}", signed = { takeBack(one) }) { open(null); bring(one.start, one.end) }
+    }.ifEmpty { listOf(Item.Thing("Nothing changed yet")) }
+
+    /** One change is as it was written, and is the writer's own: it is not asked about again. */
+    private fun takeBack(one: Change) {
+        val text = paper.text.toString()
+        if (!text.startsWith(one.now, one.start)) return
+        val put = Put(one.start, one.now, one.was)
+        val now = text.replaceRange(one.start, one.end, one.was)
+        if (one.slipped && one.was.isNotBlank()) {
+            val mine = Find(one.start, one.start + one.was.length, one.was, emptyList())
+            for (find in listOf(mine, mine.copy(slip = Slip.GRAMMAR))) Shelf.keepWord(this, name, find.name(now))
+        }
+        slips = Finds.after(text, listOf(put), slips)
+        marked = now
+        becomes(now, Finds.after(text, listOf(put), edits), false, puts = listOf(put))
+    }
+
+    /** To one that was found, with its card open. */
+    private fun go(find: Find) {
+        open(null)
+        if (find !in finds) return
+        nothing()
+        after = find.start
+        offered = find
+        opened = true
+        slips()
+        bring(offered)
+    }
+
+    private fun wide() = resources.configuration.screenWidthDp >= WIDE
+
+    /** Over the lower part of the page, or beside it where there is room for both. */
+    private fun beside() {
+        fun dp(n: Float) = Look.dp(this, n)
+        val wide = wide()
+        seek.lay(wide)
+        val room = if (wide && tools.visibility == View.VISIBLE) dp(BESIDE + 12f) else 0
+        (sheet.layoutParams as LinearLayout.LayoutParams).let { if (it.marginEnd != room) { it.marginEnd = room; sheet.layoutParams = it } }
+        tools.layoutParams = FrameLayout.LayoutParams(if (wide) dp(BESIDE) else MATCH_PARENT, if (wide) MATCH_PARENT else WRAP_CONTENT, if (wide) Gravity.END else Gravity.BOTTOM)
+            .apply { setMargins(dp(12f), if (wide) dp(56f) else 0, dp(12f), dp(88f)) }
+    }
+
+    /** A press on the page closes the sheet over it. The press is for the page as well. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && tool != null && tool != Tool.FIND && within(sheet, e) && !within(tools, e)) { wrote = false; open(null) }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private fun within(view: View, e: MotionEvent): Boolean {
+        val at = IntArray(2).also(view::getLocationInWindow)
+        return e.x >= at[0] && e.x < at[0] + view.width && e.y >= at[1] && e.y < at[1] + view.height
+    }
 
     /** The headings are seen, and not the page. */
     private var seen = false
@@ -192,7 +442,7 @@ class Page : AppCompatActivity() {
     /** The page as its headings, or to read and write on. */
     private fun whole(seen: Boolean) {
         if (seen == this.seen || seen && !paper.isEnabled) return
-        if (seen) pencil(false)
+        if (seen) { open(null); pencil(false) }
         this.seen = seen
         out.isEnabled = seen
         if (seen) quietly(paper)
@@ -216,6 +466,7 @@ class Page : AppCompatActivity() {
         if (on == ink.on) return
         if (on) {
             whole(false)
+            open(null)
             if (Recorder.hears(name)) Recorder.toggle(this)         // it is kept, in the page
             val draft = Asks.recall(this, name)
             note.show(draft.note)
@@ -337,6 +588,7 @@ class Page : AppCompatActivity() {
             before.clear()
             undone.clear()
             val at = paper.selectionStart
+            resting = resting && find != null
             if (left < unheard) before.addLast(Step(text, at, false))
             put(change)
             // The cursor goes on after what was said at it, so what is said next comes after that.
@@ -397,7 +649,7 @@ class Page : AppCompatActivity() {
     private fun slips() {
         val text = paper.text.toString()
         if (seen) overview.show(text)
-        val cursor = if (paper.hasFocus()) paper.selectionStart else -1
+        val cursor = if (paper.hasFocus() && (keys || !settled)) paper.selectionStart else -1
         val (known, kept) = Shelf.found(text) to Shelf.kept(this, name)
         // A line that was changed is not read yet. What was found in it stands until it is.
         val rows = Marks.rows(text)
@@ -405,9 +657,10 @@ class Page : AppCompatActivity() {
         slips = (Finds.on(text, known, kept, if (settled) -1 else cursor) + before).sortedBy { it.start }
         marked = text
         finds = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
-        val hidden = seen || ink.on || Recorder.hears(name)
+        val away = seen || ink.on || Recorder.hears(name)
+        val hidden = away || tool != null
         // Nobody is writing: what the first one is, and why, is shown without a press.
-        if (!hidden && !opened && !resting && cursor < 0 && other == null && lessons.isEmpty() && finds.any { it.wrong }) { opened = true; after = 0 }
+        if (!hidden && !opened && !resting && cursor < 0 && other == null && lessons.isEmpty()) byItself()?.let { opened = true; after = it }
         val next = when {
             hidden -> null
             other != null -> other
@@ -437,10 +690,22 @@ class Page : AppCompatActivity() {
         number.visibility = if (hidden || wrong == 0 || large) View.GONE else View.VISIBLE
         pill.elevation = if (number.visibility == View.VISIBLE) Look.dp(this, 4f).toFloat() else 0f
         all.text = if (edits.isEmpty()) "Fix all" else "Take all"
-        all.visibility = if (!hidden && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 0) View.VISIBLE else View.GONE
+        all.visibility = if (!away && tool != Tool.FIND && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 0) View.VISIBLE else View.GONE
         if (hidden) more = null
         says()
         place()
+        fill()
+    }
+
+    /** Where to begin when the card opens by itself: on the screen. Whoever was writing there is not taken away from it. */
+    private fun byItself(): Int? {
+        val wrong = finds.filter { it.wrong }.ifEmpty { return null }
+        val layout = paper.layout ?: return 0
+        fun line(y: Int) = layout.getLineForVertical(y - paper.totalPaddingTop)
+        val top = layout.getLineStart(line(scroll.scrollY))
+        if (!paper.hasFocus()) return top
+        val end = layout.getLineEnd(line(scroll.scrollY + scroll.height))
+        return top.takeIf { wrong.any { it.start in top until end } }
     }
 
     /** What the card was last made for, and whether it takes the whole width. */
@@ -451,13 +716,13 @@ class Page : AppCompatActivity() {
     /** Above the row there is one thing at a time: the request that is written, an offer, or why there is none. */
     private fun place() {
         val why = Asks.of(this, name).why
-        val failed = offered == null && lessons.isEmpty() && !ink.on && !seen && why.isNotEmpty() && !Recorder.hears(name)
+        val failed = tool == null && offered == null && lessons.isEmpty() && !ink.on && !seen && why.isNotEmpty() && !Recorder.hears(name)
         // Not made again while it stands there: a finger may be on it.
         if (failed && why != failing) panel.failed(why) { asks() }
         failing = if (failed) why else null
         panel.visibility = if (offered != null || failed || lessons.isNotEmpty()) View.VISIBLE else View.GONE
         if (panel.visibility == View.GONE || failed) on = null
-        out.isEnabled = seen || ink.on || offered != null || lessons.isNotEmpty()
+        out.isEnabled = tool != null || seen || ink.on || offered != null || lessons.isNotEmpty()
         (card.layoutParams as FrameLayout.LayoutParams).let {
             val end = Look.dp(this, if (large) 12f else 96f)
             if (it.rightMargin != end) { it.rightMargin = end; card.layoutParams = it }
@@ -474,7 +739,9 @@ class Page : AppCompatActivity() {
     private fun fit() {
         fun dp(n: Float) = Look.dp(this, n)
         panel.most = maxOf(dp(120f), scroll.height - dp(108f))
-        val under = if (panel.visibility == View.VISIBLE) maxOf(dp(136f), card.height + dp(24f)) else dp(136f)
+        tools.most = maxOf(dp(160f), scroll.height * 2 / 3)
+        val lies = if (panel.visibility == View.VISIBLE) card.height else if (tools.visibility == View.VISIBLE && !wide()) tools.height else 0
+        val under = maxOf(dp(136f), lies + dp(24f))
         if (paper.paddingBottom != under) paper.setPadding(paper.paddingLeft, paper.paddingTop, paper.paddingRight, under)
     }
 
@@ -493,15 +760,18 @@ class Page : AppCompatActivity() {
     private fun soon() { ui.removeCallbacks(marking); ui.post(marking) }
 
     /** The page reads [text] now, and [left] is not answered yet. It is a step of its own for Undo. The cursor goes [to] a place in it. */
-    private fun becomes(text: String, left: List<Find>, edited: Boolean, to: Int? = null) {
+    private fun becomes(text: String, left: List<Find>, edited: Boolean, to: Int? = null, puts: List<Put> = emptyList()) {
         val change = Sheet.change(paper.text.toString(), text)
         settled = true
         accepting = edited
         ours = true
+        this.puts = puts
         if (change != null) paper.text!!.replace(change.first, change.second, change.third)
         if (to != null) paper.setSelection(to.coerceIn(0, paper.length()))
         ours = false
+        this.puts = emptyList()
         accepting = false
+        apart = true
         edits = left
         offered = null
         // Sent by itself, before anything is typed: it is the editor's, and the rest is not.
@@ -530,8 +800,15 @@ class Page : AppCompatActivity() {
             opened = opened && now.wrong
         }
         val (next, left) = Finds.taken(text, now, put, edits)
-        becomes(next, left, edited, to)
+        becomes(next, left, edited, to, put(text, next, now, put))
         if (!now.wrong) again()
+    }
+
+    /** What was put in when [find] was taken with [offer]. Words that were left out took a space with them, and a move is none. */
+    private fun put(text: String, next: String, find: Find, offer: String): List<Put> = when {
+        find.to != null -> emptyList()
+        offer.isEmpty() -> listOfNotNull(Sheet.change(text, next)?.let { (from, to, put) -> Put(from, text.substring(from, to), put) })
+        else -> listOf(Put(find.start, find.was, offer, slipped = find.wrong))
     }
 
     /** All that is sure is put right, in one step. What is not is asked about, one at a time. */
@@ -542,8 +819,12 @@ class Page : AppCompatActivity() {
         righted += all.words.map { it.mine to it.right }
         hold()
         after = 0
-        opened = true
-        becomes(all.text, edits, false)
+        // With the list open the rest is read there.
+        opened = tool == null
+        // What is left between two that were put right has not gone: the first of it is asked about first.
+        slips = Finds.after(text, all.words, slips)
+        marked = all.text
+        becomes(all.text, edits, false, puts = all.words)
     }
 
     /** Nothing is on the card any more, and what it waited for is not wanted. */
@@ -602,7 +883,7 @@ class Page : AppCompatActivity() {
         if (find == null || find == offered && opened) {
             wrote = false
             if (offered != null || lessons.isNotEmpty()) shut()
-            if (find == null) look(at)
+            if (find == null) { resting = true; look(at) }
             return false
         }
         hold()
@@ -635,15 +916,18 @@ class Page : AppCompatActivity() {
     /** Every answer that needs no choosing is taken. The questions stay. */
     private fun takeAll() {
         var (text, left) = paper.text.toString() to edits
+        val puts = mutableListOf<Put>()
         while (true) {
             val next = left.firstOrNull { it.plain } ?: break
-            val (now, rest) = Finds.taken(text, next, next.offers.firstOrNull() ?: "", left)
+            val offer = next.offers.firstOrNull() ?: ""
+            val (now, rest) = Finds.taken(text, next, offer, left)
+            puts += put(text, now, next, offer)
             text = now
             left = rest
         }
         after = 0
-        opened = left.isNotEmpty()
-        becomes(text, left, true)
+        opened = tool == null && left.isNotEmpty()
+        becomes(text, left, true, puts = puts)
     }
 
     private fun keep() {
@@ -687,7 +971,8 @@ class Page : AppCompatActivity() {
     }
 
     /** The suggestion that is offered is on the screen, wherever the page was. */
-    private fun bring(at: Find?) { paper.post { if (at != null && at.end <= paper.length()) see(at.start) } }
+    private fun bring(at: Find?) { if (at != null) bring(at.start, at.end) }
+    private fun bring(start: Int, end: Int) { paper.post { if (end <= paper.length()) see(start) } }
 
     private fun see(at: Int) {
         val layout = paper.layout ?: return
@@ -718,10 +1003,11 @@ class Page : AppCompatActivity() {
         if (showing) return
         if (!accepting && !ours) resting = false
         if (!accepting) untouched = false
-        if (!accepting && !ours) { opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
+        if (!accepting && !ours) { if (tool != null && tool != Tool.FIND) ui.post { open(null) }; opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
         undone.clear()
-        if (settled) { before.addLast(Step(was, at, accepting)); if (before.size > 100) before.removeFirst() }
+        if (settled || apart) { before.addLast(Step(was, at, accepting, puts)); if (before.size > 100) before.removeFirst() }
         settled = false
+        apart = false
         back()
         Shelf.typed(this, name, shown, text, accepting)
         shown = text
@@ -744,7 +1030,7 @@ class Page : AppCompatActivity() {
         val was = paper.text.toString()
         val next = from.removeLastOrNull() ?: return back()
         val change = Sheet.change(was, next.text) ?: return step(from, to)
-        to.addLast(Step(was, paper.selectionStart, next.taken))
+        to.addLast(Step(was, paper.selectionStart, next.taken, next.puts))
         put(change)
         paper.setSelection(next.at.coerceIn(0, paper.length()))
         val now = paper.text.toString()
@@ -759,6 +1045,7 @@ class Page : AppCompatActivity() {
 
     private fun press() {
         whole(false)
+        open(null)
         if (Recorder.asks(name)) untouched = true
         else if (ink.on && note.text!!.isNotBlank()) return asks()
         if (!Mic.allowed(this)) { Mic.ask(this); return }
@@ -821,6 +1108,11 @@ class Page : AppCompatActivity() {
         }
         paper.pressed = ::pressed
         paper.asked = ::ask
+        tools = Tools(this, ::closed).apply {
+            visibility = View.GONE
+            addOnLayoutChangeListener { _, _, top, _, bottom, _, wasTop, _, wasBottom -> if (bottom - top != wasBottom - wasTop) post { fit() } }
+        }
+        seek = Seek(this, seeks).apply { visibility = View.GONE }
         panel = Panel(this, ::take, ::tried, ::keep, { find, who, done -> Shelf.turn(this, find, who, done) }).apply { visibility = View.GONE }
         note = Note(this, ::drafted, ::asks).apply { visibility = View.GONE }
         line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(8f), 0, dp(8f), 0); gravity = Gravity.CENTER_VERTICAL; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; setOnClickListener { others() }; isClickable = false }
@@ -846,7 +1138,8 @@ class Page : AppCompatActivity() {
         val handle = Handle(this, way)
         overview = Headings(this, ::goToHeading, ::shaped).apply { visibility = View.GONE }
         whole = Look.sign(this, R.drawable.ic_outline, "Headings") { whole(!seen) }
-        val sheet = Pinch(this, { !ink.on }) { whole(it) }.apply {
+        val more = Look.sign(this, R.drawable.ic_more, "More") { if (tool == Tool.MORE) closed() else open(Tool.MORE) }
+        sheet = Pinch(this, { !ink.on }) { whole(it) }.apply {
             addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(handle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(overview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -889,11 +1182,14 @@ class Page : AppCompatActivity() {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(FrameLayout(context).apply {
+            addView(seek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            band = FrameLayout(context).apply {
                 addView(list, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START))
-                addView(whole, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END))
+                addView(whole, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END).apply { marginEnd = dp(48f) })
+                addView(more, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END))
                 setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+            addView(band, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(sheet, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(row, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
         }
@@ -903,10 +1199,14 @@ class Page : AppCompatActivity() {
             clipToPadding = false     // the shadow of the pill goes below it
             addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(dp(12f), 0, dp(96f), dp(88f)) })
+            addView(tools)
             addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(12f), dp(8f)) })
             // What nothing else takes is a press outside.
             setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN && (offered != null || lessons.isNotEmpty())) shut(); false }
-            Look.clear(this)
+            Look.clear(this) { up ->
+                val now = up || resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY
+                if (now != keys) { keys = now; soon() }
+            }
         }
     }
 }

@@ -7,14 +7,19 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.BackgroundColorSpan
 import android.text.style.CharacterStyle
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -87,6 +92,17 @@ object Look {
         }
     }
 
+    /** [words] with some of them [marked], on the ground of words on offer. */
+    fun marked(c: Context, words: String, marked: IntRange): CharSequence = SpannableString(words).apply {
+        if (!marked.isEmpty()) setSpan(BackgroundColorSpan(tint(c)), marked.first, marked.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** [strong] in ink, and what goes with it after that. */
+    fun both(c: Context, strong: String, rest: String): CharSequence = SpannableString(listOf(strong, rest).filter { it.isNotEmpty() }.joinToString("   ")).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, strong.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(ink(c)), 0, strong.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
     /** What is on offer, and what it is for, above it. */
     fun title(c: Context, words: String) = label(TextView(c), 14f, faint(c)).apply { text = words }
 
@@ -143,7 +159,7 @@ object Look {
     }
 
     /** One of several, of which one is chosen: it has an edge, and the one that is chosen has the tint. */
-    fun choice(c: Context, words: String, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
+    fun choice(c: Context, words: String, pressed: (View) -> Unit) = label(TextView(c), 17f, ink(c)).apply {
         fun ground(fill: Int, edge: Int) = GradientDrawable().apply { cornerRadius = dp(c, 24f).toFloat(); setColor(fill); setStroke(dp(c, 1f), edge) }
         text = words
         gravity = Gravity.CENTER
@@ -153,7 +169,18 @@ object Look {
             addState(intArrayOf(android.R.attr.state_selected), ground(tint(c), live(c)))
             addState(intArrayOf(), ground(float(c), rule(c)))
         }
-        setOnClickListener { pressed() }
+        setOnClickListener { pressed(it) }
+    }
+
+    /** A field: a line to write on. */
+    fun field(c: Context, says: String): EditText = EditText(c).apply {
+        label(this, 17f, ink(c))
+        hint = says
+        setHintTextColor(faint(c))
+        background = LayerDrawable(arrayOf(ColorDrawable(faint(c)), ColorDrawable(0))).apply { setLayerGravity(0, Gravity.BOTTOM); setLayerHeight(0, dp(c, 1f)) }
+        minHeight = dp(c, 48f)
+        setPadding(0, dp(c, 8f), 0, dp(c, 8f))
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
 
     fun label(t: TextView, size: Float, colour: Int): TextView = t.apply {
