@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in a build for trying: a field of four lines that scrolls inside itself, for the waves
+     that one Erle draws over another app's field. Started by hand, as TryField.kt says. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".TryField"
+            android:exported="true"
+            android:label="A field to try"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+    </application>
+</manifest>

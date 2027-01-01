@@ -332,6 +332,15 @@ window, and the buttons on the screen.
 Where an app tells the service nothing about its field there is no control. Web pages tell of
 their fields but not of their letters, so they have the number and the strip and no waves.
 
+A wave lies on the word it was made for, or it is not there. Its place is asked of the field, for
+the text and the frame as they are now. A key, the field scrolling inside itself, growing or
+moving, and the keyboard coming or going take the waves away at once, and their places are asked
+for again: and twice more within a good half second, for an app that moves its letters after it
+has said that its text changed. Some fields say where a letter would be if the field had not
+scrolled inside itself. One is found out when the letter just typed is said to be outside the
+field, and from then on it has waves only while all of its text is in view (`Underlines.kt`,
+`UnderlinesTest`).
+
 ### The control, as built
 
 `Inserter.kt` reads the field and writes in it, `Bubble.kt` decides, `Place.kt` places. Tried in

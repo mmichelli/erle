@@ -18,7 +18,9 @@ import android.view.accessibility.AccessibilityWindowInfo
 /** The field somebody is typing in, in any app. [at] is the cursor, [keys] the keyboard if it is up. */
 data class Field(val app: String, val id: String, val box: Box, val text: String, val at: Int, val keys: Box?, val buttons: List<Box>,
                  /** Where what is selected begins, or the cursor. */
-                 val from: Int = at)
+                 val from: Int = at,
+                 /** How often something has scrolled. A field that scrolls inside itself reads the same, and its letters stand elsewhere. */
+                 val moved: Int = 0)
 
 /**
  * Reads the field with the caret, and writes in it, in whatever app.
@@ -67,10 +69,10 @@ class Inserter : AccessibilityService() {
         /** Where the cursor goes when what stood from [from] to [to] has become [long] letters: after the word it was in, and else it stays in its words. */
         fun after(at: Int, from: Int, to: Int, long: Int) = if (at >= to) at + long - (to - from) else if (at > from) from + long else at.coerceAtLeast(0)
 
-        /** Where the words of [finds] stand on the screen, a box for each line one is on. */
-        fun where(text: String, finds: List<Find>, done: (List<Pair<Find, Box>>) -> Unit) {
-            val on = live ?: return done(emptyList())
-            on.eyes.post { done(on.where(text, finds)) }
+        /** Where the words of [finds] stand on the screen in the field that reads [text], with the cursor at [at]. Null if it does not say. */
+        fun where(text: String, finds: List<Find>, at: Int, done: (Underlines.Seen?) -> Unit) {
+            val on = live ?: return done(null)
+            on.eyes.post { done(on.where(text, finds, at)) }
         }
 
         /**
@@ -132,7 +134,13 @@ class Inserter : AccessibilityService() {
     override fun onServiceConnected() { live = this; soon(); Bubble.ready(this) }
     override fun onDestroy() { live = null; onField?.invoke(null); thread.quitSafely(); super.onDestroy() }
     override fun onInterrupt() {}
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) = soon()
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) moved++
+        soon()
+    }
+
+    /** How often something has scrolled: the letters of a field may stand elsewhere after it. */
+    @Volatile private var moved = 0
 
     private fun soon() { eyes.removeCallbacks(looking); eyes.post(looking) }
 
@@ -174,7 +182,7 @@ class Inserter : AccessibilityService() {
             val box = box(it)
             val id = "$app ${it.windowId} ${it.viewIdResourceName ?: it.hashCode()}"
             val was = last?.takeIf { old -> old.id == id && old.box == box }
-            Field(app, id, box, read(it), it.textSelectionEnd, keyboard(), was?.buttons ?: buttons(it), it.textSelectionStart)
+            Field(app, id, box, read(it), it.textSelectionEnd, keyboard(), was?.buttons ?: buttons(it), it.textSelectionStart, moved)
         }
         told(last)
     }
@@ -190,20 +198,22 @@ class Inserter : AccessibilityService() {
         return through(field.window?.root, SEEN).filter { it.isClickable && !it.isEditable }.map(::box).filter { it.width < wide }.toList()
     }
 
-    private fun where(text: String, finds: List<Find>): List<Pair<Find, Box>> {
-        val node = focused()?.takeIf { read(it) == text && EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY in it.availableExtraData } ?: return emptyList()
+    private fun where(text: String, finds: List<Find>, at: Int): Underlines.Seen? {
+        val node = focused()?.takeIf { read(it) == text && EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY in it.availableExtraData } ?: return null
         val field = box(node)
-        return finds.flatMap { find ->
+        /** Where each of these letters stands, or null for one the field says is not in view. */
+        fun letters(from: Int, long: Int): List<Box?> {
             val asked = Bundle().apply {
-                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, find.from)
-                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, find.until - find.from)
+                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, from)
+                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, long)
             }
-            if (!node.refreshWithExtraData(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, asked)) return@flatMap emptyList()
-            @Suppress("DEPRECATION") val letters = node.extras.getParcelableArray(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY).orEmpty().filterIsInstance<RectF>()
-            letters.groupBy { it.bottom.toInt() }.map { (foot, line) ->
-                find to Box(line.minOf { it.left }.toInt(), line.minOf { it.top }.toInt(), line.maxOf { it.right }.toInt(), foot)
-            }.filter { (_, word) -> word.meets(field) && word.bottom <= field.bottom }
+            if (long <= 0 || !node.refreshWithExtraData(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, asked)) return emptyList()
+            @Suppress("DEPRECATION") val all = node.extras.getParcelableArray(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY).orEmpty()
+            return all.map { (it as? RectF)?.let { r -> Box(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) } }
         }
+        val words = finds.flatMap { find -> Underlines.lines(letters(find.from, find.until - find.from).filterNotNull(), field).map { find to it } }
+        fun inView(place: Int) = Underlines.inView(text, place, field) { letters(it, 1).firstOrNull() }
+        return Underlines.Seen(field, words, inView(at), inView(text.length))
     }
 
     private fun put(text: String): Boolean {

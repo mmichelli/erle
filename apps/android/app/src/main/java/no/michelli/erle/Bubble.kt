@@ -461,7 +461,7 @@ class Bubble : Service() {
         if (up.remove(view) != null) try { manager.removeViewImmediate(view) } catch (e: Exception) { /* its service has gone, and it with that */ }
     }
 
-    private fun takeDown() { up.keys.toList().forEach(::drop) }
+    private fun takeDown() { under.none(); up.keys.toList().forEach(::drop) }
 
     private val screen: Box
         get() {
@@ -482,6 +482,7 @@ class Bubble : Service() {
         val now = field
         if (!wanted(now != null, state, Inserter.running(), here, now != null && Config.hidden(this, now.app), now?.keys != null)) { takeDown(); return }
         if (now != null && sheet.open) {
+            under.none()
             listOf(frame, strip, quick, review, waves).forEach(::drop)
             sheet.show(now.text)
             return cover(sheet, now)
@@ -523,7 +524,7 @@ class Bubble : Service() {
         }
         val one = Quick.of(found).takeIf { above == Asking.Above.NUMBER && all == null && !fixing && !typing && !dragging }
         if (one == null) drop(quick) else beside(one, found.count { it.certain } > 1)
-        if (more > 0) drop(waves) else underline(now, if (other == null) open else open + other!!, one ?: next.takeIf { fixing || all != null })
+        if (more > 0) { under.none(); drop(waves) } else underline(now, if (other == null) open else open + other!!, one ?: next.takeIf { fixing || all != null })
     }
 
     /** Beside the number, on the side with more room, and no lower: the field is there. */
@@ -576,16 +577,19 @@ class Bubble : Service() {
         put(view, 0, top, screen.right, (now.keys?.bottom ?: screen.bottom) - top)
     }
 
+    /** Where the waves stand, and when that is asked again: never where a word was ([Underlines]). */
+    private val under = Underlines(
+        where = { text, finds, at, done -> Inserter.where(text, finds, at) { seen -> ui.post { done(seen) } } },
+        show = { all, offered ->
+            waves.show(all, offered)
+            if (all.isNotEmpty() && up.isNotEmpty()) put(waves, 0, 0, MATCH_PARENT, MATCH_PARENT, touchable = false)
+        },
+        later = { after, what -> ui.postDelayed(what, after) },
+        never = { what -> ui.removeCallbacks(what) })
+
     private fun underline(now: Field?, found: List<Find>, offered: Find?) {
-        if (now == null || found.isEmpty()) { drop(waves); return }
-        Inserter.where(now.text, found.take(40)) { all ->
-            ui.post {
-                if (field?.text != now.text || up.isEmpty()) return@post
-                if (all.isEmpty()) { drop(waves); return@post }
-                waves.show(all, offered)
-                put(waves, 0, 0, MATCH_PARENT, MATCH_PARENT, touchable = false)
-            }
-        }
+        if (now == null || found.isEmpty()) { under.none(); drop(waves); return }
+        under.want(now, found.take(40), offered, typing)
     }
 
     // ── pressing, holding, dragging ─────────────────────────────────────────
