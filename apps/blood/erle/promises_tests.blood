@@ -16,6 +16,7 @@ namespace erle
 @derive(Copy) struct Small { typed: u8 = 2, away: bool = true, speech: bool = false, cuts: u8 = 1, troubles: u8 = 1, promise: Promise = .WrittenIsKept, fault: Fault = .None }
 
 fn writing(promise: Promise, fault: Fault) -> Small { Small { promise, fault } }
+/// Where somebody speaks, the note has a paragraph in it already, so that there are two to say it after.
 fn speaking(promise: Promise, fault: Fault) -> Small { Small { typed: 1, away: false, speech: true, cuts: 0, promise, fault } }
 
 fn legal(m: Small, w: World, a: Does) -> bool {
@@ -136,7 +137,7 @@ fn name_of(promise: Promise) -> str {
 }
 
 impl verify.Model<World, Does> for Small {
-    fn init(_m: Self, mut out: Vec<World>) { out.push(small_world()) }
+    fn init(m: Self, mut out: Vec<World>) { out.push(small_world(if m.speech { FIRST } else { "" })) }
     fn actions(m: Self, w: World, mut out: Vec<Does>) { for a in ALL { if legal(m, w, a) { out.push(a) } } }
     fn step(m: Self, w: World, a: Does) -> Option<World> {
         if !legal(m, w, a) { return .None }
@@ -213,15 +214,16 @@ test "the small world is not empty: words get to the note, and the desk and the 
 test "the small world is not empty when somebody speaks: the words get to the note and to the page, also after nothing could hear" {
     let sp = verify.spec<Small, World, Does>(speaking(.SaidIsKept, .None))
     let all = sp.try_explore(.{ name: "window" })
-    let (shown, waited, typed) = (false, false, false)
+    let (shown, waited, between) = (false, false, false)
     for i in 0..all.space.states_len() {
         if all.space.get_cloned(i) is .Some(w) {
             if has(w.page, SAID) && has(w.note, SAID) { shown = true }
             if !w.desk.voices.is_empty() && !w.ears && w.seam.later { waited = true }
-            if has(w.note, SAID) && has(w.note, 0) && w.asked_at == WORDS[0] { typed = true }
+            // Said in the first paragraph, and it went there, with the second one typed before or meanwhile.
+            if w.note == "$FIRST\n\nvoice\n\npear" && w.page == w.note { between = true }
         }
     }
-    assert shown && waited && typed
+    assert shown && waited && between
 }
 
 // B1. Written is kept.

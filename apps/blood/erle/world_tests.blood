@@ -10,6 +10,8 @@ const WORDS: Vec<str> = ["pear", "quince", "date", "voice"]
 /// The first two are typed in the window. The third is written elsewhere, and the last is said.
 const ELSEWHERE: u8 = 2
 const SAID: u8 = 3
+/// A paragraph that was in the note before anybody began.
+const FIRST: str = "opening"
 
 fn bit(i: u8) -> u8 { 1u8 << i }
 
@@ -86,8 +88,11 @@ fn window(n: u64) -> Seam {
     move s
 }
 
-fn small_world() -> World {
-    let w = World { seam: window(1) }
+/// The note reads `text`, and a window has just been opened on it: the desk has not answered yet.
+fn small_world(text: str) -> World {
+    let w = World { seam: window(1), note: text.clone() }
+    w.desk.now = text.clone()
+    w.desk.base = text.clone()
     obey(mut w, w.seam.started(""), .None)
     move w
 }
@@ -158,20 +163,6 @@ fn merge(was: str, mine: str, theirs: str) -> str {
     }
     text_of(out)
 }
-
-// Lines.
-
-fn said(line: str, key: str) -> Option<str> {
-    let bytes = std.bytes.of_str(line)
-    std.json.Cursor.new(bytes.view_of()).opt_str(key) catch { _ => .None }
-}
-
-fn number_in(line: str, key: str) -> u64 {
-    let bytes = std.bytes.of_str(line)
-    (std.json.Cursor.new(bytes.view_of()).opt_u64(key) catch { _ => .None }) ?? 0
-}
-
-fn q(text: str) -> str { std.json.encode(text) }
 
 /// Does what the seam orders.
 fn obey(mut w: World, orders: Vec<Order>, fault: Fault) {
@@ -340,14 +331,51 @@ fn speak(mut w: World, fault: Fault) {
     obey(mut w, w.seam.speak(w.page, w.caret), fault)
 }
 
-/// What cannot matter any more is forgotten, so that the world stays small: when nothing is on its way, the numbers
-/// of the questions begin again.
+/// The number a line begins with, and the line with another one.
+fn with_number(line: str, old: u64, new: u64) -> str {
+    let head = "{\"id\": $old"
+    if line.starts_with(head) { "{\"id\": $new${line[head.len()..line.len()]}" } else { line.clone() }
+}
+
+/// What cannot matter any more is forgotten, so that the world stays small. The questions that are still out are
+/// numbered from one again, in the order they had, and the desk forgets the names of what nobody can hand it again.
 fn tidy(mut w: World) {
-    let quiet = w.to_desk.is_empty() && w.to_window.is_empty() && w.seam.handed is .None && w.seam.reading == 0 && w.seam.ear is .Off && w.seam.asking == 0
-    if !quiet { return }
-    w.seam.next = 0
-    w.seam.hands = 0
-    w.desk.done = []
+    let ids = Vec.new<u64>()
+    if w.seam.handed is .Some(h) { ids.push(h.id) }
+    if w.seam.reading != 0 { ids.push(w.seam.reading) }
+    match w.seam.ear {
+        .On(id) | .Ending(id) => ids.push(id)
+        .Off => {}
+    }
+    if w.seam.asking != 0 { ids.push(w.seam.asking) }
+    for line in w.to_desk { ids.push(number_in(line, "id")) }
+    for line in w.to_window { ids.push(number_in(line, "id")) }
+    ids.sort()
+    let (all, last) = (Vec.new<u64>(), 0u64)
+    for id in ids {
+        if id != last { all.push(id) }
+        last = id
+    }
+    for i in 0..all.len() {
+        let (old, new) = (all[i], i + 1)
+        if old == new { continue }
+        if w.seam.handed.clone() is .Some(h) { if h.id == old { w.seam.handed = .Some(Handed { id: new, was: h.was.clone(), now: h.now.clone(), once: h.once.clone() }) } }
+        if w.seam.reading == old { w.seam.reading = new }
+        if w.seam.ear == .On(old) { w.seam.ear = .On(new) }
+        if w.seam.ear == .Ending(old) { w.seam.ear = .Ending(new) }
+        if w.seam.asking == old { w.seam.asking = new }
+        for k in 0..w.to_desk.len() { w.to_desk[k] = with_number(w.to_desk[k], old, new) }
+        for k in 0..w.to_window.len() { w.to_window[k] = with_number(w.to_window[k], old, new) }
+    }
+    w.seam.next = all.len()
+    // One hand at a time, so its name can be the first again once it is answered.
+    match w.seam.handed.clone() {
+        .Some(h) => w.desk.done = if w.desk.done.contains(h.once) { [h.once.clone()] } else { [] }
+        .None => {
+            w.seam.hands = 0
+            w.desk.done = []
+        }
+    }
 }
 
 // The window, alone with a desk: the same lines as `spec/desk-lines.txt` has.

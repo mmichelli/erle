@@ -1,0 +1,86 @@
+/// The lines between the window and the desk: one line of JSON each way, as `spec/desk-lines.txt` has them.
+namespace erle
+
+/// A text as JSON writes it.
+fn q(text: str) -> str { std.json.encode(text) }
+
+/// One word of a line, if it is there.
+fn said(line: str, key: str) -> Option<str> {
+    let bytes = std.bytes.of_str(line)
+    std.json.Cursor.new(bytes.view_of()).opt_str(key) catch { _ => .None }
+}
+
+fn number_in(line: str, key: str) -> u64 {
+    let bytes = std.bytes.of_str(line)
+    (std.json.Cursor.new(bytes.view_of()).opt_u64(key) catch { _ => .None }) ?? 0
+}
+
+/// What the desk answered, read once. `id` is the number of the question, and 0 when the line has none or is no JSON.
+struct Answer {
+    id: u64 = 0
+    text: Option<str> = .None
+    /// How loud, from 0 to 100.
+    level: Option<u64> = .None
+    /// It is kept at the desk, and the service has not got it yet.
+    later: bool = false
+    away: bool = false
+    /// It said no, and `say` is why, for whoever writes.
+    error: bool = false
+    none: bool = false
+    say: str = ""
+    value: Option<u64> = .None
+    advice: Vec<Advice> = []
+}
+
+fn read_answer(line: str) -> Answer fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(bytes.view_of())
+    let a = Answer { id: c.opt_u64("id")? ?? 0 }
+    a.text = c.opt_str("text")?
+    if c.opt_f64("level")? is .Some(loud) { a.level = .Some(std.num.clamp(loud * 100.0, 0.0, 100.0).to_u64()) }
+    a.later = c.opt_bool("later")? ?? false
+    a.away = c.opt_bool("away")? ?? false
+    a.error = c.opt_str("error")? is .Some(_)
+    a.none = c.opt_str("none")? is .Some(_)
+    a.say = c.opt_str("say")? ?? ""
+    a.value = c.opt_u64("value")?
+    if c.opt_field("suggestions")? is .Some(list) {
+        let all = list
+        while all.next_elem()? is .Some(one) {
+            let advice = Advice { start: one.opt_u64("start")? ?? 0, end: one.opt_u64("end")? ?? 0, was: "", sort: one.opt_str("sort")? ?? "", why: one.opt_str("why")? ?? "", offers: [] }
+            if one.opt_field("offers")? is .Some(offers) {
+                let each = offers
+                while each.next_elem()? is .Some(offer) { advice.offers.push(offer.as_str()?) }
+            }
+            a.advice.push(move advice)
+        }
+    }
+    move a
+}
+
+/// A line that can't be read is nobody's answer.
+fn answer_of(line: str) -> Answer { read_answer(line) catch { std.json.Bad { .. } => Answer {} } }
+
+test "an answer is read, whatever is in it" {
+    let a = answer_of("{\"id\": 12, \"text\": \"One.\\n\\u00e6 🫐\", \"stamp\": \"2027-01-01 10:00\", \"later\": true}")
+    assert a.id == 12 && a.text == .Some("One.\næ 🫐") && a.later && !a.error && a.level is .None
+    let b = answer_of("{\"level\": 0.25, \"id\": 3}")
+    assert b.id == 3 && b.level == .Some(25) && b.text is .None
+    let c = answer_of("{\"id\": 4, \"error\": \"not there\", \"say\": \"It's no longer there\"}")
+    assert c.error && c.say == "It's no longer there"
+    let d = answer_of("{\"id\": 5, \"suggestions\": [{\"sort\": \"query\", \"start\": 18, \"end\": 26, \"why\": \"Which day?\", \"offers\": [\"Friday\", \"Thursday\"], \"to\": null}]}")
+    assert d.advice.len() == 1 && d.advice[0].start == 18 && d.advice[0].end == 26 && d.advice[0].why == "Which day?" && d.advice[0].offers == ["Friday", "Thursday"]
+    let e = answer_of("{\"id\": 6, \"value\": null}")
+    assert e.id == 6 && e.value is .None
+    assert answer_of("{\"id\": 7, \"value\": 18}").value == .Some(18)
+    assert answer_of("{\"id\": 8, \"none\": \"away\", \"say\": \"Erle isn't running on this computer\"}").none
+    assert answer_of("{\"id\": 9, \"away\": true}").away
+    // What is no answer has no number, and is nobody's.
+    assert answer_of("panic at the desk").id == 0 && answer_of("").id == 0 && answer_of("{\"id\": \"a7\"}").id == 0 && answer_of("{}").id == 0
+}
+
+test "a text goes on one line, whatever is in it" {
+    assert q("a\"b\n🫐\\") == "\"a\\\"b\\n🫐\\\\\""
+    assert !q("One.\r\n\u{2028}Two\u{0}").contains("\n")
+    assert said("{\"now\": ${q("Blåbær\n\t\"og\" rømme 🫐")}}", "now") == .Some("Blåbær\n\t\"og\" rømme 🫐")
+}
