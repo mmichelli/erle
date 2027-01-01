@@ -1,0 +1,168 @@
+/// What Penpal's editor keeps in the browser, and Erle's desk keeps here: the writer's own words, what they left alone, the
+/// changes in the note, and how the page looks. The editor asks for each by a name and writes each down whole; `erle/taught.blood`
+/// makes lines of that. The window has no file of its own. The text itself is the note, and is handed as the seam says.
+namespace window
+
+/// How the page looks, as the desk keeps it: one number under each name, in the order Penpal's editor writes them.
+const LOOKS: Vec<str> = ["text-size", "spacing", "width", "light", "focus"]
+
+pub struct Kept {
+    /// The numbers the editor gave its questions, so that an answer can come when the desk has one.
+    words: u32 = 0
+    left: u32 = 0
+    fixes: u32 = 0
+    look_id: u32 = 0
+    /// How many lists of changes the editor wrote down before it was given the desk's, which are still to come by.
+    stale: u64 = 0
+    /// What the desk said before the editor had asked.
+    early_words: Option<str> = .None
+    early_left: Option<str> = .None
+    /// How the page looks: as Penpal's editor begins, until the desk says otherwise.
+    look: Vec<u64> = [1, 1, 1, 0, 0]
+    /// How many of them the desk has answered for, whether it had any, and whether the editor has been told.
+    looked: u64 = 0
+    any: bool = false
+    come: bool = false
+    /// The look was changed while no desk was there to be told.
+    unsent: bool = false
+}
+
+fn list_of(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for one in text.split("\n") { if !one.is_empty() { out.push(one.clone()) } }
+    move out
+}
+
+/// The editor asks for something it kept. True when the desk has it: then the answer comes when the desk has said.
+/// A window that was given no note has no desk, and asks nobody.
+pub fn Desk.asks_desk(mut d: Desk, id: u32, key: str) -> bool {
+    if d.seam.name.is_empty() { return false }
+    if key == "write.words" {
+        d.shelf.words = id
+        if std.mem.replace(mut d.shelf.early_words, .None) is .Some(text) { d.hear(.Storage(id, text)) }
+    } else if key == "write.kept" {
+        d.shelf.left = id
+        if std.mem.replace(mut d.shelf.early_left, .None) is .Some(text) { d.hear(.Storage(id, text)) }
+    } else if key == "write.look" {
+        d.shelf.look_id = id
+        d.tell_look()
+    } else if key.starts_with("write.fixes.") {
+        // The editor asks this for every text it turns to, and first for an empty one of its own. Only the note's text
+        // has changes at the desk: what the editor was given for another text it would drop, and then write down none.
+        d.shelf.fixes = id
+        if d.shown {
+            d.seam.wants_changes()
+            d.learn()
+        }
+    } else { return false }
+    true
+}
+
+/// The editor writes something down. True when that is the desk's to keep.
+pub fn Desk.tells_desk(mut d: Desk, key: str, value: str) -> bool {
+    if d.seam.name.is_empty() { return false }
+    if key == "write.words" {
+        d.orders(d.seam.own(.Words, list_of(value)))
+    } else if key == "write.kept" {
+        d.orders(d.seam.own(.Left, list_of(value)))
+    } else if key == "write.look" {
+        d.keep_look(value)
+    } else if key.starts_with("write.fixes.") {
+        if d.shelf.stale > 0 {
+            d.shelf.stale -= 1
+            return true
+        }
+        // Those of the text on the page. The editor has a number for every text it was given; the desk has the note's name.
+        if key == "write.fixes.${d.editor.note}" { d.orders(d.seam.changes(value)) }
+    } else { return false }
+    true
+}
+
+/// What the desk said of what the writer taught is the editor's to have.
+fn Desk.learn(mut d: Desk) {
+    for one in d.seam.learnt() {
+        match one {
+            .List { list, all } => d.taught(list, all.clone())
+            .Changes(kept) => d.given_changes(kept.clone())
+        }
+    }
+}
+
+/// The changes in the note as the desk kept them are the answer to what the editor asked when it turned to the text. What
+/// the editor wrote down before this answer, and the computer has not come to yet, was written without them: an empty
+/// list, which would take the desk's away. Those are passed over.
+fn Desk.given_changes(mut d: Desk, kept: str) {
+    if d.shelf.fixes == 0 { return }
+    for one in d.todo { if one is .Set { key, .. } { if key.starts_with("write.fixes.") { d.shelf.stale += 1 } } }
+    d.hear(.Storage(d.shelf.fixes, kept.clone()))
+}
+
+/// One of the writer's lists, as the desk has it: the editor gets it as the answer to what it asked at the start.
+fn Desk.taught(mut d: Desk, list: erle.List, all: Vec<str>) {
+    let text = std.text.join(all, "\n")
+    let id = if list == .Words { d.shelf.words } else { d.shelf.left }
+    if id == 0 {
+        if list == .Words { d.shelf.early_words = .Some(move text) } else { d.shelf.early_left = .Some(move text) }
+        return
+    }
+    d.hear(.Storage(id, text))
+    // The editor tells its checker the writer's own words when the checker's rules come. These came after that.
+    if list == .Words && told_rules(d.editor) { d.todo.push(.Ask(own_sheet(all))) }
+}
+
+/// The checker has its rules, and so has been told the writer's own words already.
+fn told_rules(s: mix.Editor) -> bool { s.help == .Rules || s.help == .On || s.help == .Part || s.help == .Slow || s.help == .Small }
+
+/// The writer's own words as Penpal's editor tells them to its checker. A test holds this to what the editor itself says.
+fn own_sheet(all: Vec<str>) -> str {
+    let sheet = "names\n"
+    for w in all { sheet.push("$w = $w\n") }
+    move sheet
+}
+
+/// The desk is asked how the page looks, once. A desk that was started again is told what it missed.
+fn Desk.ask_look(mut d: Desk) {
+    if d.seam.name.is_empty() { return }
+    if !d.shelf.come {
+        d.shelf.looked = 0
+        for key in LOOKS { d.orders(d.seam.ask_kept(key)) }
+    } else if d.shelf.unsent {
+        d.shelf.unsent = false
+        for i in 0..LOOKS.len() { d.orders(d.seam.keep(LOOKS[i], d.shelf.look[i])) }
+    }
+}
+
+/// One part of how the page looks, as the desk kept it. When it has answered for all of them the editor is told.
+fn Desk.looks(mut d: Desk, key: str, value: Option<u64>) {
+    for i in 0..LOOKS.len() {
+        if LOOKS[i] != key { continue }
+        if value is .Some(now) {
+            d.shelf.look[i] = now
+            d.shelf.any = true
+        }
+        d.shelf.looked += 1
+    }
+    if d.shelf.looked == LOOKS.len() {
+        d.shelf.come = true
+        d.tell_look()
+    }
+}
+
+fn Desk.tell_look(mut d: Desk) {
+    if !d.shelf.come || !d.shelf.any || d.shelf.look_id == 0 { return }
+    let all = Vec.new<str>()
+    for n in d.shelf.look { all.push("$n") }
+    d.hear(.Storage(d.shelf.look_id, std.text.join(all, " ")))
+}
+
+/// The editor wrote down how the page looks: what is another number now goes to the desk.
+fn Desk.keep_look(mut d: Desk, value: str) {
+    let part = value.split(" ")
+    for i in 0..LOOKS.len() {
+        if i >= part.len() { break }
+        let now = number(part[i])
+        if now == d.shelf.look[i] { continue }
+        d.shelf.look[i] = now
+        if d.seam.there { d.orders(d.seam.keep(LOOKS[i], now)) } else { d.shelf.unsent = true }
+    }
+}

@@ -108,7 +108,7 @@ fn every_line_in_the_file_is_answered_as_the_file_says() {
         }
     }
     assert!(wrong.is_empty(), "{} of {asked} are not as the file says:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(cases >= 20 && asked >= 70, "the file is read: {cases} cases, {asked} questions");
+    assert!(cases >= 25 && asked >= 119, "the file is read: {cases} cases, {asked} questions");
 }
 
 /// The checking is `erle-phone`'s own, not one like it.

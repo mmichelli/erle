@@ -39,7 +39,8 @@
 # comparing.
 #
 # Nothing waits for long. Answers can come in another order than the questions. The checking,
-# `keep`, `kept` and `write` are answered at once and ask nobody. `notes`, `read`, `new`, `back`
+# `keep`, `kept`, `words`, `left`, `changes`, `changed` and `write` are answered at once and ask
+# nobody. `notes`, `read`, `new`, `back`
 # and `hear` `stop` are asked of the service one after the other, in the order they came, and
 # what was typed and not sent yet goes before each. `find` and `ask` wait for nothing but their
 # own answer: the editor can take minutes.
@@ -69,6 +70,35 @@
 # goes last. `stop` is answered with the note as it stands, and the words reach the window in no
 # other way: a window that put them in itself would have them twice. The recording is the
 # desk's until its words are in the note.
+#
+# Places. Where a line has a place in a text (`start`, `end`, `to`, in `ask` both ways and in
+# `changes`), it is counted as the page counts: in UTF-16 units. `æ` is one, and an emoji like 🫐
+# is two. Not in bytes, and not in characters, which is what the service counts in: the desk
+# counts over, both ways, so that no window has to.
+#
+# What the writer taught it. Three things outlive the window, and none of them is a setting or a
+# file of the window's own. The desk keeps them on this device, and asks nobody: they are
+# answered at once, with the service away too.
+#   `words`    The writer's own words, their dictionary: one list for this person, whichever note
+#              is open. A word is a word: 1 to 40 letters, no space in it. `add` and `drop` answer
+#              with the list as it is then, in the order added. A word that is there is not added
+#              twice, and one that is not there is dropped without a fuss. The desk only keeps
+#              them: whoever checks tells the checker, with `names`.
+#   `left`     What was chosen to be left alone ("Keep"): one list for this person too, for a word
+#              left alone in one note is left alone in all. An entry is what Penpal's editor
+#              remembers of a mark: a misspelt word, a few words around a mark, or a whole
+#              sentence that is fine as it is. So it is words of a note: 1 to 400 letters on one
+#              line, for this person alone to read, never among the settings and never in the
+#              folder. The newest 2000 are kept.
+#   `changes`  What was changed in one note, so that each can be taken back: with the note, under
+#              its name. `changed` hands the list whole, as the window has it now, and is answered
+#              `{}`; `changes` gives it back. One change is where it is (`start`, counted as the
+#              page counts, in UTF-16 units), what stood there (`was`), what stands there (`now`),
+#              and whether the writer did it (`own`) or the editor. What was typed is a change
+#              too, so this is words of the note, kept as `left` is: for this person alone to
+#              read, never among the settings and never in the folder. The newest 200 are kept. A note
+#              that is gone takes its list with it: after `read` has said "not there", or `gone`.
+#              Whoever reads the list drops what no longer fits the text.
 #
 # Going back. `back` is the service's undo: it takes back the last thing that was not typed,
 # such as what was said. What was typed is taken back in the window.
@@ -288,6 +318,10 @@ answer {"suggestions": [{"sort": "query", "start": 18, "end": 26, "why": "Which 
 ask {"ask": "The list goes out thursday.", "marks": [], "note": ""}
 answer {"none": "nothing asked", "say": "*"}
 
+case the AI editor is asked in places as the page counts them
+ask {"ask": "Blåbær 🫐 and æøå: the list goes out thursday.", "marks": [{"start": 37, "end": 45}], "note": "which day"}
+answer {"suggestions": [{"sort": "query", "start": 37, "end": 45, "why": "Which day?", "offers": ["Friday"], "to": null}]}
+
 case no AI editor
 world editor away
 ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}
@@ -331,6 +365,102 @@ ask {"keep": "last", "value": "two\nlines"}
 answer {"error": "not kept", "say": "*"}
 ask {"kept": "last"}
 answer {"value": null}
+
+case the writer's own words
+world service away
+ask {"words": {}}
+answer {"words": []}
+ask {"words": {"add": "gooseberry"}}
+answer {"words": ["gooseberry"]}
+ask {"words": {"add": "Blåbær"}}
+answer {"words": ["gooseberry", "Blåbær"]}
+ask {"words": {"add": "gooseberry"}}
+answer {"words": ["gooseberry", "Blåbær"]}
+ask {"words": {"add": "two words"}}
+answer {"error": "not kept", "say": "*"}
+ask {"words": {"add": ""}}
+answer {"error": "not kept", "say": "*"}
+ask {"words": {"add": "a-word-that-is-far-too-long-to-be-a-word-at-all"}}
+answer {"error": "not kept", "say": "*"}
+ask {"words": {"drop": "gooseberry"}}
+answer {"words": ["Blåbær"]}
+ask {"words": {"drop": "never there"}}
+answer {"words": ["Blåbær"]}
+ask {"words": {"add": "don't"}}
+answer {"words": ["Blåbær", "don't"]}
+world desk again
+ask {"words": {}}
+answer {"words": ["Blåbær", "don't"]}
+ask {"kept": "words"}
+answer {"value": null}
+
+case what was chosen to be left alone
+world service away
+ask {"left": {}}
+answer {"left": []}
+ask {"left": {"add": "teh"}}
+answer {"left": ["teh"]}
+ask {"left": {"add": "passive The cup was broken."}}
+answer {"left": ["teh", "passive The cup was broken."]}
+ask {"left": {"add": "teh"}}
+answer {"left": ["teh", "passive The cup was broken."]}
+ask {"left": {"add": "two\nlines"}}
+answer {"error": "not kept", "say": "*"}
+ask {"left": {"add": ""}}
+answer {"error": "not kept", "say": "*"}
+ask {"left": {"drop": "teh"}}
+answer {"left": ["passive The cup was broken."]}
+world desk again
+ask {"left": {}}
+answer {"left": ["passive The cup was broken."]}
+ask {"kept": "left"}
+answer {"value": null}
+ask {"words": {}}
+answer {"words": []}
+
+case the changes in a note
+note Plan "my friend was too fast\n"
+note Work/Other "One.\n"
+ask {"changes": "Plan"}
+answer {"changes": []}
+ask {"changed": "Plan", "changes": [{"start": 3, "was": "freind", "now": "friend", "own": false}, {"start": 14, "was": "to", "now": "too", "own": true}]}
+answer {}
+ask {"changes": "Plan"}
+answer {"changes": [{"start": 3, "was": "freind", "now": "friend", "own": false}, {"start": 14, "was": "to", "now": "too", "own": true}]}
+ask {"changes": "Work/Other"}
+answer {"changes": []}
+ask {"changed": "Work/Other", "changes": [{"start": 0, "was": "Won.", "now": "One.", "own": false}]}
+answer {}
+world desk again
+world service away
+ask {"changes": "Plan"}
+answer {"changes": [{"start": 3, "was": "freind", "now": "friend", "own": false}, {"start": 14, "was": "to", "now": "too", "own": true}]}
+ask {"changed": "Plan", "changes": [{"start": 14, "was": "to", "now": "too", "own": true}]}
+answer {}
+ask {"changes": "Plan"}
+answer {"changes": [{"start": 14, "was": "to", "now": "too", "own": true}]}
+ask {"changed": "Plan", "changes": "none"}
+answer {"error": "not kept", "say": "*"}
+ask {"changed": "Plan", "changes": [{"start": "3", "was": "freind", "now": "friend", "own": false}]}
+answer {"error": "not kept", "say": "*"}
+ask {"changed": "../secret", "changes": []}
+answer {"error": "name", "say": "*"}
+ask {"changes": "../secret"}
+answer {"error": "name", "say": "*"}
+ask {"changes": "Plan"}
+answer {"changes": [{"start": 14, "was": "to", "now": "too", "own": true}]}
+world service back
+gone Plan
+ask {"read": "Plan"}
+answer {"error": "not there", "say": "It's no longer there"}
+ask {"changes": "Plan"}
+answer {"changes": []}
+ask {"changes": "Work/Other"}
+answer {"changes": [{"start": 0, "was": "Won.", "now": "One.", "own": false}]}
+ask {"changed": "Work/Other", "changes": []}
+answer {}
+ask {"changes": "Work/Other"}
+answer {"changes": []}
 
 case a line that is no question
 ask {"nothing": "known"}

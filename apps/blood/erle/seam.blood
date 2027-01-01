@@ -58,6 +58,8 @@ namespace erle
     hands: u64 = 0
     /// The desk keeps something that the service has not got yet.
     later: bool = false
+    /// What it keeps is something that was said, and nothing could hear it yet.
+    unheard: bool = false
     ear: Ear = .Off
     /// How loud, from 0 to 100, while it listens.
     level: u64 = 0
@@ -72,12 +74,20 @@ namespace erle
     open: Open = .None
     /// The kept things that were asked for, by the number of the question.
     wanted: Vec<Wanted> = []
+    /// What the writer taught the editor, which the desk keeps: see `taught.blood`.
+    own: Shelf = Shelf {}
+    left: Shelf = Shelf {}
+    fixes: Fixes = Fixes {}
+    /// What the desk said of them, until the window takes it.
+    lessons: Vec<Lesson> = []
+    /// The list of notes: see `notes.blood`.
+    shelf: Notes = Notes {}
 }
 
 @derive(Eq, Hash) pub struct Wanted { id: u64, key: str }
 
 const NOT_KEPT: str = "It could not be kept. It is tried again."
-const NOT_HEARD: str = "Not heard yet. It is kept, and comes into the note when Erle can hear it."
+pub const NOT_HEARD: str = "Not heard yet. It is kept, and comes into the note when Erle can hear it."
 const STOPPED: str = "It stopped listening."
 const NO_DESK: str = "Erle is not running."
 pub const NO_TEXT: str = "Erle can't get this note now. What you type is kept, and put in when the note is here."
@@ -211,6 +221,7 @@ pub fn Seam.heard(mut s: Seam, line: str, page: str) -> Vec<Order> {
         s.reading = 0
         s.waited = 0
         s.later = a.later || a.away
+        if !s.later { s.unheard = false }
         s.news(a, page, mut out)
     } else if s.ear == .On(a.id) {
         if a.error {
@@ -223,12 +234,13 @@ pub fn Seam.heard(mut s: Seam, line: str, page: str) -> Vec<Order> {
         s.level = 0
         if a.error { out.push(.Tell(a.say.clone())) } else if a.later {
             s.later = true
+            s.unheard = true
             out.push(.Tell(NOT_HEARD))
         } else { s.news(a, page, mut out) }
     } else if a.id == s.asking {
         s.asking = 0
         s.offered(a, page, mut out)
-    } else {
+    } else if s.taught_heard(a, mut out) || s.notes_heard(a, mut out) {} else {
         for i in 0..s.wanted.len() {
             if s.wanted[i].id == a.id {
                 out.push(.Kept { key: s.wanted[i].key.clone(), value: a.value })
@@ -248,6 +260,10 @@ pub fn Seam.lost(mut s: Seam) -> Vec<Order> {
     s.waited = 0
     s.asking = 0
     s.wanted = []
+    s.taught_lost()
+    s.shelf.listing = 0
+    s.shelf.finding = 0
+    s.shelf.making = 0
     if s.ear != .Off {
         s.ear = .Off
         s.level = 0
@@ -262,6 +278,8 @@ pub fn Seam.started(mut s: Seam, page: str) -> Vec<Order> {
     let out = Vec.new<Order>()
     s.there = true
     s.waited = 0
+    // Before the note is asked for: the writer's own words are to be here before anything is checked.
+    s.tell_taught(mut out)
     match std.mem.replace(mut s.handed, .None) {
         .Some(h) => {
             let again = Handed { id: s.number(), was: h.was.clone(), now: h.now.clone(), once: h.once.clone() }
@@ -275,7 +293,7 @@ pub fn Seam.started(mut s: Seam, page: str) -> Vec<Order> {
 }
 
 /// An answer is on its way, or is wanted: the window listens more often than once a second.
-pub fn Seam.waits(s: Seam) -> bool { s.there && (s.handed is .Some(_) || s.reading != 0 || s.ear != .Off || s.asking != 0 || !s.wanted.is_empty()) }
+pub fn Seam.waits(s: Seam) -> bool { s.there && (s.handed is .Some(_) || s.reading != 0 || s.ear != .Off || s.asking != 0 || !s.wanted.is_empty() || s.taught_waits()) }
 
 /// The window is about to close: what was typed is handed now, pause or not.
 pub fn Seam.leaving(mut s: Seam, page: str) -> Vec<Order> { s.paused(page) }

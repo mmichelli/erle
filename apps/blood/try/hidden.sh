@@ -57,9 +57,8 @@ click() { swaymsg -q seat - cursor set "$1" "$2"; swaymsg -q seat - cursor press
 # note_open NAME: starts the window on a note of the folder $NOTES, with the stand-in for Erle's desk. Its id is in app.pid.
 # With NOTE_DEBUG=1 it writes down every word it has with the desktop, which is what key-to-frame.py reads.
 note_open() {
-    export ERLE_NOTE_SHARE="$PENPAL/share/penpal" ERLE_NOTE_CHECKER="$PENPAL/bin/penpal-checker" ERLE_NOTE_STATE="$HID/state"
+    export ERLE_NOTE_SHARE="$PENPAL/share/penpal" ERLE_NOTE_CHECKER="$PENPAL/bin/penpal-checker"
     export ERLE_NOTE_DESK="${ERLE_NOTE_DESK:-$TRY/desk-stand-in.py}" ERLE_DESK_FOLDER="$NOTES" ERLE_DESK_LOG="$HID/desk.log"
-    mkdir -p "$ERLE_NOTE_STATE"
     READS=$(cat "$HID/desk.log" 2>/dev/null | grep -c '"read"')
     WAYLAND_DEBUG="${NOTE_DEBUG:-}" nice -n 10 "$OUT/bin/erle-note" "$1" >> "$HID/app.log" 2>&1 < /dev/null &
     echo $! > "$HID/app.pid"

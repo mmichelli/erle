@@ -210,3 +210,77 @@ fn on_now(mut w: ui.Scene<Msg>, mut d: Desk, move msg: Msg) {
     step(mut w, d)
     while cmds.pop() is .Some(effect) { if effect is .Focus { key } { play(mut w, mut d, .Focus { id: key }) } }
 }
+
+/// A click in the middle of something that was drawn.
+fn click_on(mut w: ui.Scene<Msg>, mut d: Desk, id: ui.Id) {
+    let .Some(r) = w.rect_of(id) else { assert false; return }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    play(mut w, mut d, .Down { x, y })
+    play(mut w, mut d, .Up { x, y })
+}
+
+fn wide_of_level(w: ui.Scene<Msg>) -> f32 {
+    match w.rect_of(ui.key("page").child("hearing-at").child("hearing").child("level-at").child("level")) {
+        .Some(r) => r.w
+        .None => 0.0
+    }
+}
+
+test "L3: the bar has a button for speaking, and while it listens the corner says so and shows how loud it is" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let d = open_note(mut t)
+    let w = ui.Scene.open<Msg>(256, 900.0, 500.0)
+    step(mut w, d)
+    let button = ui.key("page").child("bar").child("speak")
+    assert w.rect_of(button) is .Some(_) && w.rect_of(ui.key("page").child("hearing-at")) is .None
+    click_on(mut w, mut d, button)
+    computer(mut d, mut t)
+    step(mut w, d)
+    assert d.seam.ear is .On(_) && t.ear != 0
+    let loud = wide_of_level(w)
+    d.seam.level = 100
+    w.invalidate()
+    step(mut w, d)
+    assert loud > 0.0 && wide_of_level(w) > loud
+    click_on(mut w, mut d, button)
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert d.seam.ear == .Off && w.rect_of(ui.key("page").child("hearing-at")) is .None && d.box.text.contains(SAID)
+    // A window that was given no note has no such button.
+    let lone = desk()
+    let other = ui.Scene.open<Msg>(256, 900.0, 500.0)
+    step(mut other, lone)
+    assert other.rect_of(button) is .None
+}
+
+test "L1: the bar has a button for the notes; the panel has a field and the notes, and a click on one goes to it" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let _ = t.notes.insert("Plan", "It rained.\n")
+    let d = open_note(mut t)
+    let w = ui.Scene.open<Msg>(256, 900.0, 500.0)
+    step(mut w, d)
+    let list = ui.key("page").child("notes-at").child("notes").child("in")
+    assert w.rect_of(list) is .None
+    click_on(mut w, mut d, ui.key("page").child("bar").child("notes"))
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert d.seam.open == .Notes && w.rect_of(key_of(.Notes)) is .Some(_) && w.rect_of(list.child("note-1")) is .Some(_) && w.rect_of(list.child("new")) is .None
+    // What is written in the field finds, and offers to make.
+    seek_note(mut d, "pla")
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert w.rect_of(list.child("note-0")) is .Some(_) && w.rect_of(list.child("note-1")) is .None && w.rect_of(list.child("new")) is .Some(_)
+    click_on(mut w, mut d, list.child("note-0"))
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert d.seam.name == "Plan" && d.box.text == "It rained.\n" && w.rect_of(list) is .None
+    // One thing open at a time: Penpal's find closes the list.
+    click_on(mut w, mut d, ui.key("page").child("bar").child("notes"))
+    assert d.seam.open == .Notes
+    let _ = d.tell(.Find, web.Event.empty())
+    assert d.seam.open == .None && d.editor.panel == .Find
+}

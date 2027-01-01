@@ -50,6 +50,8 @@ struct Listening {
     /// Which part of the note the caret was in when speaking began, once the service has said.
     place: Arc<Mutex<Option<u32>>>,
     over: Arc<AtomicBool>,
+    /// Who closes the microphone if the desk is killed: see `minder`.
+    minder: Option<Child>,
 }
 
 enum Job {
@@ -156,6 +158,22 @@ impl Desk {
             std::thread::spawn(move || at.tell(&id, at.ask(&asked)));
         } else if let Some(name) = text("back") {
             self.queue(Job::Back(id, name.into()));
+        } else if let Some(how) = asked.get("words") {
+            self.at.tell(&id, listed("words", &kept::List::words(&self.at.places), how));
+        } else if let Some(how) = asked.get("left") {
+            self.at.tell(&id, listed("left", &kept::List::left(&self.at.places), how));
+        } else if let Some(name) = text("changed") {
+            let taught = &self.at.places.taught;
+            let answer = if !is_name(name) {
+                own("name")
+            } else if kept::changed(taught, name, asked.get("changes").unwrap_or(&Value::Null)) {
+                json!({})
+            } else {
+                own("not kept")
+            };
+            self.at.tell(&id, answer);
+        } else if let Some(name) = text("changes") {
+            self.at.tell(&id, if is_name(name) { json!({"changes": kept::changes(&self.at.places.taught, name)}) } else { own("name") });
         } else if let Some(key) = text("keep") {
             let kept = kept::keep(&self.at.places.settings, key, asked.get("value").unwrap_or(&Value::Null));
             self.at.tell(&id, if kept { json!({}) } else { own("not kept") });
@@ -248,7 +266,8 @@ impl Desk {
                 at.tell(&id, json!({"level": loudness(&file, &mut read)}));
             }
         });
-        *listening = Some(Listening { recorder, part, name, near, place, over });
+        let minder = minder(recorder.id());
+        *listening = Some(Listening { recorder, part, name, near, place, over, minder });
         None
     }
 
@@ -296,6 +315,101 @@ fn close(recorder: &mut Child) {
         }
     }
     let _ = recorder.wait();
+}
+
+/// Somebody to close the microphone if the desk is killed, for a desk that is killed closes
+/// nothing: the desk's own program in another part, waiting at a pipe. The desk says `done` into
+/// it when it has closed the microphone itself. A pipe that ends without that word is a desk that
+/// is gone.
+fn minder(recorder: u32) -> Option<Child> {
+    let program = std::env::current_exe().ok()?;
+    Command::new(program).args([MIND, &recorder.to_string()]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()
+}
+
+/// The word that makes the desk's program a minder, followed by which program it minds.
+pub const MIND: &str = "--mind";
+
+/// The microphone is closed: the minder has nothing to do.
+fn dismiss(minder: Option<Child>) {
+    let Some(mut minder) = minder else { return };
+    if let Some(mut pipe) = minder.stdin.take() {
+        let _ = pipe.write_all(b"done\n");
+    }
+    let _ = minder.wait();
+}
+
+/// What the minder does: it waits until the desk has said `done` or is gone, and if it is gone,
+/// the recorder is asked to end, and made to if it will not.
+pub fn mind(recorder: &str, mut desk: impl Read) {
+    let mut said = String::new();
+    let _ = desk.read_to_string(&mut said);
+    if said.trim() == "done" || recorder.parse::<u32>().is_err() {
+        return;
+    }
+    let tell = |how: &[&str]| Command::new(how[0]).args(&how[1..]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if !cfg!(unix) {
+        tell(&["taskkill", "/PID", recorder, "/F"]);
+        return;
+    }
+    // Asked as the desk asks, then told (a program started in the background of a script never
+    // hears the first), then made to. What it was recording is nobody's now.
+    for (how, within) in [("-INT", 500), ("-TERM", 1000), ("-KILL", 0)] {
+        tell(&["kill", how, recorder]);
+        let until = Instant::now() + Duration::from_millis(within);
+        while tell(&["kill", "-0", recorder]) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !tell(&["kill", "-0", recorder]) {
+            return;
+        }
+    }
+}
+
+/// A place counted in UTF-16 units, as the page counts, in characters, as the service counts. One
+/// in the middle of a letter is before it.
+fn in_chars(text: &str, units: u64) -> u64 {
+    let mut seen = 0;
+    text.chars().take_while(|letter| {
+        seen += letter.len_utf16() as u64;
+        seen <= units
+    }).count() as u64
+}
+
+/// And the other way. A place after the end is the end.
+fn in_units(text: &str, chars: u64) -> u64 {
+    text.chars().take(usize::try_from(chars).unwrap_or(usize::MAX)).map(|letter| letter.len_utf16() as u64).sum()
+}
+
+/// A list of things with places in them (`start`, `end`, `to`), each place counted over.
+fn counted(list: &Value, over: impl Fn(u64) -> u64) -> Value {
+    let Some(all) = list.as_array() else { return list.clone() };
+    all.iter()
+        .map(|one| {
+            let mut one = one.clone();
+            for key in ["start", "end", "to"] {
+                if let Some(place) = one.get(key).and_then(Value::as_u64) {
+                    one[key] = json!(over(place));
+                }
+            }
+            one
+        })
+        .collect()
+}
+
+/// One of the writer's lists, asked for, or with one entry more or less.
+fn listed(key: &str, list: &kept::List, how: &Value) -> Value {
+    let all = match (how["add"].as_str(), how["drop"].as_str()) {
+        (Some(entry), _) => list.add(entry),
+        (None, Some(entry)) => list.drop(entry),
+        (None, None) => Some(list.all()),
+    };
+    all.map_or_else(|| own("not kept"), |all| json!({ key: all }))
+}
+
+/// Whether a note could be called so: what the service would not take as a name is refused
+/// here, where the service is not asked.
+fn is_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains('\\') && !name.chars().any(char::is_control) && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && part.trim() == part)
 }
 
 /// What the desk itself refuses, as the service says what it refuses.
@@ -461,6 +575,9 @@ impl At {
         }
         let Some(note) = answer["note"].as_str().filter(|_| status == 200) else {
             sheets.forget(name);
+            if status == 404 {
+                kept::forget_changes(&self.places.taught, name);
+            }
             return Some(Err(refused(status, &answer)));
         };
         let mut sheet = Sheet::seen(note);
@@ -532,6 +649,7 @@ impl At {
     fn stop(&self, mut open: Listening) -> Value {
         open.over.store(true, Ordering::SeqCst);
         close(&mut open.recorder);
+        dismiss(open.minder.take());
         // Longer than the head of the file, or there is no sound in it.
         if !std::fs::metadata(&open.part).is_ok_and(|file| file.len() > 44) {
             let _ = std::fs::remove_file(&open.part);
@@ -637,6 +755,9 @@ impl At {
             return refused(status, &answer);
         }
         *lock(&self.state) = answer["state"].as_str().map(String::from);
+        for gone in answer["gone"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            kept::forget_changes(&self.places.taught, gone);
+        }
         if answer["same"] == true {
             return json!({"same": true});
         }
@@ -657,14 +778,36 @@ impl At {
 
     /// The AI editor, about the words that are marked. It only offers: nothing here is written.
     fn ask(&self, asked: &Value) -> Value {
-        let body = json!({"text": asked["ask"], "marks": asked.get("marks").unwrap_or(&json!([])), "note": asked.get("note").unwrap_or(&json!(""))});
+        // The page counts places in UTF-16 units, and the service in characters.
+        let text = asked["ask"].as_str().unwrap_or_default();
+        let marks = counted(asked.get("marks").unwrap_or(&json!([])), |place| in_chars(text, place));
+        let body = json!({"text": asked["ask"], "marks": marks, "note": asked.get("note").unwrap_or(&json!(""))});
         match self.service().and_then(|service| service.reach("/ask", JSON, body.to_string().as_bytes(), EDITOR)) {
             None => json!({"none": "away", "say": "Erle isn't running on this computer"}),
-            Some((200, answer)) => json!({"suggestions": answer["suggestions"]}),
+            Some((200, answer)) => json!({"suggestions": counted(&answer["suggestions"], |place| in_units(text, place))}),
             Some((status, answer)) => {
                 let why = refused(status, &answer);
                 json!({"none": why["error"], "say": why["say"]})
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_counted_over_between_the_page_and_the_service() {
+        // Five letters of one unit, a space, an emoji of two, a space, a word.
+        let text = "blåbæ 🫐 day";
+        for (units, chars) in [(0, 0), (3, 3), (6, 6), (8, 7), (9, 8), (12, 11)] {
+            assert_eq!((in_chars(text, units), in_units(text, chars)), (chars, units));
+        }
+        // In the middle of the emoji is before it, and after the end is the end.
+        assert_eq!((in_chars(text, 7), in_chars(text, 99), in_units(text, 99)), (6, 11, 12));
+        let marks = json!([{"start": 9, "end": 12, "to": null}, {"start": 0, "end": 8, "to": 9}]);
+        assert_eq!(counted(&marks, |place| in_chars(text, place)), json!([{"start": 8, "end": 11, "to": null}, {"start": 0, "end": 7, "to": 8}]));
+        assert_eq!(counted(&json!(null), |place| place), json!(null));
     }
 }

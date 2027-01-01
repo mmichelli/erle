@@ -1,0 +1,102 @@
+/// The list of notes, as Penpal's "Your texts": a field to find or make one in, and the notes under it. The desk has the
+/// list (`erle/notes.blood`). A window has one note at a time: it goes to another when the desk has all that was typed
+/// in this one, as it does before it closes.
+namespace window
+
+/// The button and Ctrl+P: the list opens, with every note in it, or it closes.
+pub fn Desk.toggle_notes(mut d: Desk) {
+    if d.seam.name.is_empty() { return }
+    if d.seam.open == .Notes {
+        d.seam.open = .None
+        return
+    }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    d.seam.show(.Notes, mut d.editor, mut cmds)
+    let _ = d.obey(move cmds)
+    d.notes.set("")
+    d.orders(d.seam.list_notes())
+}
+
+/// Enter in the field: the first note that is shown, and with none, a new one of that name.
+pub fn Desk.first_note(mut d: Desk) {
+    let rows = d.seam.rows()
+    if rows.is_empty() { d.orders(d.seam.make()) } else { d.go_to(rows[0].name) }
+}
+
+/// Another note in this window. First the desk gets what was typed in this one.
+pub fn Desk.go_to(mut d: Desk, name: str) {
+    d.seam.open = .None
+    if name == d.seam.name { return }
+    d.going = .Some(name.clone())
+    d.hand_last()
+    d.turn()
+}
+
+/// After every answer of the desk: a note it made is gone to, and the window turns when the desk has all of this note.
+fn Desk.go_on(mut d: Desk) {
+    if d.seam.going() is .Some(name) { d.go_to(name) }
+    d.turn()
+}
+
+/// The window turns to the note it was going to. Not before the desk has answered for what was typed here and for what
+/// was changed here: an answer that never comes is a desk that is started again, and handed it once more.
+fn Desk.turn(mut d: Desk) {
+    let .Some(name) = d.going.clone() else { return }
+    // With no desk there it waits too: what was typed is on this page and nowhere else.
+    if d.shown && !(d.kept() && d.seam.taught_kept()) { return }
+    d.going = .None
+    // Penpal's editor begins an empty text of its own, as it has when a window opens. The text it leaves is the desk's.
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    let _ = mix.editor_on(mut d.editor, .NewText, web.Event.empty(), mut cmds)
+    let _ = d.obey(move cmds)
+    d.editor.panel = .None
+    d.seam = d.seam.turned(name)
+    d.shown = false
+    d.opening = false
+    d.coming = ""
+    d.early = []
+    d.turning = true
+    d.shelf.fixes = 0
+    d.shelf.stale = 0
+    d.notes.set("")
+    if d.seam.there { d.desk_started() } else { d.todo.push(.Start) }
+}
+
+/// The button in the bar, where Penpal has the one for its texts.
+fn notes_button(d: Desk, mut v: ui.View<Msg>, p: Paint) {
+    let on = d.seam.open == .Notes
+    let look = v.style(ui.Style { radius: ROUND, bg: .Some(if on { p.hover } else { clear() }), hover_bg: .Some(p.hover) })
+    v.row("notes", ui.Box { style: look, w: .Fixed(ROW), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => icon(d, mut v, mix.TEXTS, .Ink, 24.0) }
+    v.on_click(.Notes)
+    v.describe_click_label("Your notes")
+}
+
+/// The panel, under its button.
+fn notes_panel(d: Desk, mut v: ui.View<Msg>, p: Paint, w: f32, h: f32) {
+    let look = floats(mut v, p)
+    let wide = std.num.min<f32>(PANEL, w - AWAY * 2.0)
+    over(mut v, "notes-at", AWAY, BAR + 2.0) { mut v =>
+        v.col("notes", ui.Box { style: look, w: .Fixed(wide), h: .Hug }) { mut v =>
+            v.scroll("in", ui.Box { w: .Fixed(wide), h: .Hug, max_h: h - BAR - 14.0, pad: ui.Insets.all(RIM) }) { mut v =>
+                let room = wide - RIM * 2.0
+                let after = LEFT + ICON + GAP
+                field(d, mut v, p, "notes", "Find or make a note", d.notes, .Notes, room, after)
+                if d.seam.can_make() {
+                    let make = fitting(mut v, "New note: ${d.notes.value.trim()}", strong(BODY), room - after - LEFT)
+                    item_for(d, mut v, p, "new", mix.PLUS, .Purple, make, .Fill, false, .Make)
+                }
+                let rows = d.seam.rows()
+                for i in 0..rows.len() {
+                    let here = rows[i].name == d.seam.name
+                    let name = fitting(mut v, rows[i].name, if here { strong(BODY) } else { normal(BODY) }, room - after - LEFT)
+                    item_for(d, mut v, p, "note-$i", mix.TEXTS, .Soft, name, .Fill, here, .Go(rows[i].name.clone()))
+                    if !rows[i].line.is_empty() {
+                        let shown = fitting(mut v, rows[i].line, normal(NOTE), room - after - LEFT)
+                        v.stack("line-$i", ui.Box { w: .Fill, h: .Fixed(26.0) }) { mut v => let _ = say(mut v, shown, after, 0.0, 19.0, normal(NOTE), p.soft) }
+                    }
+                }
+                if rows.is_empty() && !d.seam.can_make() { v.stack("none", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v => let _ = say(mut v, "None", after, 0.0, ROW, normal(BODY), p.soft) } }
+            }
+        }
+    }
+}

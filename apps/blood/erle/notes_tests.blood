@@ -1,0 +1,83 @@
+/// The list of notes: the desk has it. Found or made by typing, and the window turns to another note.
+namespace erle
+
+fn notes_seam() -> Seam {
+    let s = Seam.open("Plan", "w1")
+    let _ = s.started("")
+    let _ = s.heard("{\"id\": 4, \"name\": \"Plan\", \"text\": \"One.\\n\", \"stamp\": \"1\"}", "")
+    move s
+}
+
+fn id_of(all: Vec<Order>) -> u64 {
+    let lines = lines_of(all)
+    assert lines.len() == 1
+    number_in(lines[0], "id")
+}
+
+test "L1: the list is asked of the desk whole, and shows every note, the open one too" {
+    let s = notes_seam()
+    let asked = lines_of(s.list_notes())
+    assert asked.len() == 1 && asked[0].ends_with("\"notes\": {\"all\": true}}")
+    let _ = s.heard("{\"id\": ${number_in(asked[0], "id")}, \"notes\": [{\"name\": \"Plan\", \"changed\": \"1\"}, {\"name\": \"Work/Boat\", \"changed\": \"2\"}], \"templates\": [\"Letter\"]}", "One.\n")
+    assert s.rows() == [Found { name: "Plan", line: "" }, Found { name: "Work/Boat", line: "" }] && !s.can_make()
+    // No desk: nothing is asked.
+    let lone = Seam.open("Plan", "w1")
+    assert lines_of(lone.list_notes()).is_empty()
+}
+
+test "L1: what is typed is looked for in the names and, by the desk, in the notes; a name that no note has can be made" {
+    let s = notes_seam()
+    let _ = s.heard("{\"id\": ${id_of(s.list_notes())}, \"notes\": [{\"name\": \"Plan\", \"changed\": \"1\"}, {\"name\": \"Work/Boat\", \"changed\": \"2\"}, {\"name\": \"Pricing\", \"changed\": \"3\"}]}", "One.\n")
+    let find = lines_of(s.seek("boat"))
+    assert find.len() == 1 && find[0].ends_with("\"find\": \"boat\"}")
+    // At once, the names that have it. And when the desk has answered, the notes that have it in them, each once.
+    assert s.rows() == [Found { name: "Work/Boat", line: "" }] && s.can_make()
+    let _ = s.heard("{\"id\": ${number_in(find[0], "id")}, \"found\": [{\"name\": \"Pricing\", \"line\": \"The boat is sold.\"}, {\"name\": \"Work/Boat\", \"line\": \"A boat.\"}]}", "One.\n")
+    assert s.rows() == [Found { name: "Work/Boat", line: "A boat." }, Found { name: "Pricing", line: "The boat is sold." }]
+    // An answer to what was typed before is not shown for what is typed now.
+    let old = id_of(s.seek("pri"))
+    let new = id_of(s.seek("pric"))
+    let _ = s.heard("{\"id\": $old, \"found\": [{\"name\": \"Plan\", \"line\": \"A prize.\"}]}", "One.\n")
+    assert s.rows() == [Found { name: "Pricing", line: "" }]
+    let _ = s.heard("{\"id\": $new, \"found\": []}", "One.\n")
+    assert s.rows() == [Found { name: "Pricing", line: "" }] && s.can_make()
+    // A name that a note has, whatever the case, is not made again. Nothing typed: the whole list, and nothing to make.
+    assert lines_of(s.seek("PRICING")).len() == 1 && !s.can_make()
+    assert lines_of(s.seek(" ")).is_empty() && s.rows().len() == 3 && !s.can_make()
+}
+
+test "L1: a note is made by the desk, and then the window goes to it; one that is there is gone to" {
+    let s = notes_seam()
+    let _ = s.seek("Work/To Kari")
+    let make = lines_of(s.make())
+    assert make.len() == 1 && make[0].ends_with("\"new\": \"Work/To Kari\"}") && s.going() is .None
+    assert s.heard("{\"id\": ${number_in(make[0], "id")}, \"name\": \"Work/To Kari\", \"text\": \"\", \"stamp\": \"1\"}", "One.\n").is_empty()
+    assert s.going() == .Some("Work/To Kari") && s.going() is .None
+    // Somebody else made it meanwhile: it is there, and is gone to.
+    let _ = s.seek("Boat")
+    let _ = s.heard("{\"id\": ${id_of(s.make())}, \"taken\": true}", "One.\n")
+    assert s.going() == .Some("Boat")
+    // A name the desk will not have: it says why, and the window stays.
+    let _ = s.seek("../x")
+    assert s.heard("{\"id\": ${id_of(s.make())}, \"error\": \"name\", \"say\": \"That name can't be used\"}", "One.\n") == [Order.Tell("That name can't be used")]
+    assert s.going() is .None
+    s.pick("Pricing")
+    assert s.going() == .Some("Pricing")
+}
+
+test "L1: the seam for the next note goes on counting, so that a late answer about the first note is nobody's" {
+    let s = Seam.open("Plan", "w1")
+    let _ = s.taught()
+    let _ = s.started("")
+    let _ = s.heard("{\"id\": 4, \"name\": \"Plan\", \"text\": \"One.\\n\", \"stamp\": \"1\"}", "")
+    let _ = s.paused("One.\nTwo.\n")
+    let hand = s.next
+    let t = s.turned("Work/Boat")
+    assert t.name == "Work/Boat" && t.seed == "w1" && t.there && !t.come && t.next == hand && t.handed is .None && t.open == .None
+    let asked = lines_of(t.started(""))
+    for line in asked { assert number_in(line, "id") > hand }
+    // What was changed in the next note is asked for, as it was for the first.
+    assert asked.filter({ line => said(line, "changes") == .Some("Work/Boat") }).len() == 1 && said(asked[asked.len() - 1], "read") == .Some("Work/Boat")
+    // The answer to what the first note handed.
+    assert t.heard("{\"id\": $hand, \"text\": \"One.\\nTwo.\\n\", \"stamp\": \"2\"}", "").is_empty() && !t.come
+}

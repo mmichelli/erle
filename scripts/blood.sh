@@ -3,7 +3,8 @@
 #   scripts/blood.sh test     Penpal's promises on the brain, Erle's promises on the seam (B1, B2, B3, B5, B6, B7, each with a
 #                             twin that is broken on purpose), the window against a toy desk, the stand-in for the desk
 #                             against spec/desk-lines.txt, and then the real window on a desktop nobody sees: opened,
-#                             typed in, killed, opened again
+#                             typed in, killed, opened again; first with the stand-in, then with `erle-desk` and the real
+#                             service on a folder of its own (cargo builds those two)
 #   scripts/blood.sh speed    B4: every key a frame within 50 ms, in a note of 20,000 letters, with a desk that is slow, hangs
 #                             and is killed
 #   scripts/blood.sh build    only builds ~/.cache/erle-blood-target/bin/erle-note
@@ -46,6 +47,13 @@ case "${1:-}" in
             "$here/build.sh" > /dev/null
             echo "== the real window"
             bash "$here/try/window-test.sh" || bad=1
+            echo "== the real window with the real desk and the real service"
+            if command -v cargo >/dev/null && (cd "$here/../.." && nice -n 10 cargo build --offline -q -p erle-desk --bin erle-desk --example stand-in-service); then
+                bash "$here/try/window-desk-test.sh" || bad=1
+            else
+                echo "blood.sh: erle-desk could not be built here, so the window is not tried with it"
+                [ "${ERLE_BLOOD_WINDOW:-}" = must ] && bad=1
+            fi
         fi
         [ $bad = 0 ] && echo "blood.sh: all of it passes" || echo "blood.sh: something FAILED"
         exit $bad ;;
