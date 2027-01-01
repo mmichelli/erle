@@ -94,7 +94,8 @@ ink.
 Everything Erle can do has a name, and the menu at the top right finds it by any
 words of that name, as VS Code's does. Each action shows its keys beside it. In a bar that
 floats at the bottom of the page Speak is a round button, and Suggest (the phone's Edit, for here the
-document itself is where one edits) stands beside it when an AI is set up. Order is there only while
+document itself is where one edits) stands beside it when an AI is set up. Other words is always
+there, and can be pressed when the cursor is in a word that has some. Order is there only while
 it is on. Documents are found from the top of the sidebar. What is found
 is offered on one line above that bar. The title bar holds the document's name. Settings, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
@@ -120,6 +121,8 @@ to reading; it has the keys below and not the rest of Vim's.
 | redo | Ctrl+Shift+Z | Ctrl+R | C-? |
 | take the first offer | Ctrl+. | `z=` | M-$ |
 | dismiss | Ctrl+Shift+. | `zg` | C-c C-k |
+| other words for the one the cursor is in | Shift+F7 | `zo` | C-c w |
+| say who did it | Ctrl+Shift+Y | `gw` | C-c C-w |
 | speak | Ctrl+Shift+Space | Space | C-c C-SPC |
 | order: each part on one line | Ctrl+Shift+O | `go` | C-c C-o |
 | the editor | Ctrl+Shift+E | `ge` | C-c C-e |
@@ -144,8 +147,28 @@ the colours on the screen.
 | commas and capitals | `#6B4BB8` | `#B49AF5` |
 | what the editor suggests, which is no slip | ink | ink |
 
+Only what is wrong has a wave. A word that can be right has grey dashes, and the line asks "Are you
+sure?" and offers to keep it. Words that say something was done and not by whom ("was broken") have
+grey dots: nothing is wrong there, and nothing is offered until they are pressed.
+
 They differ in how light they are and not only in hue, so whoever does not see red from green can
 tell them apart. Each has a contrast of 3 to 1 or more on the page.
+
+## The card
+
+What needs more than a line opens as a card in the line's place over the bar. It is as wide as the
+column at most, and there is one place for it, so never two. Typing, going somewhere else, a press
+outside it and Escape put it away. It never takes the keyboard from the page, and the words it is
+about are scrolled out from under it.
+
+| Card | Opens | Shows |
+|---|---|---|
+| which one | when the word is pressed, from "Meanings" on the line, or as the next thing after an answer | each offer with its drawing, its meaning and an example, 144 px wide; what was written is last and apart |
+| who did it | when the dots are pressed | the question, who it may have been, a field for somebody else, and the sentence as it would read |
+| other words | from the bar | what could stand there, sorted by what it can mean |
+| worth remembering | when the last thing found was answered | the patterns that two or more of the words put right have in common, with the letters that matter underlined |
+
+A drawing is 56 px, in the ink of the words. In a narrow window the words stand under each other.
 
 ## Order
 

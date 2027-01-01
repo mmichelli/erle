@@ -70,7 +70,9 @@ struct Tags {
     hidden: gtk::TextTag,
     bullet: gtk::TextTag,
     /// What was found, the one that is offered on now, and what the editor's words are.
-    found: [gtk::TextTag; 3],
+    found: [gtk::TextTag; 4],
+    /// What was done, where the sentence could say who did it. That is no mistake.
+    passive: gtk::TextTag,
     offered: gtk::TextTag,
     edited: gtk::TextTag,
     /// What is looked for, and the one the caret is at.
@@ -87,6 +89,7 @@ impl Tags {
 }
 
 type Told = RefCell<Option<Box<dyn Fn()>>>;
+type Pressed = Box<dyn Fn(usize)>;
 type Follow = Box<dyn Fn(String)>;
 
 pub struct Page {
@@ -99,8 +102,10 @@ pub struct Page {
     hangs: RefCell<HashMap<(String, Line), gtk::TextTag>>,
     /// The line whose signs are shown.
     lit: Cell<Option<usize>>,
-    /// What kind of slip is on offer. The editor's are none.
-    slip: Cell<Option<Slip>>,
+    /// How the words are marked that are on offer.
+    mark: Cell<Mark>,
+    /// How much of the bottom is covered by what floats there.
+    covered: Cell<i32>,
     /// Where a paragraph on offer would go to.
     goes: Cell<Option<usize>>,
     /// Whether the writer has been in the document since it was opened. Until then it is read.
@@ -113,6 +118,7 @@ pub struct Page {
     typed: Told,
     moved: Told,
     follow: RefCell<Option<Follow>>,
+    pressed_at: RefCell<Option<Pressed>>,
 }
 
 fn font(t: &Type) -> pango::FontDescription {
@@ -134,12 +140,28 @@ fn mono() -> pango::FontDescription {
     font
 }
 
-/// Which of the three colours a slip has. A name spelled another way than yours is spelling.
+/// The mark under the words that the window is about now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// What the checker found.
+    Slip(Slip),
+    /// What the editor suggests, which is no slip.
+    #[default]
+    Editor,
+    /// What was done, and somebody did it.
+    Passive,
+    /// A word that is right, and others are asked for.
+    Word,
+}
+
+/// Which of the colours a slip has. A name spelled another way than yours is spelling. What may be
+/// right has none: it is grey.
 fn hue(kind: Slip) -> usize {
     match kind {
         Slip::Spelling | Slip::Yours => 0,
         Slip::Grammar => 1,
         Slip::Marks => 2,
+        Slip::Doubt => 3,
     }
 }
 
@@ -160,6 +182,16 @@ fn wave(snapshot: &gtk::Snapshot, from: f32, to: f32, y: f32, colour: &gdk::RGBA
     snapshot.push_clip(&graphene::Rect::new(from, y - rise, to - from, 2.0 * rise));
     snapshot.append_stroke(&path.to_path(), &gtk::gsk::Stroke::new(thick), colour);
     snapshot.pop();
+}
+
+/// Dashes under a word that can be right, or dots, or one line, each drawn on whole pixels: `long`
+/// of it, and then `apart` of nothing. Only what is wrong has a wave.
+fn dashes(snapshot: &gtk::Snapshot, from: f32, to: f32, y: f32, colour: &gdk::RGBA, (long, apart, thick): (f32, f32, f32)) {
+    let mut x = from.round();
+    while x < to {
+        snapshot.append_color(colour, &graphene::Rect::new(x, (y - thick / 2.0).round(), long.min(to - x), thick));
+        x += long + apart;
+    }
 }
 
 fn rgba(colour: &str) -> gdk::RGBA {
@@ -185,7 +217,7 @@ impl Page {
         };
         let tags = Tags {
             heads: [tag(), tag(), tag()], code: tag(), gap: tag(), under: tag(), first: tag(), bold: tag(), italic: tag(), struck: tag(),
-            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: [tag(), tag(), tag()], offered: tag(), edited: tag(), sought: tag(), here: tag(),
+            inline_code: tag(), link: tag(), sign: tag(), hidden: tag(), bullet: tag(), found: [tag(), tag(), tag(), tag()], passive: tag(), offered: tag(), edited: tag(), sought: tag(), here: tag(),
         };
         tags.bold.set_weight(system::HEADS);
         tags.italic.set_style(pango::Style::Italic);
@@ -203,8 +235,8 @@ impl Page {
         scroll.add_css_class("sheet");
 
         let page = Rc::new(Page {
-            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), slip: Cell::new(None), goes: Cell::new(None), touched: Cell::new(false),
-            quiet: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(),
+            view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), mark: Cell::default(), covered: Cell::new(system::COVERED), goes: Cell::new(None), touched: Cell::new(false),
+            quiet: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(), pressed_at: RefCell::default(),
         });
         page.measure();
         page.dark(dark);
@@ -222,6 +254,11 @@ impl Page {
 
     pub fn on_link(&self, told: impl Fn(String) + 'static) {
         self.follow.replace(Some(Box::new(told)));
+    }
+
+    /// The writer pressed a word with the mouse or a finger: the place of the character.
+    pub fn on_pressed(&self, told: impl Fn(usize) + 'static) {
+        self.pressed_at.replace(Some(Box::new(told)));
     }
 
     fn size(&self, font: &pango::FontDescription, text: &str) -> (i32, i32) {
@@ -711,12 +748,12 @@ impl Page {
     }
 
     /// One mark under a word that was found: a thin wave, whose colour says what kind of slip it
-    /// is. A thicker one under what is on offer, in ink if it is no slip but the editor's. No fill.
+    /// is, and grey dashes where it can be right. Dots under what was done and nobody did. A
+    /// thicker one under what the window is about now, in ink if it is no slip. No fill.
     fn waves(&self, snapshot: &gtk::Snapshot, seen: gdk::Rectangle) {
-        let c = self.colours.get();
-        let found = self.tags.found.iter().zip(c.slips).map(|(tag, colour)| (tag, colour, 1.25));
-        let offered = (&self.tags.offered, self.slip.get().map_or(c.ink, |kind| c.slips[hue(kind)]), 2.0);
-        for (tag, colour, thick) in found.chain([offered]) {
+        let kinds = [Slip::Spelling, Slip::Grammar, Slip::Marks, Slip::Doubt];
+        let found = self.tags.found.iter().zip(kinds).map(|(tag, kind)| (tag, Mark::Slip(kind), false));
+        for (tag, mark, now) in found.chain([(&self.tags.passive, Mark::Passive, false), (&self.tags.offered, self.mark.get(), true)]) {
             let mut at = self.view.line_at_y(seen.y()).0;
             let mut last = self.view.line_at_y(seen.y() + seen.height()).0;
             last.forward_to_line_end();
@@ -726,26 +763,52 @@ impl Page {
                 }
                 let mut end = at;
                 end.forward_to_tag_toggle(Some(tag));
-                if *tag == self.tags.offered || !at.has_tag(&self.tags.offered) {
-                    self.under(snapshot, at, end, colour, thick);
+                if now || !at.has_tag(&self.tags.offered) {
+                    self.under(snapshot, at, end, mark, now);
                 }
                 at = end;
             }
         }
     }
 
+    /// Where a character is on the page. GTK counts the signs that are hidden before it on its line
+    /// as if they took up room, so a word after a bold one would be marked too far along.
+    fn location(&self, at: &gtk::TextIter) -> gdk::Rectangle {
+        let here = self.view.iter_location(at);
+        let seen = usize::try_from(at.visible_line_index()).unwrap_or(0);
+        if at.visible_line_index() == at.line_index() || self.view.iter_at_location(here.x() + 1, here.y() + here.height() / 2).is_some_and(|there| there == *at) {
+            return here;
+        }
+        let mut start = *at;
+        start.set_line_offset(0);
+        // The character that stands as far along as this one is seen.
+        let along = self.buffer.slice(&start, at, true).char_indices().take_while(|(byte, _)| *byte < seen).count();
+        start.set_line_offset(i32::try_from(along).unwrap_or(0));
+        self.view.iter_location(&start)
+    }
+
     /// The mark under some words. Broken over two lines, they have it on both.
-    fn under(&self, snapshot: &gtk::Snapshot, mut from: gtk::TextIter, end: gtk::TextIter, colour: &str, thick: f32) {
+    fn under(&self, snapshot: &gtk::Snapshot, mut from: gtk::TextIter, end: gtk::TextIter, mark: Mark, now: bool) {
+        let c = self.colours.get();
+        // The characters side by side are one mark, and each line has its own.
+        let mut lines: Vec<gdk::Rectangle> = Vec::new();
         while from < end {
-            let mut to = from;
-            if !self.view.forward_display_line_end(&mut to) || to > end || to <= from {
-                to = end;
+            let at = self.location(&from);
+            match lines.last_mut() {
+                Some(line) if line.y() == at.y() => line.set_width(at.x() + at.width() - line.x()),
+                _ => lines.push(at),
             }
-            let (a, b) = (self.view.iter_location(&from), self.view.iter_location(&to));
-            wave(snapshot, a.x() as f32, b.x() as f32, (a.y() + a.height()) as f32 - a.height() as f32 * LOW, &rgba(colour), thick);
-            from = to;
-            if from < end {
-                from.forward_char();
+            from.forward_char();
+        }
+        for a in lines {
+            let (left, right, y) = (a.x() as f32, (a.x() + a.width()) as f32, (a.y() + a.height()) as f32 - a.height() as f32 * LOW);
+            let (soft, ink) = (rgba(c.soft), rgba(c.ink));
+            match mark {
+                Mark::Slip(Slip::Doubt) => dashes(snapshot, left, right, y, if now { &ink } else { &soft }, (6.0, 3.0, 2.0)),
+                Mark::Passive => dashes(snapshot, left, right, y, if now { &ink } else { &soft }, (2.0, 2.0, 2.0)),
+                Mark::Word => dashes(snapshot, left, right, y, &ink, (right - left, 0.0, 2.0)),
+                Mark::Slip(kind) => wave(snapshot, left, right, y, &rgba(c.slips[hue(kind)]), if now { 2.0 } else { 1.25 }),
+                Mark::Editor => wave(snapshot, left, right, y, &ink, 2.0),
             }
         }
     }
@@ -781,9 +844,7 @@ impl Page {
 
     fn clicked(&self, held: gdk::ModifierType, x: f64, y: f64) {
         let on_link = held.contains(gdk::ModifierType::CONTROL_MASK).then(|| {
-            let (x, y) = self.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
-            let place = usize::try_from(self.view.iter_at_location(x, y)?.offset()).ok()?;
-            marks::target(&self.rows.borrow(), place)
+            marks::target(&self.rows.borrow(), self.at(x, y)?)
         }).flatten();
         if let (Some(to), Some(follow)) = (on_link, &*self.follow.borrow()) {
             return follow(to);
@@ -791,6 +852,15 @@ impl Page {
         self.touched.set(true);
         self.settle();
         self.light();
+        if let (Some(at), Some(told), false) = (self.at(x, y), &*self.pressed_at.borrow(), self.buffer.has_selection()) {
+            told(at);
+        }
+    }
+
+    /// The character at this point of the page, if there is one.
+    fn at(&self, x: f64, y: f64) -> Option<usize> {
+        let (x, y) = self.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+        usize::try_from(self.view.iter_at_location(x, y)?.offset()).ok()
     }
 
     /// A cursor left in the space between two paragraphs goes to the end of the first.
@@ -811,13 +881,13 @@ impl Page {
     /// Bring `place` out from under the floating bar, and into view if it is out of it.
     pub fn show(&self, place: usize) {
         let mark = self.buffer.create_mark(None, &self.iter(place), true);
-        let (view, scroll, buffer) = (self.view.clone(), self.scroll.clone(), self.buffer.clone());
+        let (view, scroll, buffer, covered) = (self.view.clone(), self.scroll.clone(), self.buffer.clone(), self.covered.get());
         // Once the lines have been laid out: where they are is not known before.
         glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
             let at = view.iter_location(&buffer.iter_at_mark(&mark));
             let down = scroll.vadjustment();
             let (top, bottom) = (f64::from(at.y() + view.top_margin()), f64::from(at.y() + at.height() + view.top_margin()));
-            let low = down.value() + down.page_size() - f64::from(system::COVERED);
+            let low = down.value() + down.page_size() - f64::from(covered);
             if bottom > low {
                 down.set_value(down.value() + bottom - low);
             } else if top < down.value() {
@@ -850,10 +920,17 @@ impl Page {
         self.show(self.cursor());
     }
 
+    /// So much of the bottom is covered now. The last line can still be brought out from under it.
+    pub fn cover(&self, tall: i32) {
+        if self.covered.replace(tall) != tall {
+            self.view.set_bottom_margin(tall);
+        }
+    }
+
     pub fn in_view(&self, place: usize) -> bool {
         let at = self.view.iter_location(&self.iter(place));
         let seen = self.view.visible_rect();
-        at.y() >= seen.y() && at.y() + at.height() <= seen.y() + seen.height() - system::COVERED
+        at.y() >= seen.y() && at.y() + at.height() <= seen.y() + seen.height() - self.covered.get()
     }
 
     /// The words that can be checked, part by part, and where each part starts.
@@ -881,9 +958,14 @@ impl Page {
         }
     }
 
-    /// The words what is offered now is about, and what kind of slip it is, if it is one.
-    pub fn offered(&self, now: Option<(usize, usize)>, slip: Option<Slip>) {
-        self.slip.set(slip);
+    /// Dots under these words, and under nothing else.
+    pub fn passives(&self, all: &[(usize, usize)]) {
+        self.only(&self.tags.passive, 0, self.buffer.char_count() as usize, all);
+    }
+
+    /// The words the window is about now, and how they are marked.
+    pub fn offered(&self, now: Option<(usize, usize)>, mark: Mark) {
+        self.mark.set(mark);
         self.only(&self.tags.offered, 0, self.buffer.char_count() as usize, now.as_slice());
     }
 
