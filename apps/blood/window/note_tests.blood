@@ -12,6 +12,8 @@ struct Toy {
     says: Vec<str> = []
     /// A slow one keeps its answers until it is told to give them.
     slow: bool = false
+    /// The service is away, and the desk has nothing of the note on its shelf.
+    away: bool = false
     starts: u64 = 0
     /// What the editor keeps for itself.
     kept: Map<str, str> = Map.new()
@@ -41,7 +43,7 @@ fn Toy.hears(mut t: Toy, line: str) {
     t.asked.push(line.clone())
     let id = erle.number_in(line, "id")
     if erle.said(line, "read") is .Some(name) {
-        t.says.push(if t.notes.contains(name) {
+        t.says.push(if t.away { "{\"id\": $id, \"away\": true}" } else if t.notes.contains(name) {
             "{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"}"
         } else { "{\"id\": $id, \"error\": \"not there\", \"say\": \"It's no longer there\"}" })
     } else if erle.said(line, "write") is .Some(name) {
@@ -123,6 +125,64 @@ test "while a note is being opened nothing is handed, least of all an empty page
     t.slow = false
     computer(mut d, mut t)
     assert d.box.text == "Blåbær\n" && !d.opening && writes(t) == 0 && t.note("Work/Boat") == "Blåbær\r\n"
+}
+
+test "keys before the note has come are kept and not shown, and when it comes they are put in at the caret, in the order typed" {
+    let t = Toy.with("Work/Boat", "One.")
+    t.slow = true
+    let d = desk()
+    d.open_note("Work/Boat", "w1")
+    computer(mut d, mut t)
+    // Ctrl+End and four letters, before the desk has answered.
+    d.did(.Key { key: .End, mods: ui.Mods { cmd: true }, to: 0 }, 0.0)
+    type_all(mut d, " two")
+    assert d.box.text == "" && d.editor.text == "" && !d.kept()
+    // An empty page is not the note: a pause hands nothing, and so does closing the window.
+    d.pause_note()
+    d.hand_last()
+    computer(mut d, mut t)
+    assert writes(t) == 0 && !d.kept()
+    t.slow = false
+    computer(mut d, mut t)
+    assert d.box.text == "One. two" && d.box.caret == 8 && d.editor.text == d.box.text
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "One. two" && d.kept()
+    assert erle.said(t.asked[t.asked.len() - 1], "was") == .Some("One.")
+}
+
+test "a note opens with the caret at its start, and what was typed before it came goes in there" {
+    let t = Toy.with("Work/Boat", "One.\nTwo.\n")
+    t.slow = true
+    let d = desk()
+    d.open_note("Work/Boat", "w1")
+    computer(mut d, mut t)
+    type_all(mut d, "ab")
+    t.slow = false
+    computer(mut d, mut t)
+    assert d.box.text == "abOne.\nTwo.\n" && d.box.caret == 2
+    // And so it is when nothing was typed: the caret is at the start.
+    let u = Toy.with("Work/Boat", "One.\n")
+    let e = desk()
+    e.open_note("Work/Boat", "w2")
+    computer(mut e, mut u)
+    assert e.box.text == "One.\n" && e.box.caret == 0
+}
+
+test "no text to be had: the page stays empty, it says that what is typed is kept, and puts it in when the note comes" {
+    let t = Toy.with("Work/Boat", "One.")
+    t.away = true
+    let d = desk()
+    d.open_note("Work/Boat", "w1")
+    computer(mut d, mut t)
+    type_all(mut d, "x")
+    second(mut d, mut t)
+    assert d.box.text == "" && !d.kept() && writes(t) == 0
+    assert d.editor.says.contains("kept")
+    t.away = false
+    second(mut d, mut t)
+    assert d.box.text == "xOne." && d.editor.says == ""
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "xOne." && d.kept()
 }
 
 test "after a pause the desk gets what was typed, with the note's own line ends, and nobody asked" {

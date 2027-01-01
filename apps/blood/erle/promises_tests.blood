@@ -48,9 +48,14 @@ fn happens(m: Small, mut w: World, a: Does) {
     let f = m.fault
     match a {
         .Type(i) => {
+            w.written = w.written | bit(i)
+            // Until the note has come a key is kept, and not shown in a page that is not the note.
+            if !w.shown && f != .Blank {
+                w.early.push(i)
+                return
+            }
             w.page = with(w.page, i)
             w.caret = w.page.len()
-            w.written = w.written | bit(i)
             w.fresh = true
             w.seam.typed(w.page)
         }
@@ -125,7 +130,7 @@ fn owed(w: World, i: u8) -> bool { w.written & bit(i) != 0 && w.cut & bit(i) == 
 fn kept(promise: Promise, w: World) -> bool {
     match promise {
         .WrittenIsKept => {
-            for i in [0u8, 1u8] { if owed(w, i) && !has(w.page, i) && !has(w.desk.now, i) && !has(w.note, i) { return false } }
+            for i in [0u8, 1u8] { if owed(w, i) && !has(w.page, i) && !w.early.contains(i) && !has(w.desk.now, i) && !has(w.note, i) { return false } }
             true
         }
         .NobodyOverwritten => !owed(w, ELSEWHERE) || has(w.note, ELSEWHERE)
@@ -173,7 +178,7 @@ impl verify.Named<Does> for Small {
 @derive(Copy, Eq) enum Goes { Pause, Tick, DeskTakes, WindowHears, DeskBack, Sync, ServiceBack, Hear, EarsStart }
 
 impl verify.Temporal<World, Does, Same, Goes> for Small {
-    fn holds(_m: Self, _p: Same, w: World) -> bool { w.page == w.desk.now && w.desk.now == w.note && w.desk.voices.is_empty() }
+    fn holds(_m: Self, _p: Same, w: World) -> bool { w.page == w.desk.now && w.desk.now == w.note && w.desk.voices.is_empty() && w.early.is_empty() }
     fn law(_m: Self, a: Does) -> Option<Goes> {
         match a {
             .Pause => .Some(.Pause), .Tick => .Some(.Tick), .DeskTakes => .Some(.DeskTakes), .WindowHears => .Some(.WindowHears), .DeskBack => .Some(.DeskBack)
@@ -205,15 +210,19 @@ fn in_the_end(m: Small) -> verify.Proof<Does> {
 test "the small world is not empty: words get to the note, and the desk and the window are killed in it" {
     let sp = verify.spec<Small, World, Does>(writing(.WrittenIsKept, .None))
     let all = sp.try_explore(.{ name: "window" })
-    let (both, killed, away) = (false, false, false)
+    let (both, killed, away, early, put) = (false, false, false, false, false)
     for i in 0..all.space.states_len() {
         if all.space.get_cloned(i) is .Some(w) {
             if has(w.note, 0) && has(w.note, 1) && has(w.page, ELSEWHERE) { both = true }
+            // Two keys before the note has come, kept in the order typed, and then on the page in that order after what was written elsewhere.
+            if w.early == [1u8, 0u8] && w.page.is_empty() { early = true }
+            if w.page == "date\n\nquince\n\npear" && w.windows == 1 && w.seam.hands == 0 { put = true }
             if w.windows > 1 && has(w.note, 0) { killed = true }
             if !w.desk.up && !w.service { away = true }
         }
     }
     assert both && killed && !away
+    assert early && put
     assert all.space.states_len() > 1000
 }
 
@@ -243,6 +252,11 @@ test "B1 WrittenIsKept would notice an answer shown over what was typed meanwhil
     verify.breaks("the window believes the desk has what was typed meanwhile", tried(writing(.WrittenIsKept, .Presumes)), .{}).assert_caught()
     verify.breaks("news is shown over what was not handed yet", tried(writing(.WrittenIsKept, .Shows)), .{}).assert_caught()
     verify.breaks("the desk answers and has not written it down", tried(writing(.WrittenIsKept, .Forgets)), .{}).assert_caught()
+}
+
+test "B1 WrittenIsKept would notice keys shown in an empty page before the note has come, and kept keys that are not put in when it comes" {
+    verify.breaks("keys are shown in the empty page, and the first text goes over them", tried(speaking(.WrittenIsKept, .Blank)), .{}).assert_caught()
+    verify.breaks("the keys that were kept are not put in when the note comes", tried(writing(.WrittenIsKept, .Mislays)), .{}).assert_caught()
 }
 
 test "B1 InTheEnd: when nobody writes any more, the page, the desk and the note read the same" {

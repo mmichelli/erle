@@ -7,11 +7,18 @@
 #   ERLE_DESK_FOLDER  where the notes are: NAME.md
 #   ERLE_DESK_SLOW    seconds it waits before it answers a line about a note (default 0)
 #   ERLE_DESK_LOG     a file that gets every line it was asked, as it came
+#   ERLE_DESK_TRACE   a file that gets every line both ways, with the time of day: for finding out what went wrong
 import json, os, sys, time
 
 folder = os.environ["ERLE_DESK_FOLDER"]
 slow = float(os.environ.get("ERLE_DESK_SLOW", "0"))
 log = os.environ.get("ERLE_DESK_LOG")
+trace = os.environ.get("ERLE_DESK_TRACE")
+
+def traced(way, line):
+    if not trace: return
+    now = time.time()
+    with open(trace, "a", encoding="utf-8") as f: f.write(f"{time.strftime('%H:%M:%S', time.localtime(now))}.{int(now % 1 * 1000000):06d} {way} {line.rstrip()}\n")
 state = os.path.join(folder, ".desk")
 os.makedirs(state, exist_ok=True)
 
@@ -114,9 +121,11 @@ def answer(q):
 for line in sys.stdin:
     if log:
         with open(log, "a", encoding="utf-8") as f: f.write(line)
+    traced("asked", line)
     try: q = json.loads(line)
     except ValueError: continue
     a = answer(q)
     if "id" in q: a = {"id": q["id"], **a}
+    traced("answered", json.dumps(a, ensure_ascii=False))
     sys.stdout.write(json.dumps(a, ensure_ascii=False) + "\n")
     sys.stdout.flush()
