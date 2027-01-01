@@ -1,7 +1,7 @@
 //! Writing in the open document: it is on the page as it stands in the folder, what is typed is
 //! written down on its own, and what is written elsewhere is brought in around the cursor.
 use super::*;
-use crate::offering::{around, long, Edit, Page};
+use crate::offering::{around, long, sure, Edit, Page};
 use crate::page::Mark;
 use erle_core::answer;
 use erle_core::{merge, words};
@@ -494,6 +494,7 @@ impl Ui {
                 all.extend(found);
             }
         }
+        self.fix_all.set_visible(!sure(&all).is_empty());
         self.findings.replace(all);
         self.footer();
         self.found_next();
@@ -702,6 +703,31 @@ impl Ui {
             self.was_put_right(&now, offer);
         }
         self.on_to(next);
+    }
+
+    /// Everything that is sure is put right, as one change. What can be right is left to be asked.
+    pub fn fix_all(self: &Rc<Self>) {
+        if self.open.borrow().is_none() {
+            return;
+        }
+        self.check();
+        let text: Vec<char> = self.sheet.text().chars().collect();
+        let stands = |o: &&Offer| text.get(o.start..o.end).is_some_and(|now| now.iter().copied().eq(o.was.chars()));
+        let all: Vec<Offer> = sure(&self.findings.borrow()).into_iter().filter(stands).cloned().collect();
+        if all.is_empty() {
+            return self.say(if self.reading_on() {
+                "Still reading. Try again in a moment"
+            } else if self.findings.borrow().is_empty() {
+                "Nothing to fix"
+            } else {
+                "What is left could be more than one thing. Take it one at a time"
+            });
+        }
+        self.sheet.swap_all(&all.iter().map(|o| (o.start, o.end, o.offers[0].clone())).collect::<Vec<_>>());
+        for one in all.iter().rev() {
+            self.was_put_right(one, &one.offers[0]);
+        }
+        self.on_to(0);
     }
 
     /// The writer keeps the words as they are.

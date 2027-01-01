@@ -270,6 +270,12 @@ grammar check, and sends nothing anywhere.
   (`ERLE_EDITOR_BRIEF` names another), is added to what the model is told, and is read again each time. It can narrow what is asked; it cannot widen what is shown.
 - **The log has counts, not words.**
 
+On the laptop, as in Penpal:
+
+- **Fix all** takes what the checker is sure of, and that is known only once the model has read the
+  text. It is one change, so one Undo brings all of it back. What can be right, and what could be
+  more than one word, is left and asked about one at a time. It never takes what the editor suggests.
+
 Not yet done: every test here uses a stand-in for the model, so how a real one answers, how long it
 takes and what it costs are not measured. What the editor promises is in `spec/Suggest.tla`.
 

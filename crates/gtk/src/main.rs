@@ -150,6 +150,7 @@ struct Ui {
     order: gtk::Button,
     editor: gtk::Button,
     others: gtk::Button,
+    fix_all: gtk::Button,
     /// When the open note was last changed on disk, as last shown.
     seen: Cell<Option<SystemTime>>,
 }
@@ -254,6 +255,7 @@ impl Ui {
         }
         self.typing.set(false);
         self.findings.borrow_mut().clear();
+        self.fix_all.set_visible(false);
         self.offered.replace(None);
         self.asking.replace(None);
         self.head.set_label("");
@@ -575,6 +577,7 @@ impl Ui {
             Act::Others => self.ask_others(),
             Act::Who => if self.open.borrow().is_some() { self.who_did(self.sheet.cursor()) },
             Act::Learnt => self.show_learnt(),
+            Act::FixAll => self.fix_all(),
             Act::Dismiss if self.only_shows() => self.close_card(),
             Act::Accept | Act::Dismiss => {
                 let offers = self.offers.borrow().clone();
@@ -789,6 +792,9 @@ fn build(app: &adw::Application) {
     others.set_sensitive(false);
     // The writer goes on typing where they were.
     others.set_focus_on_click(false);
+    let fix_all = tool(&tools, "Fix all", Act::FixAll);
+    fix_all.set_visible(false);
+    fix_all.set_focus_on_click(false);
     float.append(&tools);
     let bar = gtk::Button::builder().icon_name("open-menu-symbolic").build();
     bar.update_property(&[gtk::accessible::Property::Label("Actions")]);
@@ -859,7 +865,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, card, cards: cards::Cards::default(), tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: checking::Checking::default(), checked: RefCell::default(), again: RefCell::default(), carried: RefCell::default(), answering: Cell::new(false), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, others, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, card, cards: cards::Cards::default(), tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: checking::Checking::default(), checked: RefCell::default(), again: RefCell::default(), carried: RefCell::default(), answering: Cell::new(false), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, others, fix_all, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -928,7 +934,7 @@ fn build(app: &adw::Application) {
     ui.scroll.vadjustment().connect_value_changed(near.clone());
     ui.scroll.vadjustment().connect_changed(near);
 
-    for (button, act) in [(&show, Act::Side), (&files, Act::Files), (&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.others, Act::Others), (&ui.bar, Act::Actions)] {
+    for (button, act) in [(&show, Act::Side), (&files, Act::Files), (&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.others, Act::Others), (&ui.fix_all, Act::FixAll), (&ui.bar, Act::Actions)] {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }

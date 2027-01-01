@@ -95,7 +95,8 @@ Everything Erle can do has a name, and the menu at the top right finds it by any
 words of that name, as VS Code's does. Each action shows its keys beside it. In a bar that
 floats at the bottom of the page Speak is a round button, and Suggest (the phone's Edit, for here the
 document itself is where one edits) stands beside it when an AI is set up. Other words is always
-there, and can be pressed when the cursor is in a word that has some. Order is there only while
+there, and can be pressed when the cursor is in a word that has some. "Fix all" is there while
+something sure can be put right, and is gone when nothing can. Order is there only while
 it is on. Documents are found from the top of the sidebar. What is found
 is offered on one line above that bar. The title bar holds the document's name. Settings, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
@@ -119,6 +120,7 @@ to reading; it has the keys below and not the rest of Vim's.
 | cut a part | Ctrl+Shift+K | `dd` | C-S-&lt;backspace&gt; |
 | undo | Ctrl+Z | `u` | C-/ |
 | redo | Ctrl+Shift+Z | Ctrl+R | C-? |
+| fix all that is sure | Ctrl+Alt+. | `g=` | C-c C-f |
 | take the first offer | Ctrl+. | `z=` | M-$ |
 | dismiss | Ctrl+Shift+. | `zg` | C-c C-k |
 | other words for the one the cursor is in | Shift+F7 | `zo` | C-c w |

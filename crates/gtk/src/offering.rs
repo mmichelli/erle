@@ -46,6 +46,17 @@ impl Offer {
     }
 }
 
+/// What can be put right without asking, from the last to the first, so that the places of the rest
+/// still hold when one is. Of two about the same words only the first is.
+pub fn sure(found: &[Offer]) -> Vec<&Offer> {
+    let mut all: Vec<&Offer> = found.iter().filter(|o| o.sure && o.slip.is_some_and(|slip| slip != Slip::Doubt) && !o.offers.is_empty()).collect();
+    all.sort_by_key(|o| (o.start, o.end));
+    let mut end = 0;
+    all.retain(|o| o.start >= end && { end = o.end; true });
+    all.reverse();
+    all
+}
+
 /// Where to look for the next thing to offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum From {
@@ -347,6 +358,16 @@ mod tests {
     fn doubt(text: &str, at: usize, start: usize, was: &str) -> Offer {
         let end = start + long(was);
         Offer { slip: Some(Slip::Doubt), sure: false, around: around(text, start, end), ..found(at + start, was) }
+    }
+
+    #[test]
+    fn only_what_is_sure_is_put_right_with_all_the_others() {
+        let all = [
+            found(0, "teh"), doubt("", 4, 0, "their"), Offer { sure: false, ..found(10, "form") }, found(20, "aple"), Offer { slip: Some(Slip::Doubt), ..found(25, "its") },
+            Offer { offers: vec![], ..found(30, "xq") }, Offer { kind: Kind::Edited, slip: None, ..found(40, "utilise") }, found(22, "le"),
+        ];
+        assert_eq!(sure(&all).iter().map(|o| o.start).collect::<Vec<_>>(), [20, 0]);
+        assert!(sure(&all[1..3]).is_empty());
     }
 
     #[test]

@@ -112,6 +112,8 @@ pub struct Page {
     touched: Cell<bool>,
     /// The text is being changed by the window, not by the writer.
     quiet: Cell<bool>,
+    /// It is one of many changes. The page is drawn after the last.
+    many: Cell<bool>,
     /// Signs are being put together into a letter: Enter is for that.
     composing: Cell<bool>,
     colours: Cell<&'static system::Colours>,
@@ -236,7 +238,7 @@ impl Page {
 
         let page = Rc::new(Page {
             view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), mark: Cell::default(), covered: Cell::new(system::COVERED), goes: Cell::new(None), touched: Cell::new(false),
-            quiet: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(), pressed_at: RefCell::default(),
+            quiet: Cell::new(false), many: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(), pressed_at: RefCell::default(),
         });
         page.measure();
         page.dark(dark);
@@ -326,7 +328,7 @@ impl Page {
         });
         let on = Rc::downgrade(self);
         self.buffer.connect_changed(move |_| {
-            let Some(on) = on.upgrade() else { return };
+            let Some(on) = on.upgrade().filter(|on| !on.many.get()) else { return };
             if !on.quiet.get() {
                 on.touched.set(true);
             }
@@ -456,6 +458,25 @@ impl Page {
             self.buffer.insert(&mut self.iter(start), text);
         }
         self.buffer.end_user_action();
+    }
+
+    /// Other words in many places, the last place first. It is one change, and the page is drawn
+    /// and looked at once.
+    pub fn swap_all(&self, all: &[(usize, usize, String)]) {
+        self.quiet.set(true);
+        self.many.set(true);
+        self.buffer.begin_user_action();
+        for (start, end, text) in all {
+            self.swap(*start, *end, text);
+        }
+        self.buffer.end_user_action();
+        self.many.set(false);
+        self.quiet.set(false);
+        self.touched.set(true);
+        self.draw();
+        if let Some(told) = &*self.typed.borrow() {
+            told();
+        }
     }
 
     fn iter(&self, place: usize) -> gtk::TextIter {
