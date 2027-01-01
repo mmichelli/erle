@@ -59,7 +59,7 @@ below says "phone", that is the state of that page. A row without it is not star
 | P3 | The pencil: strokes tied to the text, with a stylus or a finger; the request written or spoken | | no: out of scope for now. Only the page in Kotlin has it |
 | P4 | Two fingers for the overview; the scroll handle | | no: out of scope for now. Only the page in Kotlin has it |
 | P5 | The keyboard and Back; the floating button hidden on the page | `B7`; `page_tests.blood` | Back: green (`page_tests` "Back closes what is open first…"; on the emulator the keyboard goes first, then the card, then the page). The page stays above the keyboard: seen, no test. The floating button is told to hide as on the Kotlin page, and was not looked at |
-| P6 | Light and dark follow the phone without losing Undo | | try: on the emulator the page turned dark with "5 changes, Undo" still up, and Undo took them back. No test (the Kotlin page loses it today) |
+| P6 | Light and dark follow the phone without losing Undo | `BloodTest` | green: `BloodTest` "light and dark change, and the phone is turned, without the page starting again and losing Undo" (it fails when the manifest lets Android start the page again). On the emulator the page turned dark with "5 changes, Undo" still up, and Undo took them back |
 
 What the phone's page does not have at all yet, besides the rows above that say no: Penpal's own
 list of texts, its files and printing are closed there (the button for texts leads back to Erle's
