@@ -46,6 +46,9 @@ if [ "${1:-}" = test ]; then
         echo "== $part"
         nice -n 10 "$blood" test "$part" "$@" || bad=1
     done
+    # The foot row's two places, as the style sheet has them: sums, and no browser.
+    echo "== places"
+    python3 -I "$here/test/places.py" || bad=1
     exit $bad
 fi
 nice -n 10 "$blood" build page.root -o out/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z

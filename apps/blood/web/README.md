@@ -59,8 +59,20 @@ While words are marked, the button for the AI editor stands over it. It opens a 
 wanted (typed; saying it is not here yet). What the editor offers comes as cards, one at a time, and only a press on
 an offer puts it in the text.
 
-`test/apart.py PORT` asks the page where it runs (a debug build's WebView, over `adb forward`) for the rectangles of
-all that stands at the foot or over the text, and fails when two of them meet or one is cut by the edge.
+Two checks keep the foot row honest.
+
+`test/places.py` needs nothing: it reads the rule in `site/desk.css` and does the sums for every width from 240 to
+2000, and fails when Penpal's place could reach the button's, or when the rule moves something of Penpal's while the
+button is not there. `build.sh test` runs it. It checks the numbers, and not what a browser makes of them.
+
+`test/apart.py PORT` asks the page itself, where it runs, for the rectangles of all that stands at the foot or over
+the text. It fails when two of them meet, when one is cut by the edge, or when Penpal's bar or message is not exactly
+in the middle while the button is not there. It needs a debug build on an emulator or a phone, so nothing runs it by
+itself. Run it in every state that can be reached, after any change to the foot:
+
+    adb forward tcp:9333 localabstract:webview_devtools_remote_$(adb shell pidof no.michelli.erle.beside)
+    python3 apps/blood/web/test/apart.py 9333 "keyboard up, listening"
+    adb forward --remove tcp:9333
 
 The checker is not in the page. `check`, `turn`, `others` and `names` are lines, with numbers from 1000000000 up
 so that their answers are not taken for the seam's. A line of the note is asked about once.
