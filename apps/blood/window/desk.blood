@@ -56,6 +56,9 @@ pub struct Desk {
     early: Vec<Act> = []
     /// Somebody closes the window: first the desk gets what was typed.
     leaving: bool = false
+    /// What the desk keeps for the editor (`kept.blood`): the numbers of the editor's questions, what came before it asked,
+    /// and how the page looks as the desk has it.
+    shelf: Kept = Kept {}
 }
 
 /// What somebody does in the text. The places were found where it was drawn, for only there the rows are known.
@@ -86,6 +89,8 @@ pub enum Msg {
     Wake
     /// The window is asked to close.
     Leave
+    /// The key or the button for speaking.
+    Speak
 }
 
 pub fn Desk.open(rules: str) -> Desk { Desk { editor: mix.Editor.open(rules) } }
@@ -289,6 +294,11 @@ fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods, to: u64) {
     let lent = !d.editor.lent.is_empty()
     // What is open of Erle's closes first, and then the text has the keys.
     if key is .Escape && d.seam.escape() { return }
+    // As in Erle's own window: Ctrl+Shift+Space begins and ends speaking.
+    if key is .Space && ctrl && mods.shift {
+        d.speak()
+        return
+    }
     if lent && ctrl && key is .Enter {
         let _ = d.tell(.GiveBack, web.Event.empty())
         return

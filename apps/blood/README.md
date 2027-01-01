@@ -50,9 +50,16 @@ answers the same lines from a folder, needs no service and can be slow.
   reads a `WAYLAND_DEBUG=1` log and says how long each key took to become a frame; `screen-reader.py`, which
   lists what a screen reader can see.
 
-Not there yet: keys and buttons for speaking, for the AI editor and for the list of notes (the seam has them,
-the window does not show them), B8 and B9. How the page looks and the words somebody taught the editor are
-still files in `ERLE_NOTE_STATE`, and not asked of the desk.
+Speaking into the note: Ctrl+Shift+Space or the button with the microphone in the bar (`window/speak.blood`).
+While it listens the corner says so, with a line as long as it is loud.
+
+Not there yet: keys and buttons for the AI editor and for the list of notes (the seam has them, the window does
+not show them), B8 and B9.
+
+The window has no file of its own. What Penpal's editor keeps in the browser, the desk keeps here
+(`window/kept.blood`, `erle/taught.blood`): the writer's own words and what they left alone are with the person,
+the changes in a note are with the note, how the page looks is five numbers among the settings, the same five as
+on the phone. The editor's own copy of the text lasts as long as the window.
 
 ## Build and test
 
@@ -72,7 +79,6 @@ The checker, the fonts and the rules are not built here. They are taken from a b
 
     P=~/code/easy-to-mix-up/app/out/penpal
     ERLE_NOTE_SHARE=$P/share/penpal ERLE_NOTE_CHECKER=$P/bin/penpal-checker \
-    ERLE_NOTE_STATE=/tmp/erle-note-state \
     ERLE_NOTE_DESK=$PWD/try/desk-stand-in.py ERLE_DESK_FOLDER=/tmp/some-notes \
     ~/.cache/erle-blood-target/bin/erle-note Plan
 

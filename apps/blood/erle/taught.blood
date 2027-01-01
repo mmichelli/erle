@@ -1,0 +1,211 @@
+/// What the writer taught the editor, which the desk keeps so that it outlives the window: their own words, what they
+/// chose to leave alone, and what was changed in this note (`spec/desk-lines.txt`: `words`, `left`, `changes`, `changed`).
+/// The editor is Penpal's, and writes each of them down whole whenever one changes. Here that becomes lines: a word more,
+/// a word less, and the changes of the note handed whole.
+namespace erle
+
+/// The writer's two lists. Both are the person's, whichever note is open.
+@derive(Copy, Eq, Hash) pub enum List { Words, Left }
+
+/// What the desk is to be told about a list: one more, one less, or, with no entry, to say how it reads.
+@derive(Eq, Hash) pub struct Step { add: bool, entry: str }
+
+/// One list. `here` is how it reads in the editor. `steps` are what the desk has not answered for yet, in their order;
+/// the first `ids.len()` of them are asked, and the rest wait for a desk.
+@derive(Eq, Hash) pub struct Shelf {
+    /// The desk is asked for it: a window that was given no note asks for nothing.
+    wanted: bool = false
+    here: Vec<str> = []
+    steps: Vec<Step> = []
+    ids: Vec<u64> = []
+}
+
+/// The changes in this note. `desk` is the list as the desk has it, and nothing until it has said. `given` says that the
+/// editor has got it: what the editor writes down before that is the empty list of a text just opened, and would take
+/// the desk's away. `hand` is the number of the question that hands `sent`, and `ask` of the one that asks.
+@derive(Eq, Hash) pub struct Fixes {
+    wanted: bool = false
+    desk: Option<str> = .None
+    here: Option<str> = .None
+    asked: bool = false
+    given: bool = false
+    ask: u64 = 0
+    hand: u64 = 0
+    sent: str = ""
+}
+
+/// The changes as a line carries them: Penpal's editor has one on a line, as where, was, is, and whose.
+pub fn changes_line(kept: str) -> str {
+    let out = Vec.new<str>()
+    for line in kept.split("\n") {
+        let part = line.split("\t")
+        if part.len() != 4 { continue }
+        let start = std.num.parse_u64(part[0]) catch { _ => continue }
+        out.push("{\"start\": $start, \"was\": ${q(mix.unpacked(part[1]))}, \"now\": ${q(mix.unpacked(part[2]))}, \"own\": ${part[3] == "own"}}")
+    }
+    "[${std.text.join(out, ", ")}]"
+}
+
+/// This window wants what the desk keeps of what was taught. Asked now if a desk is there, and else when one is.
+pub fn Seam.taught(mut s: Seam) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    s.own.want()
+    s.left.want()
+    s.fixes.wanted = true
+    if s.there { s.tell_taught(mut out) }
+    move out
+}
+
+fn Shelf.want(mut shelf: Shelf) {
+    if shelf.wanted { return }
+    shelf.wanted = true
+    shelf.steps.push(Step { add: false, entry: "" })
+}
+
+/// The next step that the desk has not been asked, as it is written on a line. Nothing when all are asked.
+fn Shelf.next(shelf: Shelf) -> Option<str> {
+    if shelf.ids.len() >= shelf.steps.len() { return .None }
+    let step = shelf.steps[shelf.ids.len()]
+    .Some(if step.entry.is_empty() { "{}" } else { "{\"${if step.add { "add" } else { "drop" }}\": ${q(step.entry)}}" })
+}
+
+/// The desk is told what it has not been told of the lists, and is asked for the changes or handed them.
+fn Seam.tell_taught(mut s: Seam, mut out: Vec<Order>) {
+    while s.own.next() is .Some(how) {
+        let id = s.number()
+        s.own.ids.push(id)
+        out.push(.Line("{\"id\": $id, \"words\": $how}"))
+    }
+    while s.left.next() is .Some(how) {
+        let id = s.number()
+        s.left.ids.push(id)
+        out.push(.Line("{\"id\": $id, \"left\": $how}"))
+    }
+    if s.fixes.wanted && s.fixes.desk is .None && s.fixes.ask == 0 {
+        s.fixes.ask = s.number()
+        out.push(.Line("{\"id\": ${s.fixes.ask}, \"changes\": ${q(s.name)}}"))
+    }
+    s.hand_changes(mut out)
+}
+
+/// The editor's list reads so now. What is new in it, and what is gone from it, is for the desk.
+pub fn Seam.own(mut s: Seam, list: List, now: Vec<str>) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    if list == .Words { s.own.reads(now) } else { s.left.reads(now) }
+    if s.there { s.tell_taught(mut out) }
+    move out
+}
+
+fn Shelf.reads(mut shelf: Shelf, now: Vec<str>) {
+    for one in shelf.here { if !now.contains(one) { shelf.steps.push(Step { add: false, entry: one.clone() }) } }
+    for one in now { if !shelf.here.contains(one) { shelf.steps.push(Step { add: true, entry: one.clone() }) } }
+    shelf.here = now.clone()
+}
+
+/// The desk answered for a step of a list. When nothing more is out, what the desk has and the editor lacks is the
+/// editor's too: what was kept before this window. What the editor has and the desk refused stays in the editor.
+fn Shelf.answered(mut shelf: Shelf, id: u64, told: Option<Vec<str>>, list: List, mut out: Vec<Lesson>) -> bool {
+    let at = shelf.ids.len()
+    for i in 0..shelf.ids.len() { if shelf.ids[i] == id { at = i } }
+    if at == shelf.ids.len() { return false }
+    let _ = shelf.ids.remove(at) catch { _ => return true }
+    let _ = shelf.steps.remove(at) catch { _ => return true }
+    let .Some(all) = told else { return true }
+    if !shelf.steps.is_empty() { return true }
+    let more = false
+    for one in all {
+        if !shelf.here.contains(one) {
+            shelf.here.push(one.clone())
+            more = true
+        }
+    }
+    if more { out.push(.List { list, all: shelf.here.clone() }) }
+    true
+}
+
+/// An answer about what was taught. False when it is none.
+fn Seam.taught_heard(mut s: Seam, a: Answer, mut out: Vec<Order>) -> bool {
+    let got = Vec.new<Lesson>()
+    if s.own.answered(a.id, a.words, .Words, mut got) || s.left.answered(a.id, a.left, .Left, mut got) {
+        for one in got { s.lessons.push(one.clone()) }
+        return true
+    }
+    if a.id == s.fixes.ask {
+        s.fixes.ask = 0
+        // A desk that will not say has none.
+        let kept = (a.changes ?? "").clone()
+        s.fixes.desk = .Some(kept.clone())
+        if s.fixes.asked && !s.fixes.given {
+            s.fixes.given = true
+            s.lessons.push(.Changes(move kept))
+        }
+        return true
+    }
+    if a.id == s.fixes.hand {
+        s.fixes.hand = 0
+        // Refused or not, it is not handed again as it is.
+        s.fixes.desk = .Some(s.fixes.sent.clone())
+        s.hand_changes(mut out)
+        return true
+    }
+    false
+}
+
+/// The editor asks for the changes in the note it has just been given.
+pub fn Seam.wants_changes(mut s: Seam) {
+    s.fixes.asked = true
+    if s.fixes.given { return }
+    let .Some(kept) = s.fixes.desk.clone() else { return }
+    s.fixes.given = true
+    s.lessons.push(.Changes(move kept))
+}
+
+/// What the desk said of what the writer taught, since the window last took it. These are not orders: a page that does
+/// not keep them yet (the phone's) has nothing to obey, and is none the worse.
+@derive(Eq, Hash) pub enum Lesson {
+    /// One of the writer's lists reads so: the editor is to have it.
+    List { list: List, all: Vec<str> }
+    /// The changes in this note as the desk kept them, each on a line as Penpal's editor writes them down.
+    Changes(str)
+}
+
+pub fn Seam.learnt(mut s: Seam) -> Vec<Lesson> { std.mem.replace(mut s.lessons, []) }
+
+/// The editor wrote down the changes in the note: they read so now.
+pub fn Seam.changes(mut s: Seam, now: str) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    if !s.fixes.given { return out }
+    s.fixes.here = .Some(now.clone())
+    s.hand_changes(mut out)
+    move out
+}
+
+/// Hands the changes whole, when they are not as the desk has them. One at a time.
+fn Seam.hand_changes(mut s: Seam, mut out: Vec<Order>) {
+    if !s.there || s.fixes.hand != 0 { return }
+    let .Some(here) = s.fixes.here.clone() else { return }
+    let .Some(desk) = s.fixes.desk.clone() else { return }
+    if here == desk { return }
+    s.fixes.hand = s.number()
+    s.fixes.sent = here.clone()
+    out.push(.Line("{\"id\": ${s.fixes.hand}, \"changed\": ${q(s.name)}, \"changes\": ${changes_line(here)}}"))
+}
+
+/// The desk is gone. Nothing it was asked is answered any more, and the next one is told again.
+fn Seam.taught_lost(mut s: Seam) {
+    s.own.ids = []
+    s.left.ids = []
+    s.fixes.ask = 0
+    s.fixes.hand = 0
+}
+
+fn Seam.taught_waits(s: Seam) -> bool { !s.own.ids.is_empty() || !s.left.ids.is_empty() || s.fixes.ask != 0 || s.fixes.hand != 0 }
+
+/// The desk has answered for all that was taught. What it has not been asked yet, it still has to be.
+pub fn Seam.taught_kept(s: Seam) -> bool {
+    let handed = match (s.fixes.here, s.fixes.desk) {
+        (.Some(here), .Some(desk)) => here == desk
+        _ => true
+    }
+    s.own.steps.is_empty() && s.left.steps.is_empty() && s.fixes.hand == 0 && handed
+}

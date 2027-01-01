@@ -13,6 +13,9 @@ pub struct Places {
     pub settings: PathBuf,
     /// What waits for the service.
     pub kept: PathBuf,
+    /// What the writer taught the editor and is no setting: what was left alone, and the changes
+    /// in each note. Apart from what waits, for it stays.
+    pub taught: PathBuf,
 }
 
 impl Places {
@@ -24,7 +27,7 @@ impl Places {
         let home = || set("HOME").unwrap_or_default();
         let settings = set("XDG_CONFIG_HOME").or_else(|| windows("APPDATA")).unwrap_or_else(|| home().join(".config"));
         let kept = set("XDG_DATA_HOME").or_else(|| windows("LOCALAPPDATA")).unwrap_or_else(|| home().join(".local/share"));
-        Places { settings: settings.join("erle"), kept: kept.join("erle").join("desk") }
+        Places { settings: settings.join("erle"), kept: kept.join("erle").join("desk"), taught: kept.join("erle").join("taught") }
     }
 }
 
@@ -315,6 +318,117 @@ pub fn keep(settings: &Path, key: &str, value: &Value) -> bool {
     put(&settings.join("window"), Value::Object(all).to_string().as_bytes()).is_ok()
 }
 
+/// A list the writer made, one entry a line, in the order it was made: their own words, or what
+/// they chose to leave alone.
+pub struct List {
+    pub file: PathBuf,
+    /// The most letters an entry has.
+    pub letters: usize,
+    /// Whether an entry is one word, with no space in it.
+    pub word: bool,
+    /// As many as are kept: the newest.
+    pub most: usize,
+}
+
+impl List {
+    /// The writer's own words: beside the names and spellings, where this person can read them.
+    pub fn words(places: &Places) -> List {
+        List { file: places.settings.join("words.txt"), letters: 40, word: true, most: 10_000 }
+    }
+
+    /// What was chosen to be left alone. These are words of a note, and so not in the settings.
+    pub fn left(places: &Places) -> List {
+        List { file: places.taught.join("left"), letters: 400, word: false, most: 2000 }
+    }
+
+    pub fn all(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.file).unwrap_or_default().lines().filter(|line| !line.is_empty()).map(String::from).collect()
+    }
+
+    fn fits(&self, entry: &str) -> bool {
+        let letters = entry.chars().count();
+        (1..=self.letters).contains(&letters) && !entry.chars().any(|c| c.is_control() || (self.word && c.is_whitespace())) && entry.trim() == entry
+    }
+
+    fn write(&self, all: &[String]) -> Option<()> {
+        if all.is_empty() {
+            return match std::fs::remove_file(&self.file) {
+                Err(why) if why.kind() != std::io::ErrorKind::NotFound => None,
+                _ => Some(()),
+            };
+        }
+        put(&self.file, (all.join("\n") + "\n").as_bytes()).ok()
+    }
+
+    /// One more, unless it is there. The list as it is then, or nothing if it is no entry or
+    /// could not be written.
+    pub fn add(&self, entry: &str) -> Option<Vec<String>> {
+        let mut all = self.all();
+        if !self.fits(entry) {
+            return None;
+        }
+        if !all.iter().any(|one| one == entry) {
+            all.push(entry.into());
+            let over = all.len().saturating_sub(self.most);
+            all.drain(..over);
+            self.write(&all)?;
+        }
+        Some(all)
+    }
+
+    /// One less, if it is there.
+    pub fn drop(&self, entry: &str) -> Option<Vec<String>> {
+        let mut all = self.all();
+        if all.iter().any(|one| one == entry) {
+            all.retain(|one| one != entry);
+            self.write(&all)?;
+        }
+        Some(all)
+    }
+}
+
+/// As many changes as are kept for one note: the newest.
+const CHANGES: usize = 200;
+
+/// Where the changes in one note are: a file named after the note without saying its name.
+fn changes_file(taught: &Path, name: &str) -> PathBuf {
+    // FNV-1a: the same name is the same file on every start.
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    taught.join("changes").join(format!("{hash:016x}.json"))
+}
+
+/// One change, if it is one: where, what stood there, what stands there, and whether it was the
+/// writer did it. Nothing else is kept of it.
+fn change(told: &Value) -> Option<Value> {
+    let one = told.as_object().filter(|one| one.len() == 4)?;
+    Some(json!({"start": one.get("start")?.as_u64()?, "was": one.get("was")?.as_str()?, "now": one.get("now")?.as_str()?, "own": one.get("own")?.as_bool()?}))
+}
+
+/// What was changed in a note, as it was last handed over. None, if nothing was.
+pub fn changes(taught: &Path, name: &str) -> Value {
+    let told: Option<Value> = std::fs::read(changes_file(taught, name)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
+    told.filter(|told| told["name"] == name).map_or_else(|| json!([]), |told| told["changes"].clone())
+}
+
+/// The changes in a note are these from here on. Not if one of them is no change.
+pub fn changed(taught: &Path, name: &str, all: &Value) -> bool {
+    let Some(all) = all.as_array().and_then(|all| all.iter().map(change).collect::<Option<Vec<_>>>()) else { return false };
+    if all.is_empty() {
+        forget_changes(taught, name);
+        return true;
+    }
+    let newest = &all[all.len().saturating_sub(CHANGES)..];
+    put(&changes_file(taught, name), json!({"name": name, "changes": newest}).to_string().as_bytes()).is_ok()
+}
+
+/// The note is gone, and its changes with it.
+pub fn forget_changes(taught: &Path, name: &str) {
+    let file = changes_file(taught, name);
+    if std::fs::remove_file(&file).is_ok() {
+        settled(file.parent().unwrap_or(taught));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +477,53 @@ mod tests {
         assert_eq!(again.first().map(|v| v.once), Some("said-a".into()));
         again.over("said-a");
         assert!(again.none() && std::fs::read_dir(disk.path().join("said")).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn a_list_keeps_its_order_and_only_what_is_an_entry() {
+        let disk = tempfile::tempdir().unwrap();
+        let places = Places { settings: disk.path().join("config"), kept: disk.path().join("desk"), taught: disk.path().join("taught") };
+        let (words, left) = (List::words(&places), List::left(&places));
+        assert!(words.all().is_empty() && left.all().is_empty());
+        assert_eq!(words.add("gooseberry"), Some(vec!["gooseberry".to_string()]));
+        assert_eq!(words.add("Blåbær").map(|all| all.len()), Some(2));
+        assert_eq!(words.add("gooseberry").map(|all| all.len()), Some(2), "once");
+        for no in ["", "two words", " led", "tab\tbed", &"x".repeat(41)] {
+            assert_eq!(words.add(no), None, "{no:?}");
+        }
+        assert_eq!(words.drop("gooseberry"), Some(vec!["Blåbær".to_string()]));
+        assert_eq!(std::fs::read_to_string(places.settings.join("words.txt")).unwrap(), "Blåbær\n");
+        assert_eq!(words.drop("Blåbær"), Some(vec![]));
+        assert!(!places.settings.join("words.txt").exists(), "an empty list is no file");
+        // A sentence can be left alone, and is not in the settings.
+        assert_eq!(left.add("passive The cup was broken.").map(|all| all.len()), Some(1));
+        assert_eq!(left.add("two\nlines"), None);
+        assert!(places.taught.join("left").is_file() && std::fs::read_dir(&places.settings).unwrap().count() == 0);
+        let few = List { most: 2, ..List::left(&places) };
+        few.add("one");
+        assert_eq!(few.add("two"), Some(vec!["one".to_string(), "two".to_string()]), "the newest are kept");
+    }
+
+    #[test]
+    fn the_changes_in_a_note_are_kept_under_its_name_and_not_by_it() {
+        let disk = tempfile::tempdir().unwrap();
+        let one = json!({"start": 3, "was": "freind", "now": "friend", "own": false});
+        assert_eq!(changes(disk.path(), "Work/Plan"), json!([]));
+        assert!(changed(disk.path(), "Work/Plan", &json!([one])));
+        assert_eq!(changes(disk.path(), "Work/Plan"), json!([one]));
+        assert_eq!(changes(disk.path(), "Work/Other"), json!([]));
+        let files: Vec<_> = std::fs::read_dir(disk.path().join("changes")).unwrap().flatten().map(|file| file.file_name().to_string_lossy().to_string()).collect();
+        assert!(files.len() == 1 && !files[0].contains("Plan"), "{files:?}");
+        for no in [json!("none"), json!([{"start": "3", "was": "a", "now": "b", "own": false}]), json!([{"start": 3, "was": "a", "now": "b"}]), json!([{"start": 3, "was": "a", "now": "b", "own": false, "more": 1}])] {
+            assert!(!changed(disk.path(), "Work/Plan", &no), "{no}");
+        }
+        assert_eq!(changes(disk.path(), "Work/Plan"), json!([one]), "what is no list changes nothing");
+        let many: Vec<Value> = (0..250).map(|n| json!({"start": n, "was": "a", "now": "b", "own": false})).collect();
+        assert!(changed(disk.path(), "Work/Plan", &json!(many)));
+        let kept = changes(disk.path(), "Work/Plan");
+        assert_eq!((kept.as_array().unwrap().len(), kept[0]["start"].clone()), (200, json!(50)), "the newest 200");
+        assert!(changed(disk.path(), "Work/Plan", &json!([])));
+        assert_eq!(std::fs::read_dir(disk.path().join("changes")).unwrap().count(), 0, "none is no file");
     }
 
     #[test]

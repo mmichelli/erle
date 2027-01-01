@@ -6,6 +6,7 @@ import json, os, shutil, subprocess, sys
 CASES = [
     "an answer carries the id of its question", "one note", "a name that is taken", "what was typed",
     "the same once sent twice", "no AI editor", "text size and the like, and never a note's words", "a line that is no question",
+    "the writer's own words", "what was chosen to be left alone", "the changes in a note",
 ]
 lines, root = sys.argv[1], sys.argv[2]
 here = os.path.dirname(os.path.abspath(__file__))
@@ -56,7 +57,8 @@ for n, line in enumerate(open(lines, encoding="utf-8"), 1):
     elif word == "gone": os.remove(file_of(folder, rest))
     elif word == "world":
         if rest == "desk again": desk.kill(); desk.start()
-        elif rest != "editor away": sys.exit(f"line {n}: the stand-in has no '{rest}'")
+        # It has no service behind it: one that is away is the same to it.
+        elif rest not in ("editor away", "service away", "service back"): sys.exit(f"line {n}: the stand-in has no '{rest}'")
     elif word == "ask": last = desk.ask(json.loads(rest))
     elif word == "answer":
         tried += 1

@@ -354,6 +354,7 @@ fn bar(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32) {
         v.spacer("before", .Fill, .Fixed(1.0))
         if found && !at.margin && now != .Review { checks(d, mut v, p) }
         v.spacer("after", .Fill, .Fixed(1.0))
+        if !d.seam.name.is_empty() { speak_button(d, mut v, p) }
         icon_button(d, mut v, p, "find", "Find", mix.FIND, .Ink, 24.0, ROW, now == .Find, .Find)
         icon_button(d, mut v, p, "more", "More", mix.MORE, .Ink, 24.0, ROW, in_menu(now), .Open(if in_menu(now) { now } else { .More }))
         if now != .Review { sidebar_button(d, mut v, p) }
@@ -403,6 +404,6 @@ pub fn draw(_w: ui.app.Main, d: Desk, mut v: ui.View<Msg>) {
         if d.editor.panel == .Review { over(mut v, "side-at", w - at.list, 0.0) { mut v => side(d, mut v, p, at.list, h) } } else if d.editor.panel != .None { panel(d, mut v, p, w, h) }
         // What the checker cannot do goes first, and else what Erle has not sent.
         let says = if mix.state_words(d.editor).is_empty() { d.waiting_words() } else { mix.state_words(d.editor) }
-        if !d.editor.says.is_empty() { toast(d, mut v, p, w - at.list, h) } else if !says.is_empty() { state(mut v, p, says, h) }
+        if !d.editor.says.is_empty() { toast(d, mut v, p, w - at.list, h) } else if d.seam.ear != .Off { hearing(d, mut v, p, h) } else if !says.is_empty() { state(mut v, p, says, h) }
     }
 }

@@ -6,8 +6,9 @@ struct Toy {
     notes: Map<str, str> = Map.new()
     /// The names of what it was handed and did.
     done: Vec<str> = []
-    /// Every line it was asked.
+    /// Every line it was asked about the note itself: to read it, or what was typed in it. And every line there was.
     asked: Vec<str> = []
+    all: Vec<str> = []
     /// What it has answered, and the window has not heard yet.
     says: Vec<str> = []
     /// A slow one keeps its answers until it is told to give them.
@@ -19,6 +20,62 @@ struct Toy {
     starts: u64 = 0
     /// What the editor keeps for itself.
     kept: Map<str, str> = Map.new()
+    /// What the desk keeps of what the writer taught: their own words, what they left alone, the changes in each note as
+    /// the line had them, and how the page looks.
+    words: Vec<str> = []
+    left: Vec<str> = []
+    changes: Map<str, str> = Map.new()
+    looks: Map<str, u64> = Map.new()
+    /// What the checker was told.
+    asks: Vec<str> = []
+    /// The microphone is open: the number of the question, the note, and the paragraph speaking began in.
+    ear: u64 = 0
+    ear_note: str = ""
+    near: str = ""
+    /// Nothing can hear a recording now.
+    deaf: bool = false
+}
+
+/// What the recogniser of these tests hears, whatever is said.
+const SAID: str = "the list goes out on friday"
+
+/// The text with what was said as a paragraph of its own after the paragraph `near`, or last.
+fn said_after(text: str, near: str) -> str {
+    let parts = text.trim_end().split("\n\n")
+    let out = Vec.new<str>()
+    let put = false
+    for one in parts {
+        out.push(one.clone())
+        if !put && !near.is_empty() && one.trim() == near {
+            out.push(SAID.clone())
+            put = true
+        }
+    }
+    if !put { out.push(SAID.clone()) }
+    "${std.text.join(out, "\n\n")}\n"
+}
+
+/// A word inside a word of a line: the `x` of `{"words": {"add": "x"}}`. With no `sub`, whether the line has that word.
+fn word_in(line: str, key: str, sub: str) -> Option<str> {
+    let bytes = std.bytes.of_str(line)
+    let .Some(at) = (std.json.Cursor.new(bytes.view_of()).opt_field(key) catch { _ => return .None }) else { return .None }
+    if sub.is_empty() { return .Some("") }
+    at.opt_str(sub) catch { _ => .None }
+}
+
+fn listed(all: Vec<str>) -> str {
+    let out = Vec.new<str>()
+    for one in all { out.push(erle.q(one)) }
+    "[${std.text.join(out, ", ")}]"
+}
+
+/// One of the writer's lists, with one more or one less if the line says so.
+fn Toy.list(mut t: Toy, line: str, key: str) -> str {
+    let all = if key == "words" { t.words.clone() } else { t.left.clone() }
+    if word_in(line, key, "add") is .Some(entry) { if !all.contains(entry) { all.push(entry.clone()) } }
+    if word_in(line, key, "drop") is .Some(entry) { all = all.filter({ one => one != entry }) }
+    if key == "words" { t.words = all.clone() } else { t.left = all.clone() }
+    listed(all)
 }
 
 fn Toy.with(name: str, text: str) -> Toy {
@@ -42,7 +99,8 @@ fn together(was: str, now: str, theirs: str) -> str {
 }
 
 fn Toy.hears(mut t: Toy, line: str) {
-    t.asked.push(line.clone())
+    t.all.push(line.clone())
+    if erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_) { t.asked.push(line.clone()) }
     let id = erle.number_in(line, "id")
     if erle.said(line, "read") is .Some(name) {
         t.says.push(if t.away { "{\"id\": $id, \"away\": true}" } else if t.notes.contains(name) {
@@ -56,6 +114,45 @@ fn Toy.hears(mut t: Toy, line: str) {
             t.done.push(once)
         }
         t.says.push("{\"id\": $id, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"2\"}")
+    } else if erle.said(line, "hear") is .Some(what) {
+        if what == "start" {
+            if t.ear != 0 {
+                t.says.push("{\"id\": $id, \"error\": \"listening\", \"say\": \"It is listening already\"}")
+                return
+            }
+            t.ear = id
+            t.ear_note = erle.said(line, "name") ?? ""
+            t.near = erle.said(line, "near") ?? ""
+            t.says.push("{\"id\": $id, \"level\": 0}")
+            t.says.push("{\"id\": $id, \"level\": 0.5}")
+        } else if t.ear == 0 {
+            t.says.push("{\"id\": $id, \"error\": \"not listening\", \"say\": \"It is not listening\"}")
+        } else {
+            t.ear = 0
+            if t.deaf {
+                t.says.push("{\"id\": $id, \"text\": ${erle.q(t.notes.get(t.ear_note) ?? "")}, \"stamp\": \"3\", \"later\": true}")
+                return
+            }
+            let text = said_after(t.notes.get(t.ear_note) ?? "", t.near)
+            let _ = t.notes.insert(t.ear_note.clone(), text.clone())
+            t.says.push("{\"id\": $id, \"text\": ${erle.q(text)}, \"stamp\": \"3\"}")
+        }
+    } else if word_in(line, "words", "") is .Some(_) {
+        t.says.push("{\"id\": $id, \"words\": ${t.list(line, "words")}}")
+    } else if word_in(line, "left", "") is .Some(_) {
+        t.says.push("{\"id\": $id, \"left\": ${t.list(line, "left")}}")
+    } else if erle.said(line, "changed") is .Some(name) {
+        // The list is the rest of the line, as it was written.
+        let at = line.find("\"changes\": ") catch { _ => return }
+        let _ = t.changes.insert(name.clone(), line[at + 11..line.len() - 1].clone())
+        t.says.push("{\"id\": $id}")
+    } else if erle.said(line, "changes") is .Some(name) {
+        t.says.push("{\"id\": $id, \"changes\": ${t.changes.get(name) ?? "[]"}}")
+    } else if erle.said(line, "keep") is .Some(key) {
+        let _ = t.looks.insert(key.clone(), erle.number_in(line, "value"))
+        t.says.push("{\"id\": $id}")
+    } else if erle.said(line, "kept") is .Some(key) {
+        t.says.push(if t.looks.contains(key) { "{\"id\": $id, \"value\": ${t.looks.get(key) ?? 0}}" } else { "{\"id\": $id, \"value\": null}" })
     }
 }
 
@@ -66,11 +163,12 @@ fn computer(mut d: Desk, mut t: Toy) {
         for one in todo {
             match one {
                 .Set { key, value } => {
-                    let _ = t.kept.insert(key.clone(), value.clone())
+                    if !d.tells_desk(key, value) { let _ = t.kept.insert(key.clone(), value.clone()) }
                     if key.starts_with("write.text.") { d.pause_note() }
                 }
-                .Get { id, key } => d.hear(.Storage(id, t.kept.get(key) ?? ""))
+                .Get { id, key } => if !d.asks_desk(id, key) { d.hear(.Storage(id, t.kept.get(key) ?? "")) }
                 .Line(line) => t.hears(line)
+                .Ask(text) => t.asks.push(text.clone())
                 .Start => {
                     t.starts += 1
                     t.says = []
@@ -119,7 +217,7 @@ test "while a note is being opened nothing is handed, least of all an empty page
     second(mut d, mut t)
     assert writes(t) == 0
     // The answer is heard, and the brain has not put it on the page yet: still nothing is handed.
-    d.desk_said(std.mem.replace(mut t.says, [])[0])
+    for line in std.mem.replace(mut t.says, []) { d.desk_said(line) }
     assert d.box.text == "" && d.opening
     d.pause_note()
     d.hand_last()
@@ -310,12 +408,17 @@ test "B6: only what is about the note goes to the desk with words in it, and the
     type_all(mut d, "gooseberry jam")
     pause(mut d, mut t)
     second(mut d, mut t)
-    for line in t.asked {
-        let about = erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_)
-        assert about || !line.contains("gooseberry")
+    // What was typed is a change too, and the list of changes is handed with its words in it.
+    let (others, changed) = (0u64, 0u64)
+    for line in t.all {
+        if erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_) { continue }
+        if erle.said(line, "changed") is .Some(_) { changed += 1 } else {
+            others += 1
+            assert !line.contains("gooseberry")
+        }
     }
-    // The editor keeps its own copy of the text only while the window is open: `main` keeps nothing under these names in a file.
-    for key in t.kept.keys() { if (t.kept.get(key) ?? "").contains("gooseberry") { assert !is_setting(key) } }
+    assert others >= 8 && changed == 1
+    // The editor keeps its own copy of the text only while the window is open: `main` has no file at all.
 }
 
 test "Ctrl+S hands the note at once" {
@@ -341,4 +444,183 @@ test "the laptop out of reach: what is typed is kept at the desk, and the window
     t.later = false
     second(mut d, mut t)
     assert d.waiting_words() == ""
+}
+
+/// A window opened on "Work/Boat" as `main` opens it: the editor begins, the window is given its note, and then the
+/// computer does what is asked, so that the editor's first questions are asked with the note known.
+fn fresh(mut t: Toy) -> Desk {
+    // A window has nothing of its own from the last time: what it keeps for itself is gone with it.
+    t.kept = Map.new()
+    let d = Desk.open("ask older [then=than]\n---\n")
+    d.begin()
+    d.open_note("Work/Boat", "w${t.starts}")
+    computer(mut d, mut t)
+    move d
+}
+
+/// The checker finds "freind" in the first line, and "to" after it.
+fn find_two(mut d: Desk) {
+    d.port("help", "rules")
+    d.port("help", "all")
+    let line = d.editor.lines[0]
+    d.port("found", "${line.id} ${line.wrote} all\n3\u{1f}9\u{1f}spelling\u{1f}sure\u{1f}Spelling\u{1f}friend\u{1e}14\u{1f}16\u{1f}grammar\u{1f}sure\u{1f}Sounds alike\u{1f}too")
+}
+
+/// A click in the word at that place, which opens its help.
+fn tap(mut d: Desk, place: u64) {
+    d.did(.Down { to: place, keep: false, clicks: 1 }, 0.0)
+    d.did(.Up(place), 0.0)
+}
+
+test "the writer's own words are the desk's: they come from it, and one that is taught or forgotten goes to it and into no file" {
+    let t = Toy.with("Work/Boat", "my freind was to fast")
+    t.words = ["quokka"]
+    let d = fresh(mut t)
+    assert d.editor.own == ["quokka"]
+    find_two(mut d)
+    tap(mut d, 5)
+    assert mix.open_mark(d.editor).is_some()
+    let _ = d.tell(.Own, web.Event.empty())
+    computer(mut d, mut t)
+    assert d.editor.own == ["quokka", "freind"] && t.words == ["quokka", "freind"] && !t.kept.contains("write.words")
+    let _ = d.tell(.Forget(0), web.Event.empty())
+    computer(mut d, mut t)
+    assert t.words == ["freind"] && d.editor.own == ["freind"]
+    // The next window has them from the desk.
+    let next = fresh(mut t)
+    assert next.editor.own == ["freind"]
+    // Nothing of it is the window's own to keep, and it is no setting.
+    assert t.looks.is_empty()
+}
+
+test "what is left alone (Keep) is the desk's, and is left alone in the next window too" {
+    let t = Toy.with("Work/Boat", "my freind was to fast")
+    let d = fresh(mut t)
+    find_two(mut d)
+    assert d.editor.left == 2
+    tap(mut d, 15)
+    let _ = d.tell(.Leave, web.Event.empty())
+    computer(mut d, mut t)
+    assert t.left.len() == 1 && t.left[0].contains("to") && !t.kept.contains("write.kept")
+    let next = fresh(mut t)
+    assert next.editor.kept == t.left
+    find_two(mut next)
+    assert next.editor.left == 1
+}
+
+test "the changes in a note are the desk's: handed after they are made, and the next window can take them back" {
+    let t = Toy.with("Work/Boat", "my freind was to fast")
+    let d = fresh(mut t)
+    // Nothing is handed for a note that was only opened.
+    assert !t.changes.contains("Work/Boat")
+    find_two(mut d)
+    let _ = d.tell(.FixAll, web.Event.empty())
+    assert d.box.text == "my friend was too fast"
+    pause(mut d, mut t)
+    let kept = t.changes.get("Work/Boat") ?? ""
+    assert kept.contains("\"was\": \"freind\"") && kept.contains("\"now\": \"too\"")
+    for key in t.kept.keys() { assert !key.starts_with("write.fixes.") }
+    let next = fresh(mut t)
+    assert next.box.text == "my friend was too fast" && next.editor.fixes.len() == 2
+    // Opening it took nothing away from the desk.
+    assert (t.changes.get("Work/Boat") ?? "") == kept
+    // Another note has none of them.
+    let _ = t.notes.insert("Work/Other", "my friend was too fast")
+    let other = Desk.open("ask older [then=than]\n---\n")
+    other.begin()
+    other.open_note("Work/Other", "w9")
+    computer(mut other, mut t)
+    assert other.box.text == "my friend was too fast" && other.editor.fixes.is_empty()
+}
+
+test "how the page looks is kept at the desk as numbers, and the next window looks the same" {
+    let t = Toy.with("Work/Boat", "one")
+    let d = fresh(mut t)
+    assert d.editor.look.size == 1
+    let _ = d.tell(.Size(3), web.Event.empty())
+    let _ = d.tell(.Light(2), web.Event.empty())
+    computer(mut d, mut t)
+    assert (t.looks.get("text-size") ?? 0) == 3 && (t.looks.get("light") ?? 0) == 2 && !t.kept.contains("write.look")
+    let next = fresh(mut t)
+    assert next.editor.look.size == 3 && next.editor.look.light == 2 && next.editor.look.space == 1
+}
+
+test "words that come from the desk after the checker has its rules are told to the checker as the editor tells them" {
+    // What the editor itself tells the checker when the words were there first.
+    let early = Desk.open("ask older [then=than]\n---\n")
+    early.begin()
+    early.hear(.Storage(2, "quokka\nBlåbær"))
+    early.todo = []
+    early.port("help", "rules")
+    let told = ""
+    for one in early.todo { if one is .Ask(it) { if it.starts_with("names") { told = it.clone() } } }
+    assert told.contains("quokka")
+    let t = Toy.with("Work/Boat", "one")
+    t.words = ["quokka", "Blåbær"]
+    t.slow = true
+    let d = fresh(mut t)
+    d.port("help", "rules")
+    computer(mut d, mut t)
+    t.asks = []
+    t.slow = false
+    computer(mut d, mut t)
+    assert d.editor.own == ["quokka", "Blåbær"]
+    assert t.asks.filter({ one => one.starts_with("names") }) == [told]
+}
+
+fn speak_key(mut d: Desk) { d.did(.Key { key: .Space, mods: ui.Mods { cmd: true, shift: true }, to: 0 }, 0.0) }
+
+test "L3: Ctrl+Shift+Space begins and ends speaking, and what was said lands once, after the paragraph the caret was in, also when typing went on" {
+    let t = Toy.with("Work/Boat", "One.\n\nTwo.\n")
+    let d = open_note(mut t)
+    // The caret is in the first paragraph.
+    d.box.caret = 2
+    speak_key(mut d)
+    computer(mut d, mut t)
+    assert t.ear != 0 && t.near == "One." && t.ear_note == "Work/Boat"
+    assert d.seam.ear is .On(_) && d.seam.level == 50 && d.hearing_words() == LISTENING
+    // Typing goes on meanwhile, in the other paragraph, and no space was typed by the key.
+    d.box.caret = d.box.text.len() - 1
+    type_all(mut d, " Typed meanwhile.")
+    pause(mut d, mut t)
+    assert t.note("Work/Boat").trim_end() == "One.\n\nTwo. Typed meanwhile." && t.ear != 0
+    speak_key(mut d)
+    assert d.seam.ear is .Ending(_) && d.hearing_words() == WRITING_DOWN
+    computer(mut d, mut t)
+    let all = "One.\n\n$SAID\n\nTwo. Typed meanwhile."
+    assert t.note("Work/Boat").trim_end() == all && d.box.text.trim_end() == all && d.seam.ear == .Off && d.hearing_words().is_empty()
+    // The caret is where it was typed.
+    assert d.box.text[0..d.box.caret].trim_end().ends_with("Typed meanwhile.")
+    // Nothing more comes of it: once.
+    pause(mut d, mut t)
+    second(mut d, mut t)
+    assert t.note("Work/Boat").trim_end() == all && d.box.text.trim_end() == all
+}
+
+test "L3: what was said while nothing can hear is kept for later, and the window says so quietly" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let d = open_note(mut t)
+    t.deaf = true
+    speak_key(mut d)
+    computer(mut d, mut t)
+    speak_key(mut d)
+    computer(mut d, mut t)
+    assert d.box.text == "One.\n" && d.seam.ear == .Off
+    // Not a toast that asks to be read: small in the corner, as what is not sent yet.
+    assert d.editor.says.is_empty() && d.waiting_words() == erle.NOT_HEARD
+}
+
+test "L3: a window with no note does not speak, and a second press while it ends asks nothing more" {
+    let lone = desk()
+    speak_key(mut lone)
+    assert lone.todo.filter({ one => one is .Line(_) }).is_empty() && lone.box.text.is_empty()
+    let t = Toy.with("Work/Boat", "One.\n")
+    let d = open_note(mut t)
+    speak_key(mut d)
+    computer(mut d, mut t)
+    t.slow = true
+    speak_key(mut d)
+    speak_key(mut d)
+    computer(mut d, mut t)
+    assert t.all.filter({ line => erle.said(line, "hear") is .Some(_) }).len() == 2
 }

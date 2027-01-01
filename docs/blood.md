@@ -65,6 +65,9 @@ against that one file, so they cannot drift apart.
 | `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked |
 | `{"back": name}` | the note after the service's own undo, which takes back what the AI editor or what was said did, never typing | Undo of what was not typed |
 | `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words: a value of more than 40 letters is refused |
+| `{"words": {}}`, with `"add": word` or `"drop": word` | `{"words": […]}`, the list as it is then | The writer's own words, their dictionary. **With the person, on this device**, in `words.txt` beside `names.txt` in Erle's settings folder, one word a line. Penpal keeps them for the person and not for a text (`write.words`), Erle keeps the person's names and spellings there already, and B6 says they stay on this device. The desk only keeps them; whoever checks tells the checker |
+| `{"left": {}}`, with `"add": entry` or `"drop": entry` | `{"left": […]}` | What was chosen to be left alone ("Keep"). **With the person, on this device** too: Penpal's editor has one list for all texts, so a word left alone in one note is left alone in all. An entry is words of a note (a misspelt word, the words around a mark, a sentence that is fine), so it is not in the settings and not in the folder: it is in the desk's own folder, for this person alone to read, beside what waits for the service |
+| `{"changes": name}` and `{"changed": name, "changes": […]}` | `{"changes": […]}` and `{}` | What was changed in a note, so that each can be taken back tomorrow. **With the note**, under its name: a change is a place in that note's text. It is at the desk and not in the folder, where a file beside the note would be a note to the service and the phone, and the service has no place for it. Handed whole each time: it is one window's list, and whoever reads it drops what no longer fits the text. Gone with the note |
 
 Every question has an `id`, and its answer has the same. Any line can be answered
 `{"error": <which>, "say": <a sentence to show>}`, and `{"away": true}` when the service is needed
@@ -101,7 +104,7 @@ things, by the same names.
 | B3 | **Said lands once, where it was asked for.** What is spoken goes after the paragraph the cursor was in when speaking began, also when typing went on meanwhile. Never twice, never lost with the window. | `SaidIsKept`, `HeardOnce` and `SaidWhereAsked` in `spec/Window.tla`. `verify`, speaking and typing in any order, answers late, twice and never. |
 | B4 | **A letter never waits.** It is on the screen within 50 ms in a note of 20,000 letters, with the checker, the desk and the service slow or gone. The one exception is a note whose text has not come yet: keys typed then are kept and not shown in the empty page, and when the text comes (from the service, or from the desk's shelf while the service is away) they are put in at the caret, which is at the start of a note that opens, in the order typed, and shown at once; while there is no text to be had the page stays empty and says that what is typed is kept. | Measured in the real window and the real page. Fails the build when slower. |
 | B5 | **The AI editor only offers.** Nothing of it is in the text without a press, and an answer about an older text is dropped. | `verify`, answers that come late and out of order. |
-| B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Only the lines that have to carry words do (`write`, `read`, `new`, `find`, `ask`, `hear` with the paragraph it is near, and the checking), and `keep` never does. Nothing leaves the device but to the writer's own service. The words somebody taught it are their dictionary, kept on this device as such. | Every line to the desk, the log and what `keep` holds are searched for a word that was written. On Android the page has no network of its own. |
+| B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Only the lines that have to carry words do (`write`, `read`, `new`, `find`, `ask`, `hear` with the paragraph it is near, the checking, and `words`, `left`, `changes` and `changed`, which carry the words somebody taught it or changed), and `keep` never does. Nothing leaves the device but to the writer's own service. The words somebody taught it are their dictionary, kept on this device as such. | Every line to the desk, the log and what `keep` holds are searched for a word that was written. On Android the page has no network of its own. |
 | B7 | **One thing open at a time.** One panel. The list at the side and the card of the word it points at belong together, as in Penpal; nothing of Erle's is open beside something of Penpal's. Escape or Back closes what is open, the innermost first, and then the text has the keys again. | `verify`, any presses in any order. |
 | B8 | **It can be used without a mouse, and read aloud.** Every action has a key; every control has a name a screen reader gets. | Listed and counted from the window. Where Blood cannot do it yet, it is written here as not done. |
 | B9 | **It looks like Penpal's editor.** The same grid, sizes, buttons and panels, from Penpal's one file (`window/grid.blood`), which Erle does not change. Only the name, the icon and the colours are Erle's, and the colours are in one file. Light and dark. | The colours are compared with `design/tokens.css`; pictures of every screen beside Penpal's. |
@@ -115,7 +118,12 @@ desk knows it by the `was` it is handed; a write the service refuses for good (t
 is dropped after it was answered for, and the window is told; where the service was away when
 speaking began and the paragraph was changed since, what was said goes last.
 
-Known gap: a desk that is killed while the microphone is open leaves the recorder running.
+A desk that is killed while the microphone is open closes nothing itself. So the program that
+records is minded: the desk starts itself once more (`erle-desk --mind`), waiting at a pipe, and
+that one ends the recorder when the desk is gone without a word. What was being said then is
+nobody's, and nothing of it is kept (`promises.rs`
+`a_desk_that_is_killed_while_it_listens_leaves_no_microphone_open`; for real in
+`window-desk-test.sh`).
 
 Still open, found while building the Blood side:
 

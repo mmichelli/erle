@@ -70,7 +70,10 @@ def answer(q):
         path = path_of(q["read"])
         if not path: return {"error": "name", "say": "That is no name for a note"}
         text = read(path)
-        if text is None: return {"error": "not there", "say": "It's no longer there"}
+        if text is None:
+            kept = json.loads(read(os.path.join(state, "changes")) or "{}")
+            if kept.pop(q["read"], None) is not None: put(os.path.join(state, "changes"), json.dumps(kept, ensure_ascii=False))
+            return {"error": "not there", "say": "It's no longer there"}
         return {"name": q["read"], "text": text, "stamp": stamp(path)}
     if "write" in q:
         path = path_of(q["write"])
@@ -104,6 +107,31 @@ def answer(q):
         return {"later": True}
     if "ask" in q:
         return {"none": "no editor", "say": "The AI editor is off"}
+    for key, letters, word in (("words", 40, True), ("left", 400, False)):
+        if key in q:
+            how, file = q[key] if isinstance(q[key], dict) else {}, os.path.join(state, key)
+            have = [line for line in (read(file) or "").split("\n") if line]
+            entry = how.get("add", how.get("drop"))
+            if "add" in how:
+                bad = not isinstance(entry, str) or not 1 <= len(entry) <= letters or entry != entry.strip() or any(ord(c) < 32 or (word and c.isspace()) for c in entry)
+                if bad: return {"error": "not kept", "say": "Couldn't keep that on this computer"}
+                if entry not in have: have.append(entry)
+            elif "drop" in how: have = [one for one in have if one != entry]
+            if entry is not None: put(file, "".join(one + "\n" for one in have))
+            return {key: have}
+    if "changed" in q or "changes" in q:
+        name = q.get("changed", q.get("changes"))
+        if not isinstance(name, str) or not path_of(name): return {"error": "name", "say": "That name won't work"}
+        file = os.path.join(state, "changes")
+        kept = json.loads(read(file) or "{}")
+        if "changed" not in q: return {"changes": kept.get(name, [])}
+        new = q.get("changes")
+        is_one = lambda c: isinstance(c, dict) and set(c) == {"start", "was", "now", "own"} and type(c["start"]) is int and c["start"] >= 0 and isinstance(c["was"], str) and isinstance(c["now"], str) and type(c["own"]) is bool
+        if not isinstance(new, list) or not all(is_one(c) for c in new): return {"error": "not kept", "say": "Couldn't keep that on this computer"}
+        kept[name] = new[-200:]
+        if not new: del kept[name]
+        put(file, json.dumps(kept, ensure_ascii=False))
+        return {}
     if "keep" in q:
         value = q.get("value")
         # A setting is short, and one line. A note's words are neither.

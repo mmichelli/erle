@@ -5,7 +5,7 @@
 set -u
 . "$(dirname "$0")/hidden.sh"
 hidden_start || exit 2
-NOTES="$HID/notes"; rm -rf "$NOTES" "$HID/state" "$HID/app.log" "$HID/desk.log"; mkdir -p "$NOTES"
+NOTES="$HID/notes"; rm -rf "$NOTES" "$HID/home" "$HID/app.log" "$HID/desk.log"; mkdir -p "$NOTES" "$HID/home"
 export NOTES
 note="$NOTES/Plan.md"
 printf 'One.' > "$note"
@@ -50,8 +50,10 @@ say "$(kill -0 "$(cat "$HID/app.pid")" 2>/dev/null && echo no || echo ok)" "and 
 echo "Where the words are"
 words='gooseberry|quince|damson|medlar|sloe|phone'
 say "$(grep -E -q "$words" "$HID/app.log" 2>/dev/null && echo no || echo ok)" "none in what the program printed"
-say "$(grep -E -v '"(write|read)": ' "$HID/desk.log" | grep -E -q "$words" && echo no || echo ok)" "none in a line to the desk that is not about the note"
-say "$(grep -E -r -q "$words" "$HID/state" 2>/dev/null && echo no || echo ok)" "none in what the editor keeps for itself"
+say "$(grep -E -v '"(write|read|changed)": ' "$HID/desk.log" | grep -E -q "$words" && echo no || echo ok)" "none in a line to the desk that is not about the note or what was changed in it"
+say "$(grep -q '"changed": "Plan"' "$HID/desk.log" && echo ok || echo no)" "what was changed in the note is handed to the desk"
+say "$(grep -q '"words": {}' "$HID/desk.log" && grep -q '"left": {}' "$HID/desk.log" && grep -q '"kept": "text-size"' "$HID/desk.log" && echo ok || echo no)" "the desk is asked for the writer's own words, what was left alone and how the page looks"
+say "$(find "$HID/home" -type f -not -path "*/.cache/*" | grep -q . && echo no || echo ok)" "the window has no file of its own"
 say "$(command ls "$NOTES" | grep -v '^Plan.md$' | grep -q . && echo no || echo ok)" "and the folder has the note and nothing else"
 
 hidden_stop

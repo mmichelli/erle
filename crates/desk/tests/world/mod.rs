@@ -155,11 +155,20 @@ impl World {
         std::fs::write(self.at("home/config/erle/env"), format!("# Erle\nERLE_KEY={KEY}\nERLE_PORT={port}\n")).unwrap();
     }
 
+    /// How many of the stand-in for the microphone are running for this world.
+    #[cfg(target_os = "linux")]
+    pub fn recorders(&self) -> usize {
+        let mine = self.at("bin/pw-record");
+        let Ok(all) = std::fs::read_dir("/proc") else { return 0 };
+        all.flatten().filter(|one| std::fs::read(one.path().join("cmdline")).is_ok_and(|line| line.split(|byte| *byte == 0).any(|part| part == mine.as_os_str().as_encoded_bytes()))).count()
+    }
+
     /// The desk, started.
     pub fn desk(&self) -> Desk {
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.at("desk.log")).unwrap();
         // Cargo says where the desk is to a test, and not to the example that serves a world.
-        let mut child = Command::new(option_env!("CARGO_BIN_EXE_erle-desk").expect("only a test starts the desk"))
+        let Some(program) = option_env!("CARGO_BIN_EXE_erle-desk") else { panic!("only a test starts the desk") };
+        let mut child = Command::new(program)
             .env_clear()
             .env("HOME", self.at("home"))
             .env("XDG_CONFIG_HOME", self.at("home/config"))

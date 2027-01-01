@@ -32,6 +32,18 @@ struct Answer {
     say: str = ""
     value: Option<u64> = .None
     advice: Vec<Advice> = []
+    /// One of the writer's lists, as the desk has it then: their own words, or what they left alone.
+    words: Option<Vec<str>> = .None
+    left: Option<Vec<str>> = .None
+    /// The changes in a note, each on a line as Penpal's editor writes them down.
+    changes: Option<str> = .None
+}
+
+fn strings(c: std.json.Cursor, key: str) -> Option<Vec<str>> fails { std.json.Bad } {
+    let .Some(list) = c.opt_field(key)? else { return .None }
+    let (each, out) = (list, Vec.new<str>())
+    while each.next_elem()? is .Some(one) { out.push(one.as_str()?) }
+    .Some(move out)
 }
 
 fn read_answer(line: str) -> Answer fails { std.json.Bad } {
@@ -47,6 +59,15 @@ fn read_answer(line: str) -> Answer fails { std.json.Bad } {
     a.none = c.opt_str("none")? is .Some(_)
     a.say = c.opt_str("say")? ?? ""
     a.value = c.opt_u64("value")?
+    a.words = strings(c, "words")?
+    a.left = strings(c, "left")?
+    if c.opt_field("changes")? is .Some(list) {
+        let (each, kept) = (list, "")
+        while each.next_elem()? is .Some(one) {
+            kept.push("${one.opt_u64("start")? ?? 0}\t${mix.packed(one.opt_str("was")? ?? "")}\t${mix.packed(one.opt_str("now")? ?? "")}\t${if one.opt_bool("own")? ?? false { "own" } else { "" }}\n")
+        }
+        a.changes = .Some(move kept)
+    }
     if c.opt_field("suggestions")? is .Some(list) {
         let all = list
         while all.next_elem()? is .Some(one) {

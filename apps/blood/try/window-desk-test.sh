@@ -2,14 +2,15 @@
 # window-desk-test.sh: the real window with the real desk (`erle-desk`) and the real service, on a desktop nobody sees.
 # The service runs on a folder of its own with a stand-in for the recogniser (crates/desk/examples/stand-in-service.rs),
 # and the desk has a home of its own: nothing of whoever sits here is touched. Typed, killed (the window, the desk, the
-# service), opened again, and each time the folder is looked at. Rows 1, 2 and 4 of spec/parity.md.
+# service), opened again, and each time the folder is looked at; spoken into, with the recogniser of the tests.
+# Rows 1, 2, 3 and 4 of spec/parity.md.
 #   DESK_BIN   where cargo put `erle-desk` and `examples/stand-in-service` (default: the debug folder of CARGO_TARGET_DIR)
 set -u
 . "$(dirname "$0")/hidden.sh"
 BIN="${DESK_BIN:-${CARGO_TARGET_DIR:-$TRY/../../../target}/debug}"
 [ -x "$BIN/erle-desk" ] && [ -x "$BIN/examples/stand-in-service" ] || { echo "window-desk-test: no erle-desk or no stand-in-service in $BIN" >&2; exit 2; }
 hidden_start || exit 2
-rm -rf "$HID/world" "$HID/state" "$HID/app.log"; mkdir -p "$HID/world"
+rm -rf "$HID/world" "$HID/home" "$HID/app.log"; mkdir -p "$HID/world" "$HID/home"
 bad=0
 say() { if [ "$1" = ok ]; then echo "  ok    $2"; else echo "  WRONG $2"; bad=1; fi; }
 
@@ -63,6 +64,33 @@ keys -M ctrl -k End -m ctrl; keys -d 15 "elder"
 say "$(reads elder)" "what is typed at the end of the page is kept"
 say "$(python3 -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(); sys.exit(0 if 0 <= t.find("From the phone.") < t.find("elder") else 1)' "$note" && echo ok || echo no)" "and the page had what the phone wrote: the end of the page is after it"
 
+echo "Speaking into the note (the recogniser of the test hears one sentence, whatever is said)"
+recorders() { pgrep -f "^/bin/sh $WORLD/bin/pw-record" | wc -l; }
+# A paragraph of its own last, and the caret in the one before it.
+keys -M ctrl -k End -m ctrl; keys -k Return -k Return; keys -d 15 "Last."; sleep 1.5
+keys -M ctrl -k Home -m ctrl; sleep 0.3
+keys -M ctrl -M shift -k space -m shift -m ctrl; sleep 1.2
+say "$([ "$(recorders)" = 1 ] && echo ok || echo no)" "Ctrl+Shift+Space opens the microphone"
+keys -M ctrl -k End -m ctrl; keys -d 15 " pear"
+say "$(reads pear)" "what is typed while it listens is kept"
+keys -M ctrl -M shift -k space -m shift -m ctrl
+say "$(reads 'the list goes out on friday')" "pressed again, what was said is in the note"
+sleep 1.5
+say "$([ "$(grep -c 'the list goes out on friday' "$note")" = 1 ] && echo ok || echo no)" "once"
+say "$(python3 -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(); sys.exit(0 if 0 <= t.find("elder") < t.find("\n\nthe list goes out on friday\n\n") < t.find("Last. pear") else 1)' "$note" && echo ok || echo no)" "after the paragraph the caret was in when speaking began, and what was typed meanwhile is where it was typed"
+say "$([ "$(recorders)" = 0 ] && echo ok || echo no)" "and the microphone is closed"
+say "$(grep -c ' ' "$note" | grep -q . && head -1 "$note" | grep -q '^One\.$' && echo ok || echo no)" "the key typed no space in the note"
+
+echo "The desk is killed (SIGKILL) while the microphone is open"
+keys -M ctrl -M shift -k space -m shift -m ctrl; sleep 1.2
+say "$([ "$(recorders)" = 1 ] && echo ok || echo no)" "the microphone is open"
+kill -9 "$(real_desk)"
+for _ in $(seq 50); do [ "$(recorders)" = 0 ] && break; sleep 0.1; done
+say "$([ "$(recorders)" = 0 ] && echo ok || echo no)" "the recorder is gone with the desk"
+say "$(pgrep -f "^$BIN/erle-desk --mind" >/dev/null && echo no || echo ok)" "and nobody is left minding it"
+sleep 1.5
+say "$([ "$(grep -c 'the list goes out on friday' "$note")" = 1 ] && echo ok || echo no)" "and nothing more was put in the note"
+
 echo "The desk is killed (SIGKILL) while the window is open"
 kill -9 "$(real_desk)"; keys -d 15 " medlar"
 say "$(reads medlar)" "it is started again, and the folder gets what was typed"
@@ -82,6 +110,10 @@ say "$(reads sloe)" "opened again, the folder has it"
 sleep 1.5
 say "$([ "$(waiting)" = no ] && echo ok || echo no)" "and nothing of it is left on this device"
 
+echo "How the page looks is kept by the desk"
+keys -M ctrl -k plus -m ctrl; sleep 1
+say "$(grep -q '"text-size":2' "$XDG_CONFIG_HOME/erle/window" 2>/dev/null && echo ok || echo no)" "Ctrl and + makes the text bigger, and the desk has it among the settings"
+
 echo "The program is told to end (SIGTERM) before any pause"
 sleep 1; keys -M ctrl -k End -m ctrl; keys -d 15 "rowan"; kill -TERM "$(cat "$HID/app.pid")"
 say "$(reads rowan)" "the desk got the last words on the way out"
@@ -89,11 +121,17 @@ sleep 1
 say "$(kill -0 "$(cat "$HID/app.pid")" 2>/dev/null && echo no || echo ok)" "and the program is gone"
 
 echo "Where the words are"
-words='gooseberry|quince|damson|elder|medlar|sloe|rowan|phone'
+words='gooseberry|quince|damson|elder|medlar|sloe|rowan|phone|pear|friday|Last'
 say "$(grep -E -q "$words" "$HID/app.log" 2>/dev/null && echo no || echo ok)" "none in what the program printed"
-say "$(grep -E -r -q "$words" "$HID/state" "$XDG_CONFIG_HOME" 2>/dev/null && echo no || echo ok)" "none in what the editor keeps for itself, and none in the settings"
-say "$(grep -E -r -q "$words" "$XDG_DATA_HOME" 2>/dev/null && echo no || echo ok)" "none left with the desk"
-say "$(command ls "$WORLD/Notes" | grep -v '^Plan.md$' | grep -q . && echo no || echo ok)" "and the folder has the note and nothing else"
+say "$(find "$HID/home" -type f -not -path "*/.cache/*" | grep -q . && echo no || echo ok)" "the window has no file of its own"
+say "$(grep -E -r -q "$words" "$XDG_CONFIG_HOME" 2>/dev/null && echo no || echo ok)" "none in the settings"
+say "$(grep -E -r -q "$words" "$XDG_DATA_HOME/erle/desk" 2>/dev/null && echo no || echo ok)" "none left among what waited for the service"
+changes="$(find "$XDG_DATA_HOME/erle/taught/changes" -type f 2>/dev/null | head -1)"
+say "$([ -n "$changes" ] && grep -q rowan "$changes" && [ "$(stat -c %a "$changes")" = 600 ] && echo ok || echo no)" "what was changed in the note is kept by the desk, for this person alone to read"
+# What was heard is also kept as it was heard, in the day's note under Walks: that is the service's doing, as always.
+others() { command ls -A "$WORLD/Notes" | grep -v -x -e 'Plan.md' -e 'Walks' -e '.erle'; }
+say "$(others | grep -q . && echo no || echo ok)" "and the folder has the note, what the service keeps of what it heard, and nothing else"
+others | sed 's/^/        also there: /' 
 
 [ $bad = 0 ] && echo "window-desk-test: all as it should be" || { echo "window-desk-test: something is wrong. The note:"; cat "$note"; }
 over

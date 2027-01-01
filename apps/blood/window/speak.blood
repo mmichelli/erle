@@ -1,0 +1,53 @@
+/// Speaking into the note. The desk opens the microphone and has what was said put in the note, after the paragraph the
+/// caret was in when it began: the words come back in the note and in no other way. Here is the key, the button, and what
+/// is shown while it listens.
+namespace window
+
+/// A microphone, drawn as the other icons are.
+const MIC: str = "M12 3.5a3 3 0 0 0-3 3v4.5a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
+
+pub const LISTENING: str = "Listening"
+pub const WRITING_DOWN: str = "Writing it down"
+
+/// The key or the button: it begins, or it ends. A window without a note has nobody to hear it.
+pub fn Desk.speak(mut d: Desk) {
+    if d.seam.name.is_empty() { return }
+    let before = d.box.text[0..d.box.caret].clone()
+    let caret = as_file(before, d.ends).len()
+    let page = d.page()
+    d.orders(d.seam.speak(page, caret))
+}
+
+/// What the corner says while it listens, and until what was said is in the note.
+pub fn Desk.hearing_words(d: Desk) -> str {
+    match d.seam.ear {
+        .Off => ""
+        .On(_) => LISTENING
+        .Ending(_) => WRITING_DOWN
+    }
+}
+
+/// The button in the bar, as the other buttons there: lit while it listens.
+fn speak_button(d: Desk, mut v: ui.View<Msg>, p: Paint) {
+    let on = d.seam.ear != .Off
+    let look = v.style(ui.Style { radius: ROUND, bg: .Some(if on { p.hover } else { clear() }), hover_bg: .Some(p.hover) })
+    v.row("speak", ui.Box { style: look, w: .Fixed(ROW), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => icon(d, mut v, MIC, if on { Tone.Purple } else { Tone.Ink }, 24.0) }
+    v.on_click(.Speak)
+    v.describe_click_label(if on { "Stop speaking" } else { "Speak" })
+}
+
+/// Small in the corner, where it says what is not sent: that it listens, and a line that is as long as it is loud.
+fn hearing(d: Desk, mut v: ui.View<Msg>, p: Paint, h: f32) {
+    let room: f32 = 332.0
+    over(mut v, "hearing-at", 12.0, h - 19.0 - 8.0 - 20.0) { mut v =>
+        let ground = v.style(ui.Style { bg: .Some(p.ground), radius: ROUND })
+        v.stack("hearing", ui.Box { style: ground, w: .Fixed(360.0), h: .Fixed(19.0 + 14.0) }) { mut v =>
+            let _ = say(mut v, d.hearing_words(), LEFT, 4.0, 19.0, normal(NOTE), p.soft)
+            if d.seam.ear is .On(_) {
+                let line = v.style(ui.Style { bg: .Some(p.ask), radius: 1.0 })
+                let long = std.num.max(2.0, room * d.seam.level.to_f32() / 100.0)
+                over(mut v, "level-at", LEFT, 26.0) { mut v => v.stack("level", ui.Box { style: line, w: .Fixed(long), h: .Fixed(2.0) }) { mut v => } }
+            }
+        }
+    }
+}

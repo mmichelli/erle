@@ -292,6 +292,41 @@ fn a_desk_that_keeps_a_recording_in_its_head_alone_is_noticed() {
     }
 }
 
+/// The microphone is not left open by a desk that is gone. `within` is how long the program that
+/// records is given to end.
+#[cfg(target_os = "linux")]
+fn the_microphone_closes(world: &World, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while world.recorders() > 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    world.recorders() == 0
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_desk_that_is_killed_while_it_listens_leaves_no_microphone_open() {
+    let world = World::new();
+    world.write("Plan", PLAN);
+    let mut desk = world.desk();
+    assert!(desk.speak("Plan", "Two."));
+    assert_eq!(world.recorders(), 1);
+    desk.kill();
+    assert!(the_microphone_closes(&world, Duration::from_secs(5)), "the recorder outlived the desk");
+    // What was being said when it was killed is nobody's: nothing of it is kept, and the note is as it was.
+    let mut desk = world.desk();
+    assert!(world.settles(), "the desk still keeps {:?}", world.kept());
+    assert_eq!(world.note("Plan"), PLAN);
+    // And one that is closed as it should be, or stops as asked, has none either, and nobody is left minding it.
+    assert!(desk.speak("Plan", "Two."));
+    desk.send(json!({"hear": "stop"}));
+    world.reads("Plan", SAID_AFTER_TWO).unwrap();
+    assert!(the_microphone_closes(&world, Duration::from_secs(5)));
+    assert!(desk.speak("Plan", "Two."));
+    assert!(desk.close(Duration::from_secs(20)));
+    assert!(the_microphone_closes(&world, Duration::from_secs(5)));
+}
+
 /// What was said is in the note once, though the desk sends the recording twice. `forgetful`
 /// breaks it: the second is not known to be the first again.
 fn heard_once(forgetful: bool) -> Result<(), String> {
@@ -505,4 +540,65 @@ fn a_log_with_the_words_in_it_is_noticed() {
 fn a_window_that_keeps_a_word_of_the_note_as_a_setting_is_noticed() {
     let noticed = no_words_where_they_do_not_belong(false, true);
     assert!(noticed.as_ref().is_err_and(|why| why.contains("a word of a note is in the file")), "{noticed:?}");
+}
+
+/// What the writer taught the editor outlives the desk, and is where it belongs: their own words
+/// beside their names and spellings, and what is words of a note (left alone, changed) for this
+/// person alone to read, apart from what waits, in no setting, no log and not in the folder.
+/// `as_setting` breaks it with a window that keeps what was left alone as a setting.
+fn taught_is_kept_where_it_belongs(as_setting: bool) -> Result<(), String> {
+    let world = World::new();
+    world.write("Plan", "my friend was too fast\n");
+    let mut desk = world.desk();
+    let change = json!({"start": 3, "was": "zebrafish", "now": "friend", "own": false});
+    desk.ask(json!({"words": {"add": "quokka"}}));
+    desk.ask(json!({"left": {"add": "passive The wombat was seen."}}));
+    desk.ask(json!({"changed": "Plan", "changes": [change]}));
+    if as_setting {
+        desk.ask(json!({"keep": "left", "value": "wombat"}));
+    }
+    desk.kill();
+    let mut desk = world.desk();
+    let kept = (desk.ask(json!({"words": {}})), desk.ask(json!({"left": {}})), desk.ask(json!({"changes": "Plan"})));
+    if kept != (json!({"words": ["quokka"]}), json!({"left": ["passive The wombat was seen."]}), json!({"changes": [change]})) {
+        return Err(format!("it did not outlive the desk: {kept:?}"));
+    }
+    desk.kill();
+    if !world.kept().is_empty() {
+        return Err(format!("it is among what waits for the service: {:?}", world.kept()));
+    }
+    let read = |file: &std::path::Path| String::from_utf8_lossy(&std::fs::read(file).unwrap_or_default()).to_string();
+    if read(&world.at("home/config/erle/words.txt")) != "quokka\n" {
+        return Err("the writer's own words are not beside the names and spellings, one a line".into());
+    }
+    for file in world.files("home").into_iter().chain(world.files("Notes")) {
+        let (text, taught) = (read(&file).to_lowercase(), file.starts_with(world.at("home/data/erle/taught")));
+        if !taught && (text.contains("wombat") || text.contains("zebrafish")) && file != world.at("Notes/Plan.md") {
+            return Err(format!("words of a note are in {}", file.strip_prefix(world.dir.path()).unwrap_or(&file).display()));
+        }
+        #[cfg(unix)]
+        if taught {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &std::path::Path| std::fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0);
+            if mode(&file) != 0o600 || file.parent().is_some_and(|folder| mode(folder) != 0o700) {
+                return Err(format!("what was taught can be read by others: {}", file.display()));
+            }
+        }
+    }
+    let log = world.desk_log() + &world.log();
+    if ["quokka", "wombat", "zebrafish"].iter().any(|word| log.to_lowercase().contains(word)) {
+        return Err("a word that was taught is in a log".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn what_the_writer_taught_outlives_the_desk_and_is_where_it_belongs() {
+    assert_eq!(taught_is_kept_where_it_belongs(false), Ok(()));
+}
+
+#[test]
+fn what_was_left_alone_kept_as_a_setting_is_noticed() {
+    let noticed = taught_is_kept_where_it_belongs(true);
+    assert!(noticed.as_ref().is_err_and(|why| why.contains("home/config/erle/window")), "{noticed:?}");
 }

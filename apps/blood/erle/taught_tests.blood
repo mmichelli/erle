@@ -1,0 +1,124 @@
+/// What the writer taught the editor is the desk's to keep: their own words, what they left alone, the changes in the note.
+namespace erle
+
+/// A window on "Plan" whose desk is there and has been asked for what it keeps. The three questions, by their numbers.
+fn taught_seam() -> (Seam, u64, u64, u64) {
+    let s = Seam.open("Plan", "w1")
+    // No desk yet: nothing can be asked.
+    assert lines_of(s.taught()).is_empty()
+    let asked = lines_of(s.started(""))
+    assert asked.len() == 4
+    assert asked[0] == "{\"id\": 1, \"words\": {}}" && asked[1] == "{\"id\": 2, \"left\": {}}" && asked[2] == "{\"id\": 3, \"changes\": \"Plan\"}"
+    // The note is asked for after them, so that the words are here before anything is checked.
+    assert said(asked[3], "read") == .Some("Plan")
+    (move s, 1, 2, 3)
+}
+
+test "the writer's own words come from the desk, and one that is added or dropped is a line to it" {
+    let (s, words, _left, _changes) = taught_seam()
+    assert s.heard("{\"id\": $words, \"words\": [\"quokka\", \"Blåbær\"]}", "").is_empty()
+    assert s.learnt() == [Lesson.List { list: .Words, all: ["quokka", "Blåbær"] }] && s.learnt().is_empty()
+    let add = lines_of(s.own(.Words, ["quokka", "Blåbær", "wombat"]))
+    assert add.len() == 1 && add[0].ends_with("\"words\": {\"add\": \"wombat\"}}")
+    // The desk says how the list reads then. It is as the editor has it: nothing is to be done.
+    assert s.heard("{\"id\": ${number_in(add[0], "id")}, \"words\": [\"quokka\", \"Blåbær\", \"wombat\"]}", "").is_empty()
+    let drop = lines_of(s.own(.Words, ["Blåbær", "wombat"]))
+    assert drop.len() == 1 && drop[0].ends_with("\"words\": {\"drop\": \"quokka\"}}")
+    // The same list once more is nothing new.
+    assert s.own(.Words, ["Blåbær", "wombat"]).is_empty()
+}
+
+test "what was left alone is a list of its own, and a sentence in it goes as it is" {
+    let (s, _words, left, _changes) = taught_seam()
+    assert s.heard("{\"id\": $left, \"left\": []}", "").is_empty()
+    let add = lines_of(s.own(.Left, ["passive The \"cup\" was broken."]))
+    assert add.len() == 1 && said(add[0], "id") is .None && add[0].contains("\"left\": {\"add\": \"passive The \\\"cup\\\" was broken.\"}")
+    assert s.own(.Words, []).is_empty()
+}
+
+test "a word taught before the desk has said what it has is kept, and so is what the desk has" {
+    let (s, words, _left, _changes) = taught_seam()
+    let add = lines_of(s.own(.Words, ["wombat"]))
+    assert add.len() == 1
+    // The answer to the first question is from before the word. Nothing is given to the editor yet: one more is out.
+    assert s.heard("{\"id\": $words, \"words\": [\"quokka\"]}", "").is_empty()
+    assert s.heard("{\"id\": ${number_in(add[0], "id")}, \"words\": [\"quokka\", \"wombat\"]}", "").is_empty()
+    assert s.learnt() == [Lesson.List { list: .Words, all: ["wombat", "quokka"] }]
+}
+
+test "a desk that is killed is told again what it had not answered for" {
+    let (s, words, left, changes) = taught_seam()
+    let _ = s.heard("{\"id\": $words, \"words\": []}", "")
+    let _ = s.heard("{\"id\": $left, \"left\": []}", "")
+    let _ = s.heard("{\"id\": $changes, \"changes\": []}", "")
+    let add = lines_of(s.own(.Words, ["wombat"]))
+    let _ = s.lost()
+    let again = lines_of(s.started(""))
+    assert again.len() == 2 && again[0].ends_with("\"words\": {\"add\": \"wombat\"}}") && number_in(again[0], "id") != number_in(add[0], "id")
+    // The answer to the line the dead desk got is nobody's.
+    assert s.heard("{\"id\": ${number_in(add[0], "id")}, \"words\": [\"wombat\"]}", "").is_empty()
+    assert s.heard("{\"id\": ${number_in(again[0], "id")}, \"words\": [\"wombat\"]}", "").is_empty()
+    let _ = s.lost()
+    assert lines_of(s.started("")).len() == 1
+}
+
+test "a word the desk will not keep stays in the editor for as long as the window is open" {
+    let (s, words, _left, _changes) = taught_seam()
+    let _ = s.heard("{\"id\": $words, \"words\": [\"quokka\"]}", "")
+    let add = lines_of(s.own(.Words, ["quokka", "two words"]))
+    assert s.heard("{\"id\": ${number_in(add[0], "id")}, \"error\": \"not kept\", \"say\": \"Couldn't keep that on this computer\"}", "").is_empty()
+    let more = lines_of(s.own(.Words, ["quokka", "two words", "wombat"]))
+    assert more.len() == 1 && more[0].contains("wombat")
+    // The desk's list lacks the one it refused. That is no reason to take it from the editor.
+    assert s.heard("{\"id\": ${number_in(more[0], "id")}, \"words\": [\"quokka\", \"wombat\"]}", "").is_empty()
+}
+
+test "the changes in the note are given to the editor when it asks, and handed whole when they are others" {
+    let (s, _words, _left, changes) = taught_seam()
+    // What the editor writes down before it was given the desk's is the empty list of a text just opened. It is not handed:
+    // the desk's would be gone.
+    assert s.changes("").is_empty()
+    s.wants_changes()
+    assert s.learnt().is_empty()
+    let kept = "3\tfreind\tfriend\t\n14\tto\ttoo\town\n"
+    let given = s.heard("{\"id\": $changes, \"changes\": [{\"start\": 3, \"was\": \"freind\", \"now\": \"friend\", \"own\": false}, {\"start\": 14, \"was\": \"to\", \"now\": \"too\", \"own\": true}]}", "")
+    assert given.is_empty() && s.learnt() == [Lesson.Changes(kept.clone())]
+    // As the desk has them: nothing to hand.
+    assert s.changes(kept).is_empty()
+    let hand = lines_of(s.changes("14\tto\ttoo\town\n"))
+    assert hand.len() == 1 && hand[0].ends_with("\"changed\": \"Plan\", \"changes\": [{\"start\": 14, \"was\": \"to\", \"now\": \"too\", \"own\": true}]}")
+    // One at a time: what is changed meanwhile is handed when the answer has come.
+    assert s.changes("").is_empty()
+    let next = lines_of(s.heard("{\"id\": ${number_in(hand[0], "id")}}", ""))
+    assert next.len() == 1 && next[0].ends_with("\"changed\": \"Plan\", \"changes\": []}")
+    assert s.heard("{\"id\": ${number_in(next[0], "id")}}", "").is_empty() && s.changes("").is_empty()
+}
+
+test "the editor that asks for the changes after the desk has said gets them at once" {
+    let (s, _words, _left, changes) = taught_seam()
+    assert s.heard("{\"id\": $changes, \"changes\": [{\"start\": 0, \"was\": \"Won.\", \"now\": \"One.\", \"own\": false}]}", "").is_empty()
+    assert s.learnt().is_empty()
+    s.wants_changes()
+    assert s.learnt() == [Lesson.Changes("0\tWon.\tOne.\t\n")]
+}
+
+test "a change is the same on the line and in the editor, whatever is in it" {
+    let kept = "7\ta\\tb\\\\n\tBlåbær\\n🫐 \"og\"\town\n0\t\tnew\t\n"
+    let line = changes_line(kept)
+    assert line == "[{\"start\": 7, \"was\": \"a\\tb\\\\n\", \"now\": \"Blåbær\\n🫐 \\\"og\\\"\", \"own\": true}, {\"start\": 0, \"was\": \"\", \"now\": \"new\", \"own\": false}]"
+    assert answer_of("{\"id\": 1, \"changes\": $line}").changes == .Some(kept)
+    assert changes_line("") == "[]" && changes_line("not a change\n") == "[]"
+}
+
+test "B6: what was taught is never a `keep`, and the note's text is in none of these lines" {
+    let (s, words, left, changes) = taught_seam()
+    let _ = s.heard("{\"id\": $words, \"words\": []}", "gooseberry jam")
+    let _ = s.heard("{\"id\": $left, \"left\": []}", "gooseberry jam")
+    let _ = s.heard("{\"id\": $changes, \"changes\": []}", "gooseberry jam")
+    s.wants_changes()
+    let all = lines_of(s.own(.Words, ["quokka"]))
+    for line in lines_of(s.own(.Left, ["passive The wombat was seen."])) { all.push(line.clone()) }
+    for line in lines_of(s.changes("0\tzebrafsh\tzebrafish\t\n")) { all.push(line.clone()) }
+    assert all.len() == 3
+    for line in all { assert said(line, "keep") is .None && !line.contains("gooseberry") }
+}

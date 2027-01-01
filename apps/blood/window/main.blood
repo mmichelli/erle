@@ -20,22 +20,19 @@ fn words(bytes: Vec<u8>) -> str { std.text.from_utf8(bytes) catch { std.Malforme
 /// Where things are: beside the program, unless the environment says otherwise.
 ///   ERLE_NOTE_SHARE    the folder with rules.txt, the fonts and the model
 ///   ERLE_NOTE_CHECKER  the checker, a program of its own
-///   ERLE_NOTE_STATE    where it is kept how the page looks, and the words somebody taught it
 ///   ERLE_NOTE_DESK     Erle's desk, the program that has the notes
 fn Places.now() -> Places needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?.replace("\\", "/")
-    let own = std.sys.home_dir() ?? "."
     let part = program.split("/")
     let home = if part.len() > 2 { std.text.join(part[0..part.len() - 2].to_vec(), "/") } else { "." }
     Places {
         share: std.os.env("ERLE_NOTE_SHARE") ?? "$home/share/erle-note"
         checker: std.os.env("ERLE_NOTE_CHECKER") ?? "$home/bin/erle-note-checker"
-        texts: std.os.env("ERLE_NOTE_STATE") ?? "$own/.local/share/erle/note"
         desk: std.os.env("ERLE_NOTE_DESK") ?? "$home/bin/erle-desk"
     }
 }
 
-struct Places { share: str, checker: str, texts: str, desk: str }
+struct Places { share: str, checker: str, desk: str }
 
 /// Erle's desk: a program of its own. What it says comes a line at a time, and what it is told waits here until it takes it,
 /// so that a desk that is slow or hangs never holds up a key.
@@ -180,24 +177,13 @@ fn stop(move ear: Option<Ear>) needs { std.sys.Process } {
     }
 }
 
-/// What the editor keeps for itself. Only how the page looks and the words somebody taught it are files.
-/// The text is kept nowhere but in the note: a second copy could be older than the note one day.
-struct Shelf { folder: str, held: Map<str, str> }
+/// What the editor keeps for itself while the window is open: its own copy of the text, where the caret was. Nothing of it
+/// is a file. What has to outlive the window is the desk's: `kept.blood`.
+struct Shelf { held: Map<str, str> }
 
-fn is_setting(key: str) -> bool { key == "write.words" || key == "write.look" || key == "write.kept" }
+fn Shelf.get(s: Shelf, key: str) -> str { s.held.get(key) ?? "" }
 
-fn Shelf.get(s: Shelf, key: str) -> str needs { std.sys.Fs } {
-    if !is_setting(key) { return s.held.get(key) ?? "" }
-    std.sys.Fs.read_text("${s.folder}/$key") catch { _ => "" }
-}
-
-fn Shelf.set(mut s: Shelf, key: str, value: str) needs { std.sys.Fs } {
-    if !is_setting(key) {
-        let _ = s.held.insert(key.clone(), value.clone())
-        return
-    }
-    std.sys.Fs.write_atomic("${s.folder}/$key", std.bytes.of_str(value).view_of()) catch { std.sys.IoError { .. } => {} }
-}
+fn Shelf.set(mut s: Shelf, key: str, value: str) { let _ = s.held.insert(key.clone(), value.clone()) }
 
 fn prefers_dark() -> bool needs { std.sys.Process } {
     if std.os.windows() {
@@ -211,11 +197,12 @@ fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let was = field_now(d)
     let to_text = ui.key("page").child("paper")
     // A button does not take the keys from where somebody writes: a field, if one is open, and else the text.
-    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _)
+    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _) || msg is .Speak
     let replaced = msg is .Tell(.Replace) || msg is .Tell(.ReplaceAll) || msg is .Tell(.Replacing)
     match move msg {
         .Begin | .Wake => {}
         .Leave => d.leaving = true
+        .Speak => d.speak()
         .Tell(it) => { let _ = d.tell(it, web.Event.empty()) }
         .Did { act, top } => d.did(act, top)
         .Side(top) => {
@@ -242,10 +229,11 @@ fn last_hand(mut d: Desk, mut wire: Wire, ms: u64) needs { std.sys.Clock, std.sy
                 wire.out.push_bytes(std.bytes.of_str("\n").view_of())
             }
         }
-        if d.kept() || !wire.tell() { break }
+        if !wire.tell() { break }
+        if d.kept() && d.seam.taught_kept() && wire.out.is_empty() { break }
         let .Some(all) = wire.listen() else { break }
         for line in all { d.desk_said(line) }
-        if d.kept() || std.sys.Clock.now() >= until { break }
+        if std.sys.Clock.now() >= until { break }
         std.sys.Clock.sleep(std.time.millis(5))
     }
     if !d.kept() { std.sys.Stdio.eprintln("Erle's desk did not answer: what was typed since the last pause may not be in the note.") }
@@ -254,7 +242,7 @@ fn last_hand(mut d: Desk, mut wire: Wire, ms: u64) needs { std.sys.Clock, std.sy
 /// Shows the window until it is closed, or until the program is told to end.
 fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
     let rules = std.sys.Fs.read_text("${at.share}/rules.txt") catch { _ => "" }
-    let shelf = Shelf { folder: at.texts.clone(), held: Map.new() }
+    let shelf = Shelf { held: Map.new() }
     let d = Desk.open(rules)
     d.dark = prefers_dark()
     d.begin()
@@ -415,9 +403,9 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
             changed = true
             for one in todo {
                 match one {
-                    .Get { id, key } => d.hear(.Storage(id, shelf.get(key)))
+                    .Get { id, key } => if !d.asks_desk(id, key) { d.hear(.Storage(id, shelf.get(key))) }
                     .Set { key, value } => {
-                        shelf.set(key, value)
+                        if !d.tells_desk(key, value) { shelf.set(key, value) }
                         // The editor keeps its text after a pause, and then the desk gets it.
                         if key.starts_with("write.text.") { d.pause_note() }
                     }
@@ -504,10 +492,20 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     }
     stop(move ear)
     d.leave()
-    for one in std.mem.replace(mut d.todo, []) { if one is .Set { key, value } { shelf.set(key, value) } }
+    // What the editor writes down on its way out is the desk's too: the changes in the note.
+    let lines = Vec.new<Todo>()
+    for one in std.mem.replace(mut d.todo, []) {
+        match one {
+            .Set { key, value } => { let _ = d.tells_desk(key, value) }
+            .Line(line) => lines.push(.Line(line.clone()))
+            _ => {}
+        }
+    }
+    for one in std.mem.replace(mut d.todo, []) { if one is .Line(line) { lines.push(.Line(line.clone())) } }
+    d.todo = move lines
     match move wire {
         .Some(w) => {
-            if !d.kept() { last_hand(mut d, mut w, 3000) }
+            last_hand(mut d, mut w, 3000)
             let_go(move w, 3000)
         }
         .None => {}
@@ -531,7 +529,6 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         try {
             let at = Places.now()?
-            std.sys.Fs.make_dir_all(at.texts)?
             let args = std.os.args()
             if args.len() == 0 {
                 std.sys.Stdio.eprintln("erle-note NOTE: opens that note")
