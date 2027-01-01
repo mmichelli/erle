@@ -6,8 +6,10 @@ rules) and `native/window` (the window). Nothing here is used by Erle yet. `docs
 do before it is.
 
 The window has no notes folder, no key and no connection. It asks Erle's desk, a program of its own, one line
-at a time over its stdin and stdout. The real desk, `erle-desk`, is being written elsewhere. Until it is there,
-`try/desk-stand-in.py` answers the same lines from a folder.
+at a time over its stdin and stdout. The lines are in `spec/desk-lines.txt`. The real desk is `erle-desk`
+(`crates/desk`), and `ERLE_NOTE_DESK` says where it is. The window has not been run with it yet: it needs the
+service, and the tests here start none. They use `try/desk-stand-in.py`, which answers the same lines from a
+folder and can be slow.
 
 ## What is where
 
@@ -34,7 +36,8 @@ at a time over its stdin and stdout. The real desk, `erle-desk`, is being writte
   - `note_tests.blood`: the same promises on the window itself, against a toy desk.
   - `desk.blood`, `look.blood`, `panels.blood`: Penpal's window, without its list of texts and without its
     files. One window is one note.
-- `try/`: what tries the real program. `desk-stand-in.py`; `hidden.sh`, a desktop nobody sees (sway without a
+- `try/`: what tries the real program. `desk-stand-in.py`, and `stand-in-lines.py`, which holds it to
+  `spec/desk-lines.txt` for the lines that need nothing behind the desk; `hidden.sh`, a desktop nobody sees (sway without a
   screen, a home of its own, never the NVIDIA card); `window-test.sh`; `speed.sh`; `key-to-frame.py`, which
   reads a `WAYLAND_DEBUG=1` log and says how long each key took to become a frame; `screen-reader.py`, which
   lists what a screen reader can see.

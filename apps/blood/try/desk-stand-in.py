@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-# desk-stand-in.py: answers the window's lines from a folder, until `erle-desk` is there. For the tests of the window, and for nothing else.
-# It has no service, no key and no ears: what is said is "not heard yet", and the AI editor is off.
+# desk-stand-in.py: answers the window's lines from a folder, as `erle-desk` does (spec/desk-lines.txt), but with nothing
+# behind it: no service, no key and no ears. What is said is "not heard yet", and the AI editor is off. It is for trying the
+# window with a desk that is slow, hangs or is killed, and for nothing else. `stand-in-lines.py` holds it to the same file
+# of lines as the real desk, for the lines it can answer. One thing it does that the real one does not: it answers a
+# `write` with the note as the folder has it, with what somebody else wrote meanwhile. The real desk says that at the next `read`.
 #   ERLE_DESK_FOLDER  where the notes are: NAME.md
 #   ERLE_DESK_SLOW    seconds it waits before it answers a line about a note (default 0)
 #   ERLE_DESK_LOG     a file that gets every line it was asked, as it came
@@ -11,6 +14,8 @@ slow = float(os.environ.get("ERLE_DESK_SLOW", "0"))
 log = os.environ.get("ERLE_DESK_LOG")
 state = os.path.join(folder, ".desk")
 os.makedirs(state, exist_ok=True)
+
+listening = False
 
 def path_of(name):
     if not name or name.startswith("/") or ".." in name.split("/") or name.startswith("."): return None
@@ -82,10 +87,20 @@ def answer(q):
     if "find" in q:
         return {"found": []}
     if "hear" in q:
-        return {"level": 0.3} if q["hear"] == "start" else {"later": True}
+        global listening
+        if q["hear"] == "start":
+            if listening: return {"error": "listening", "say": "It is listening already"}
+            listening = True
+            return {"level": 0.3}
+        if not listening: return {"error": "not listening", "say": "It is not listening"}
+        listening = False
+        return {"later": True}
     if "ask" in q:
         return {"none": "no editor", "say": "The AI editor is off"}
     if "keep" in q:
+        value = q.get("value")
+        # A setting is short, and one line. A note's words are neither.
+        if isinstance(value, str) and (len(value) > 40 or "\n" in value): return {"error": "not kept", "say": "That is no setting"}
         kept = json.loads(read(os.path.join(state, "kept")) or "{}")
         kept[q["keep"]] = q.get("value")
         put(os.path.join(state, "kept"), json.dumps(kept))

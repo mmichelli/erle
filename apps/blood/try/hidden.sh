@@ -66,12 +66,12 @@ note_open() {
     disown
 }
 
-# note_shown: waits until the window has asked the desk for the note, and the answer has had time to get on the page.
-# Then it clicks in the text and goes to its end. A busy computer takes its time, and a key before the note is there
-# would be typed in an empty page.
+# note_shown: waits until the window is on the desktop and has asked the desk for the note, and the answer has had time
+# to get on the page. Then it clicks in the text and goes to its end. A busy computer takes its time: the desk is asked
+# before there is a window at all, and a key before the note is there would be typed in an empty page.
 note_shown() {
-    for _ in $(seq 150); do
-        [ "$(cat "$HID/desk.log" 2>/dev/null | grep -c '"read"')" -gt "$READS" ] && break
+    for _ in $(seq 300); do
+        [ "$(cat "$HID/desk.log" 2>/dev/null | grep -c '"read"')" -gt "$READS" ] && swaymsg -t get_tree | grep -q ' – Erle"' && break
         sleep 0.1
     done
     sleep "$(awk -v s="${ERLE_DESK_SLOW:-0}" 'BEGIN { print s + 2 }')"

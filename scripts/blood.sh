@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # blood.sh: all that tries the Blood editor (docs/blood.md).
 #   scripts/blood.sh test     Penpal's promises on the brain, Erle's promises on the seam (B1, B2, B3, B5, B6, B7, each with a
-#                             twin that is broken on purpose), the window against a toy desk, and then the real window on a
-#                             desktop nobody sees: opened, typed in, killed, opened again
+#                             twin that is broken on purpose), the window against a toy desk, the stand-in for the desk
+#                             against spec/desk-lines.txt, and then the real window on a desktop nobody sees: opened,
+#                             typed in, killed, opened again
 #   scripts/blood.sh speed    B4: every key a frame within 50 ms, in a note of 20,000 letters, with a desk that is slow, hangs
 #                             and is killed
 #   scripts/blood.sh build    only builds ~/.cache/erle-blood-target/bin/erle-note
@@ -28,6 +29,12 @@ case "${1:-}" in
         shift
         bad=0
         "$here/build.sh" test "$@" || bad=1
+        if [ $# = 0 ]; then
+            echo "== the stand-in for the desk"
+            lines="$(mktemp -d "${TMPDIR:-/tmp}/erle-lines.XXXXXX")"
+            python3 "$here/try/stand-in-lines.py" "$here/../../spec/desk-lines.txt" "$lines" || bad=1
+            rm -rf "$lines"
+        fi
         if [ $# = 0 ] && hidden; then
             "$here/build.sh" > /dev/null
             echo "== the real window"
@@ -39,5 +46,5 @@ case "${1:-}" in
         hidden || exit 0
         "$here/build.sh" > /dev/null
         bash "$here/try/speed.sh" ;;
-    *) sed -n '2,11p' "$0"; exit 2 ;;
+    *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
