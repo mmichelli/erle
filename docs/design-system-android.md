@@ -11,6 +11,12 @@ The values are in `design/tokens.css`. 1rem there is 16 dp here; type is in sp. 
 - One mark on a word: on a page a straight blue line, 2 dp, 4 dp under the baseline; over other apps
   a thin wave in the colour of the slip. The one being offered has a tint under it, and so has what
   could stand there. A word that was put right lies on `tint`, with no line.
+- A question is no mistake: grey dashes under a word that can be right ("Are you sure?"), grey dots
+  under the words of a sentence that could say who did it. Neither is brought up while somebody
+  types, neither is put right with the others, and the dots are not counted.
+- One card at a time. A press on a mark opens it and the keyboard goes away; the cross, Back and a
+  press outside close it, and the keyboard comes back to whoever was writing. After a fix the next
+  one opens. A second press on the same word is for the cursor.
 - Blue means the microphone is open, or that these words are on offer for those. Never both at
   once: offers are put away while the microphone is open.
 - What is drawn is ink, 2.5 dp, and half as strong when the pencil is down.
@@ -98,13 +104,24 @@ edge white at 14 %). `mark` in the tokens is no longer used.
   finds stands on it. Over other apps a pencil stands there when there are none and the laptop has an editor, and all of it comes and goes with
   the keyboard.
 - **The row:** 88 dp. Undo and the pencil at the left, 48 dp signs; the pencil is on an ink disc when
-  it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take.
+  it is on. Redo is beside the pencil after an Undo, until something is written. All stands beside the control when there are two answers or more to take: the editor's, or else every slip that is sure.
 - **A button:** `name`, 48 dp high. One filled in ink per screen at most; the rest are words.
 - **Update Erle:** a row of 48 dp in `name`, over the bottom row at the left, only when an update needs
   the writer: `docs/updates.md`.
 - **A row in Order:** the time in `small` in the first column, the line in `text`.
 - **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
   answers, a cross), the note of a request, or why there was no answer and Again.
+- **Which one:** words that are mixed up, side by side, 16 apart: a drawing (40, in ink), the word, what
+  it means, an example in `soft`. What was written is under a hairline, with Keep. Three at most.
+- **Who did it:** the question, who it may have been (one has the tint), a field for a name, and the
+  new sentence on the filled button, which changes as a name is chosen or typed. Over other apps
+  there is no field: "Someone else" puts "Someone" in the sentence, chosen, to be typed over.
+- **Other words:** sorted by meaning, each under what it means. On a page, press a word and "Other
+  words" stands in the row; in another app, choose a word; in the review, press one.
+- **Worth remembering:** the words that follow the same pattern, 21 sp, their letters in the blue of an
+  offer. On a page it is the last card, when nothing is left to answer, and once. In the review it is under the text.
+- A card that takes more than a row is as wide as the screen and has the number's place. It is never so
+  high that the word is not seen over it; what is more is scrolled to.
 - **The strip:** over other apps, 48 dp, on the keyboard's own suggestions, for the word the cursor is
   in: the reason, the answers, a cross. Swept aside it is dismissed, and the word stays.
 - **The quick fix:** over other apps, beside the number, 48 dp high and as wide as its words: the first

@@ -1,5 +1,6 @@
 package no.michelli.erle
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -7,16 +8,84 @@ import org.json.JSONObject
  * says [why]. One with a [to] is a paragraph that would go to stand before the letter there.
  */
 data class Find(val start: Int, val end: Int, val was: String, val offers: List<String>, val why: String = "", val to: Int? = null,
-                val slip: Slip = Slip.NONE, val sure: Boolean = false) {
+                val slip: Slip = Slip.NONE, val sure: Boolean = false,
+                /** The letters of the first offer that the reason is about. */
+                val lit: List<Int> = emptyList(),
+                /** What each offer means, and last what was written means. Empty when there is nothing to choose between. */
+                val cards: List<Card?> = emptyList(),
+                /** The words that say it was done, counted from [start], and who may have done it: [offers] has the sentence for each. */
+                val said: IntRange? = null, val who: List<String> = emptyList(),
+                /** Other words for one that is right, by what it can mean. */
+                val senses: List<Sense> = emptyList()) {
     /** There is one answer to it, so it can be taken without choosing. */
     val plain get() = to != null || offers.size == 1
+
+    /** It may be wrong. Who did it is no mistake, and nor is a word that others are wanted for. */
+    val wrong get() = slip != Slip.WHO && senses.isEmpty()
+
+    /** It can be put right with all the others, unseen. */
+    val certain get() = sure && to == null && offers.isNotEmpty() && !slip.asks
+
+    /** It is a word that is right somewhere else, so that it is kept where it stands and not everywhere. */
+    private val local get() = slip == Slip.DOUBT || slip == Slip.GRAMMAR || cards.isNotEmpty()
+
+    /** Where its mark goes: under the whole of it, or under the words that say it was done. */
+    val from get() = start + (said?.first ?: 0)
+    val until get() = said?.let { start + it.last + 1 } ?: end
+
+    /** What changes when other words are taken, and what comes there: "a big day" becomes "an important day". */
+    fun with(offer: String): Pair<Find, String> {
+        val sense = senses.firstOrNull { offer in it.offers } ?: return this to offer
+        val put = sense.puts.getOrNull(sense.offers.indexOf(offer)) ?: return this to offer
+        return copy(start = start - put.before.length, was = put.before + was) to put.text
+    }
+
+    /** The name it is kept under in [text]: the word, or the word with those beside it. */
+    fun name(text: String) = if (local) place(text, start, was) else was
+
+    companion object {
+        private val SPACE = Regex("\\s+")
+
+        /** [was] with the two words before it, or where it begins a paragraph with the one after it. */
+        fun place(text: String, start: Int, was: String): String {
+            fun words(part: String) = part.split(SPACE).filter { it.isNotEmpty() }
+            val before = words(text.substring(text.lastIndexOf('\n', start - 1) + 1, start)).takeLast(2)
+            val after = if (before.size == 2) emptyList() else words(text.substring(minOf(text.length, start + was.length)).substringBefore('\n')).take(1)
+            return "… " + (before + was + after).joinToString(" ")
+        }
+    }
 }
 
-/** What kind of slip it is. An editor's suggestion is none. */
-enum class Slip { NONE, SPELLING, GRAMMAR, MARKS }
+/** What a word that is easy to mix up means. [drawing] is an SVG. */
+data class Card(val meaning: String, val example: String, val drawing: String)
+
+/** One thing a word can mean: a few words that say which, and what could stand for it then. */
+data class Sense(val says: String, val offers: List<String>, val puts: List<Swap> = emptyList())
+
+/** What comes in the place of a word and of what stood just [before] it, which can have to change with it. */
+data class Swap(val before: String, val text: String)
+
+/** A pattern that several words follow that were put right, each with the letters it is about. */
+data class Lesson(val name: String, val words: List<Pair<String, List<Int>>>)
+
+/**
+ * What kind of slip it is. An editor's suggestion is none. A doubt can be right as it stands, and
+ * who did it is a sentence that could say so, and no slip.
+ */
+enum class Slip {
+    NONE, SPELLING, GRAMMAR, MARKS, DOUBT, WHO;
+
+    /** It asks, and says nothing is wrong. */
+    val asks get() = this == DOUBT || this == WHO
+
+    /** It is not called wrong, so it has no colour of its own. */
+    val calm get() = this == NONE || asks
+}
 
 /** A word that was put right, where it stands now: as it was written, or [right], unless it is [back]. */
-data class Put(val start: Int, val mine: String, val right: String, val back: Boolean = false) {
+data class Put(val start: Int, val mine: String, val right: String, val back: Boolean = false,
+               /** It was wrong, and was not only said in another way. */
+               val slipped: Boolean = true) {
     val now get() = if (back) mine else right
     val end get() = start + now.length
 }
@@ -26,7 +95,9 @@ data class Fixed(val before: String, val text: String = before, val words: List<
     /** With [offer] where [find] stands in the text as it reads now. */
     fun with(find: Find, offer: String) = Fixed(
         before, text.replaceRange(find.start, find.end, offer),
-        (moved(find.end, offer.length - (find.end - find.start)) + Put(find.start, find.was, offer)).sortedBy { it.start })
+        // A whole sentence can come in the place of words that were put right in it.
+        (copy(words = words.filterNot { it.start < find.end && find.start < it.end }).moved(find.end, offer.length - (find.end - find.start)) +
+            Put(find.start, find.was, offer, slipped = find.wrong)).sortedBy { it.start })
 
     /** With one word the writer's own again, or right again. */
     fun turned(word: Put): Fixed {
@@ -50,33 +121,85 @@ object Finds {
     /** The answer about those lines, line by line. The laptop counts characters, and this counts as Kotlin does. */
     fun answer(lines: List<String>, answer: String): Map<String, List<Find>> {
         val whole = asked(lines)
-        val found = JSONObject(answer).getJSONArray("found")
+        val told = JSONObject(answer)
+        val found = told.getJSONArray("found")
         val out = lines.associateWithTo(HashMap()) { mutableListOf<Find>() }
         val starts = lines.runningFold(0) { at, line -> at + line.length + 2 }
-        for (i in 0 until found.length()) {
-            val one = found.getJSONObject(i)
+        fun at(one: JSONArray, i: Int) = whole.offsetByCodePoints(0, one.getInt(i))
+        fun add(one: JSONObject, find: (String, Int) -> Find) {
             val start = whole.offsetByCodePoints(0, one.getInt("start"))
             val end = whole.offsetByCodePoints(0, one.getInt("end"))
             val line = starts.indexOfLast { it <= start }
-            if (end > starts[line] + lines[line].length) continue
-            val offers = one.getJSONArray("offers").let { all -> (0 until all.length()).map { all.getString(it) } }.distinct()
-            out.getValue(lines[line]) += Find(start - starts[line], end - starts[line], whole.substring(start, end), offers,
-                one.optString("why"), slip = slip(one.optString("kind")), sure = one.optBoolean("sure"))
+            if (end > starts[line] + lines[line].length) return
+            out.getValue(lines[line]) += find(whole.substring(start, end), start).copy(start = start - starts[line], end = end - starts[line])
+        }
+        for (one in found.objects()) add(one) { was, _ ->
+            val offers = one.getJSONArray("offers").strings()
+            val cards = one.optJSONArray("cards")?.let { all -> (0 until all.length()).map { i -> all.optJSONObject(i)?.let { Card(it.optString("meaning"), it.optString("example"), it.optString("drawing")) } } }
+            Find(0, 0, was, offers.distinct(), one.optString("why"), slip = slip(one.optString("kind")), sure = one.optBoolean("sure"),
+                lit = lit(offers.firstOrNull() ?: "", one.optJSONArray("lit")),
+                cards = cards?.takeIf { it.size == offers.distinct().size + 1 }.orEmpty())
+        }
+        for (one in told.optJSONArray("passives").objects()) add(one) { was, start ->
+            val who = one.getJSONArray("who").objects()
+            val said = one.getJSONArray("at")
+            Find(0, 0, was, who.map { it.getString("text") }, one.getString("asks"), slip = Slip.WHO,
+                said = at(said, 0) - start until at(said, 1) - start, who = who.map { it.getString("name") })
         }
         return out
+    }
+
+    private fun JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+    private fun JSONArray.strings() = (0 until length()).map { getString(it) }
+
+    /** The letters at these places of [word], counted as Kotlin does. */
+    private fun lit(word: String, at: JSONArray?) = at?.let { (0 until it.length()).map(it::getInt) }.orEmpty()
+        .filter { it < word.codePointCount(0, word.length) }.map { word.offsetByCodePoints(0, it) }
+
+    /** The word that the place [at] is in or beside, if there is one. */
+    fun word(text: String, at: Int): IntRange? {
+        fun letter(i: Int) = i in text.indices && (text[i].isLetter() || text[i] in "'’-" && i > 0 && i + 1 < text.length && text[i - 1].isLetter() && text[i + 1].isLetter())
+        var from = at
+        var to = at
+        while (letter(from - 1)) from--
+        while (letter(to)) to++
+        return (from until to).takeIf { from < to }
+    }
+
+    /** What could stand for the word [at] these places of [text], or null if nothing is known that could. It was asked about [text] from [from] on. */
+    fun others(text: String, at: IntRange, from: Int, answer: String): Find? {
+        fun swap(put: JSONObject) = Swap(text.substring(text.offsetByCodePoints(from, put.getInt("start")), at.first), put.getString("text"))
+        val senses = JSONObject(answer).optJSONArray("senses").objects()
+            .map { Sense(it.optString("says"), it.getJSONArray("offers").strings(), it.optJSONArray("puts").objects().map(::swap)) }.filter { it.offers.isNotEmpty() }
+        if (senses.isEmpty()) return null
+        return Find(at.first, at.last + 1, text.substring(at), senses.flatMap { it.offers }.distinct(), "Other words", senses = senses)
+    }
+
+    /** What is worth remembering of the words that were put right. */
+    fun lessons(answer: String) = JSONObject(answer).optJSONArray("lessons").objects().map { one ->
+        Lesson(one.getString("name"), one.getJSONArray("words").objects().map { it.getString("word").let { word -> word to lit(word, it.optJSONArray("lit")) } })
+    }
+
+    /** The sentence [find] asks about, with the one who was typed in it. Null if it can't be turned round. */
+    fun turned(find: Find, answer: String): String? {
+        val one = JSONObject(answer)
+        if (!one.has("text")) return null
+        val was = find.was
+        return was.replaceRange(was.offsetByCodePoints(0, one.getInt("start")), was.offsetByCodePoints(0, one.getInt("end")), one.getString("text"))
     }
 
     private fun slip(kind: String) = when (kind) {
         "spelling", "yours" -> Slip.SPELLING
         "grammar" -> Slip.GRAMMAR
         "marks" -> Slip.MARKS
+        "doubt" -> Slip.DOUBT
         else -> Slip.NONE
     }
 
     /** [text] with all of [finds] that can be taken unseen. From the last, so that no place moves. */
     fun fixed(text: String, finds: List<Find>): Fixed {
         var from = text.length + 1
-        return finds.filter { it.sure && it.to == null && it.offers.isNotEmpty() }.sortedByDescending { it.start }
+        return finds.filter { it.certain }.sortedByDescending { it.start }
             .fold(Fixed(text)) { all, find -> if (find.end > from) all else { from = find.start; all.with(find, find.offers[0]) } }
     }
 
@@ -90,10 +213,10 @@ object Finds {
             val signs = row.bits.filter { it.look == Marks.Look.SIGN || it.look == Marks.Look.CODE }
             known[row.said].orEmpty()
                 .map { it.copy(start = it.start + row.sign, end = it.end + row.sign) }
-                .filterNot { f -> f.was in kept || signs.any { f.start < it.end && it.start < f.end } }
+                .filterNot { f -> signs.any { f.start < it.end && it.start < f.end } }
                 .filterNot { f -> row.line == Marks.Line.ITEM && f.start == row.sign && f.offers.any { it.equals(f.was, ignoreCase = true) } }
                 .map { it.copy(start = it.start + row.start, end = it.end + row.start) }
-                .filterNot { it.end == typing }
+                .filterNot { it.end == typing || it.name(text) in kept }
         }
 
     /** What the laptop's editor suggests about a whole text. */

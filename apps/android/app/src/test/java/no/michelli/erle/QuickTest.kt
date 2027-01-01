@@ -18,4 +18,11 @@ class QuickTest {
         assertEquals("Punctuation", Quick.reason(find("One,", why = "Discourse markers should be followed by a comma.", slip = Slip.MARKS)))
         assertEquals("Spelling", Quick.reason(find("one", slip = Slip.SPELLING)))
     }
+
+    @Test fun `what can be right as it stands is not one press away`() {
+        val sure = Find(0, 3, "teh", listOf("the"), slip = Slip.SPELLING, sure = true)
+        val cards = listOf(Card("a", "b", ""), null)
+        assertEquals(null, Quick.of(listOf(sure.copy(slip = Slip.DOUBT), sure.copy(slip = Slip.WHO), sure.copy(sure = false, cards = cards))))
+        assertEquals(sure.copy(cards = cards), Quick.of(listOf(sure.copy(slip = Slip.DOUBT), sure.copy(cards = cards))))
+    }
 }

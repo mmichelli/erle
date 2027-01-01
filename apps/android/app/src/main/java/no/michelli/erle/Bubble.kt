@@ -67,6 +67,10 @@ class Bubble : Service() {
         /** More than this is not checked while it is typed. */
         private const val LONG = 20_000
 
+        /** The cursor is where a fix put it for this long, and then where the writer does. */
+        private const val OWN = 700L
+        private const val SOMEONE = "Someone"
+
         private const val ACROSS = 43f      // dp: the control
         private const val AROUND = 10f      // and the room its shadow and the voice have around it
         /** No higher, or its shadow is cut off by the end of the window, and a wider window takes presses meant for the app under it. */
@@ -220,7 +224,21 @@ class Bubble : Service() {
 
     /** The keyboard, until it has been away for a moment. */
     private var keys: Box? = null
-    private val keysGone = Runnable { keys = null; field = field?.copy(keys = null); sheet.close(); draw() }
+    private val keysGone = Runnable {
+        keys = null
+        field = field?.copy(keys = null)
+        sheet.close()
+        // Back puts the keyboard away, and what stood in its place. A screen that turns does so too, for a moment.
+        if (SystemClock.elapsedRealtime() - changed > REMADE) { shut(); done = null }
+        draw()
+    }
+
+    /** What is asked about is closed, and nothing is answered. */
+    private fun shut() {
+        pointed = null
+        other = null
+        fixing = false
+    }
 
     /** An app makes itself again when the screen turns or goes dark, and its field is away for a moment. A sheet stays for that. */
     private var away: Field? = null
@@ -259,16 +277,40 @@ class Bubble : Service() {
             edits = asks?.takeIf { it.first == now.text }?.second ?: Finds.still(was.text, now.text, edits)
             asks = null
             // Typing on closes the strip. A fix of ours does not.
-            if (now.text != mine) { fixing = false; undo = null; done = null; typing = true }
+            if (now.text != mine) { shut(); undo = null; done = null; typing = true }
             ui.removeCallbacks(check)
             ui.removeCallbacks(settled)
             if (now.text == mine) check.run() else { ui.postDelayed(check, SOON); ui.postDelayed(settled, SETTLED) }
-        } else if (was.at != now.at && !typing && done == null) {
-            pointed = shown().firstOrNull { now.at in it.start..it.end }
+        } else if ((was.at != now.at || was.from != now.from) && !typing && done == null && SystemClock.elapsedRealtime() - fixedAt > OWN) {
+            shut()
+            // The cursor was put in a word that is marked, or a word was chosen that has others.
+            if (now.from == now.at) pointed = marks().filter { now.at in it.from..it.until }.minByOrNull { if (it.wrong) 0 else 1 }
+            else if (Finds.word(now.text, minOf(now.from, now.at)) == minOf(now.from, now.at) until maxOf(now.from, now.at)) look(now.from)
             fixing = pointed != null
         }
         draw()
     }
+
+    /** Other words for one that is right: the strip has them until something else is pressed. */
+    private var other: Find? = null
+
+    private fun look(at: Int) {
+        val now = field ?: return
+        val all = done
+        shut()
+        val word = Finds.word(now.text, at)
+        if (word == null || shown().any { it.start <= word.last && word.first < it.end }) return draw()
+        Shelf.others(this, now.text, word) { found ->
+            // A word pressed in the field that is read, or chosen in the field itself. Neither may be gone meanwhile.
+            if (field?.id != now.id || field?.text != now.text || done != all || all == null && field?.from == field?.at) return@others
+            other = found
+            fixing = found != null
+            draw()
+        }
+    }
+
+    /** When the cursor was moved by a fix, and not by the writer. */
+    private var fixedAt = 0L
 
     private fun forget() {
         finds = emptyList()
@@ -276,8 +318,7 @@ class Bubble : Service() {
         checked = null
         asks = null
         sheet.close()
-        fixing = false
-        pointed = null
+        shut()
         undo = null
         done = null
         mine = null
@@ -302,11 +343,14 @@ class Bubble : Service() {
     }
 
     /** What to show: not what was kept, and not the word that is still being typed. */
-    private fun shown(): List<Find> {
+    private fun marks(): List<Find> {
         val now = field ?: return emptyList()
         val all = edits.ifEmpty { finds }
-        return all.filterNot { it.was in kept[now.app].orEmpty() || typing && it.end == now.at }
+        return all.filterNot { it.name(now.text) in kept[now.app].orEmpty() || typing && it.end == now.at }
     }
+
+    /** Those of them that may be wrong. */
+    private fun shown() = marks().filter { it.wrong }
 
     // ── the windows ─────────────────────────────────────────────────────────
 
@@ -353,15 +397,21 @@ class Bubble : Service() {
             clipChildren = false
             elevation = dp(ABOVE).toFloat()
         }
-        strip = Strip(this, ::take, ::keep)
+        strip = Strip(this, ::take, ::keep, ::someone) { field?.let { now -> undo?.let { undone(now, it) } } }
+        strip.setOnTouchListener { _, e -> (e.actionMasked == MotionEvent.ACTION_OUTSIDE).also { if (it && fixing) { shut(); draw() } } }
         quick = Quick(this, ::take, ::keep)
-        review = Review(this, ::take, ::keep, ::turn, { pointed = it; draw() }, ::undoAll, ::read)
+        learnt = null
+        review = Review(this, ::take, ::keep, ::turn, { other = null; pointed = it; draw() }, ::look, ::someone, ::undoAll, ::read)
+        review.setOnTouchListener { _, e -> (e.actionMasked == MotionEvent.ACTION_OUTSIDE).also { if (it) ui.postDelayed(outside, 60) } }
         if (::sheet.isInitialized) sheet.close()
         sheet = Pencil(this, ::answered)
         waves = Waves(this)
         zone = Look.label(TextView(this), 17f, Look.ink(this)).apply { text = getString(R.string.hide); gravity = Gravity.CENTER }
         touch()
     }
+
+    /** A press beside the review closes it. One on the number does too, and not twice. */
+    private val outside = Runnable { read() }
 
     /** The pill in a frame with room for its shadow. */
     private val frame by lazy {
@@ -377,7 +427,7 @@ class Bubble : Service() {
         wide, high,
         if (owner is Inserter) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY,
         // Never focusable, or the field would lose the caret to it.
-        FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or if (touchable) 0 else FLAG_NOT_TOUCHABLE,
+        FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or if (touchable) FLAG_WATCH_OUTSIDE_TOUCH else FLAG_NOT_TOUCHABLE,
         PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.START
         // Places are counted from the corner of the screen, as the places of fields are.
@@ -429,7 +479,8 @@ class Bubble : Service() {
         }
         drop(sheet)
 
-        val found = shown()
+        val marks = marks()
+        val found = marks.filter { it.wrong }
         control.mood = state
         control.good = now != null && found.isEmpty() && now.text == checked && now.text.isNotBlank()
         control.contentDescription = getString(if (state == Halo.Mood.LISTENING) R.string.stop else R.string.tap)
@@ -438,24 +489,32 @@ class Bubble : Service() {
         val above = Asking.above(now?.text, found.size, state, Config.editor(this))
         number.visibility = if (above == Asking.Above.NUMBER) View.VISIBLE else View.GONE
         pencil.visibility = if (above == Asking.Above.PENCIL) View.VISIBLE else View.GONE
-        if (!dragging) stand(now)
 
         val all = done
-        val open = if (all == null) found else found.filterNot { find -> all.words.any { find.start < it.end && it.start < find.end } }
-        val next = pointed?.takeIf { it in open } ?: open.firstOrNull()
+        val open = if (all == null) marks else marks.filterNot { find -> all.words.any { find.from < it.end && it.start < find.until } }
+        // Who did it is asked about when it is pressed, and never by itself.
+        val next = other ?: pointed?.takeIf { it in open } ?: open.firstOrNull { it.wrong }
         if (next == null) fixing = false
         val back = undo
-        if (now != null && all != null) { review.show(now.text, all.words, open, next); cover(review, now) } else drop(review)
+        var more = 0f
+        if (now != null && all != null) {
+            learn(all)
+            review.show(now.text, all.words, open, next)
+            more = if (next != null && Sides.needs(next)) 160f else if (review.teaches) 96f else 0f
+            cover(review, now, more)
+        } else drop(review)
+        // A high review reaches over where the control stands, which has nothing to do meanwhile.
+        if (more > 0 && state != Halo.Mood.LISTENING && state != Halo.Mood.WORKING) drop(frame) else if (!dragging) stand(now)
         when {
             now == null || all != null -> drop(strip)
-            fixing -> { strip.offer(next!!); lay(now) }
+            fixing -> { strip.offer(next!!, back != null); lay(now) }
             back != null -> { strip.say("Undo") { undone(now, back) }; lay(now) }
             word != null -> { strip.say(word!!); lay(now) }
             else -> drop(strip)
         }
         val one = Quick.of(found).takeIf { above == Asking.Above.NUMBER && all == null && !fixing && !typing && !dragging }
         if (one == null) drop(quick) else beside(one)
-        underline(now, open, one ?: next.takeIf { fixing || all != null })
+        if (more > 0) drop(waves) else underline(now, if (other == null) open else open + other!!, one ?: next.takeIf { fixing || all != null })
     }
 
     /** Beside the number, on the side with more room, and no lower: the field is there. */
@@ -494,13 +553,17 @@ class Bubble : Service() {
     /** On the keyboard's own row of suggestions, so that it is never over the text. */
     private fun lay(now: Field) {
         val high = dp(Strip.HIGH)
+        strip.most = maxOf(dp(96f), (now.keys?.height ?: dp(272f)) - high)
         val y = now.keys?.top ?: if (now.box.bottom + high < screen.bottom) now.box.bottom else now.box.top - high
         put(strip, 0, y, screen.right, WRAP_CONTENT)
     }
 
     /** In the keyboard's place, or as high as one where there is none. */
-    private fun cover(view: View, now: Field) {
-        val top = now.keys?.top ?: (screen.bottom - dp(272f))
+    private fun cover(view: View, now: Field, more: Float = 0f) {
+        val keys = now.keys?.top ?: (screen.bottom - dp(272f))
+        // What takes more room has it above the keyboard: the words are read here.
+        val top = maxOf(screen.top, keys - dp(more))
+        review.room((now.keys?.bottom ?: screen.bottom) - top)
         put(view, 0, top, screen.right, (now.keys?.bottom ?: screen.bottom) - top)
     }
 
@@ -508,7 +571,7 @@ class Bubble : Service() {
         if (now == null || found.isEmpty()) { drop(waves); return }
         Inserter.where(now.text, found.take(40)) { all ->
             ui.post {
-                if (field?.text != now.text || !up.containsKey(frame)) return@post
+                if (field?.text != now.text || up.isEmpty()) return@post
                 if (all.isEmpty()) { drop(waves); return@post }
                 waves.show(all, offered)
                 put(waves, 0, 0, MATCH_PARENT, MATCH_PARENT, touchable = false)
@@ -529,6 +592,7 @@ class Bubble : Service() {
             view.setOnTouchListener { _, e ->
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
+                        ui.removeCallbacks(outside)
                         val p = up[frame] ?: return@setOnTouchListener false
                         over = false
                         downX = e.rawX; downY = e.rawY
@@ -593,8 +657,7 @@ class Bubble : Service() {
     private fun number() {
         val now = field ?: return
         undo = null
-        pointed = null
-        fixing = false
+        shut()
         if (done != null) read() else put(Finds.fixed(now.text, shown()))
     }
 
@@ -604,8 +667,7 @@ class Bubble : Service() {
         undo = null
         word = null
         done = null
-        pointed = null
-        fixing = false
+        shut()
         sheet.open(now.text)
         draw()
     }
@@ -620,10 +682,14 @@ class Bubble : Service() {
 
     /** One of them, back to how it was written, or right again. */
     private fun turn(word: Put) {
-        val app = field?.app ?: return
+        val now = field ?: return
+        val app = now.app
         val all = done ?: return
         if (word.mine == word.right) return         // it was only moved
-        kept.getOrPut(app) { HashSet() }.run { if (word.back) remove(word.mine) else add(word.mine) }
+        kept.getOrPut(app) { HashSet() }.run {
+            val names = listOf(word.mine, Find.place(now.text, word.start, word.mine))
+            if (word.back) removeAll(names.toSet()) else addAll(names)
+        }
         put(all.turned(word))
     }
 
@@ -631,7 +697,7 @@ class Bubble : Service() {
     private fun read() {
         val all = done ?: return
         done = null
-        pointed = null
+        shut()
         if (all.text != all.before) { undo = all.before; briefly() }
         draw()
     }
@@ -640,7 +706,7 @@ class Bubble : Service() {
     private fun undoAll() {
         val now = field ?: return
         val all = done ?: return
-        kept[now.app]?.removeAll(all.words.filter { it.back }.map { it.mine }.toSet())
+        kept[now.app]?.removeAll(all.words.filter { it.back }.flatMap { listOf(it.mine, Find.place(now.text, it.start, it.mine)) }.toSet())
         undone(now, all.before)
     }
 
@@ -660,21 +726,43 @@ class Bubble : Service() {
     /** Something to say on the strip for a moment. */
     private var word: String? = null
 
-    private val quiet = Runnable { undo = null; word = null; draw() }
+    /** Undo stays as long as the next one is asked about, for it is beside it. */
+    private val quiet: Runnable = Runnable { word = null; if (fixing) briefly() else { undo = null; draw() } }
     private fun briefly() { ui.removeCallbacks(quiet); ui.postDelayed(quiet, UNDO) }
 
     private fun take(find: Find, offer: String) {
         val now = field ?: return
-        done?.let { pointed = null; return put(it.with(find, offer)) }
+        val (on, put) = find.with(offer)
+        if (!now.text.startsWith(on.was, on.start)) return
+        done?.let { shut(); return put(it.with(on, put)) }
+        put(on, put, null)
+    }
+
+    /** Who did it is somebody who is typed: they are "Someone" in the field, chosen there to be typed over. */
+    private fun someone(find: Find) {
+        val now = field ?: return
+        Shelf.turn(this, find, SOMEONE) { offer ->
+            if (offer == null || field?.text != now.text || !now.text.startsWith(find.was, find.start)) return@turn
+            done = null
+            put(find, offer, offer.indexOf(SOMEONE, ignoreCase = true).takeIf { it >= 0 }?.let { it until it + SOMEONE.length })
+        }
+    }
+
+    private fun put(find: Find, offer: String, chosen: IntRange?) {
+        val now = field ?: return
         mine = now.text.replaceRange(find.start, find.end, offer)
-        if (pointed != null) { pointed = null; fixing = false }
-        Inserter.fix(now.text, find, offer) { text ->
+        // The next one is asked about, where one was asked about before it.
+        fixing = fixing && find.wrong
+        pointed = null
+        other = null
+        fixedAt = SystemClock.elapsedRealtime()
+        Inserter.fix(now.text, find, offer, chosen) { text ->
             ui.post {
                 if (text == null) {
                     copy(now.text.replaceRange(find.start, find.end, offer))
                     fixing = false
                     word = "Copied"
-                } else undo = now.text
+                } else { undo = now.text; fixedAt = SystemClock.elapsedRealtime() }
                 briefly()
                 draw()
             }
@@ -682,15 +770,27 @@ class Bubble : Service() {
     }
 
     private fun keep(find: Find) {
-        val app = field?.app ?: return
-        kept.getOrPut(app) { HashSet() } += find.was
-        if (pointed != null) { pointed = null; fixing = false }
+        val now = field ?: return
+        if (find.wrong) kept.getOrPut(now.app) { HashSet() } += find.name(now.text)
+        shut()
         draw()
     }
+
+    /** What is worth remembering of the words that are right now. Asked once for the same words. */
+    private fun learn(all: Fixed) {
+        val pairs = all.words.filter { it.slipped && !it.back && it.mine != it.right }.map { it.mine to it.right }
+        if (pairs == learnt) return
+        learnt = pairs
+        review.remember(emptyList())
+        Shelf.learnt(this, pairs) { if (learnt == pairs) { review.remember(it); draw() } }
+    }
+    private var learnt: List<Pair<String, String>>? = null
 
     private fun undone(now: Field, was: String) {
         undo = null
         done = null
+        shut()
+        fixedAt = SystemClock.elapsedRealtime()
         mine = was
         Inserter.back(now.text, was) { ui.post { draw() } }
     }

@@ -7,6 +7,10 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -49,7 +53,7 @@ object Look {
     fun tint(c: Context) = ContextCompat.getColor(c, R.color.tint)
 
     /** The same for a slip: a little of its colour in what lies over the app. */
-    fun tint(c: Context, slip: Slip) = if (slip == Slip.NONE) tint(c) else ColorUtils.blendARGB(float(c), slip(c, slip), .14f)
+    fun tint(c: Context, slip: Slip) = if (slip.calm) tint(c) else ColorUtils.blendARGB(float(c), slip(c, slip), .14f)
 
     /** Working and not recording. The other hue, and the only other one. */
     fun calm(c: Context) = ContextCompat.getColor(c, R.color.calm)
@@ -64,8 +68,27 @@ object Look {
         Slip.SPELLING -> ContextCompat.getColor(c, R.color.spelling)
         Slip.GRAMMAR -> ContextCompat.getColor(c, R.color.grammar)
         Slip.MARKS -> ContextCompat.getColor(c, R.color.marks)
-        Slip.NONE -> faint(c)
+        Slip.NONE, Slip.DOUBT, Slip.WHO -> faint(c)
     }
+
+    /** [word] with some of its letters lit: in what is on offer, or in a word worth remembering. */
+    fun lit(c: Context, word: String, letters: List<Int>, slip: Slip = Slip.NONE): CharSequence {
+        if (letters.isEmpty()) return word
+        return SpannableString(word).apply {
+            for (at in letters) setSpan(Lit(if (slip.calm) live(c) else slip(c, slip)), at, word.offsetByCodePoints(at, 1), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** Under the finger the ground has this colour, and the letter is as the others are. */
+    private class Lit(private val colour: Int) : CharacterStyle() {
+        override fun updateDrawState(p: TextPaint) {
+            p.isFakeBoldText = true
+            if (p.drawableState?.contains(android.R.attr.state_pressed) != true) p.color = colour
+        }
+    }
+
+    /** What is on offer, and what it is for, above it. */
+    fun title(c: Context, words: String) = label(TextView(c), 14f, faint(c)).apply { text = words }
 
     // ── the voices ──────────────────────────────────────────────────────────
 
@@ -105,8 +128,8 @@ object Look {
     }
 
     /** What could stand in the text, looking as the words it is offered for do. Solid under the finger. */
-    fun stand(c: Context, words: String, slip: Slip = Slip.NONE, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
-        val line = if (slip == Slip.NONE) live(c) else slip(c, slip)
+    fun stand(c: Context, words: CharSequence, slip: Slip = Slip.NONE, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
+        val line = if (slip.calm) live(c) else slip(c, slip)
         fun ground(fill: Int) = LayerDrawable(arrayOf(ColorDrawable(line), ColorDrawable(fill))).apply { setLayerInset(1, 0, 0, 0, dp(c, 2f)) }
         val down = intArrayOf(android.R.attr.state_pressed)
         text = words
@@ -116,6 +139,20 @@ object Look {
         setPadding(dp(c, 12f), dp(c, 8f), dp(c, 12f), dp(c, 10f))
         background = StateListDrawable().apply { addState(down, ground(line)); addState(intArrayOf(), ground(tint(c, slip))) }
         setTextColor(ColorStateList(arrayOf(down, intArrayOf()), intArrayOf(onInk(c), ink(c))))
+        setOnClickListener { pressed() }
+    }
+
+    /** One of several, of which one is chosen: it has an edge, and the one that is chosen has the tint. */
+    fun choice(c: Context, words: String, pressed: () -> Unit) = label(TextView(c), 17f, ink(c)).apply {
+        fun ground(fill: Int, edge: Int) = GradientDrawable().apply { cornerRadius = dp(c, 24f).toFloat(); setColor(fill); setStroke(dp(c, 1f), edge) }
+        text = words
+        gravity = Gravity.CENTER
+        minHeight = dp(c, 48f)
+        setPadding(dp(c, 16f), 0, dp(c, 16f), 0)
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), ground(tint(c), live(c)))
+            addState(intArrayOf(), ground(float(c), rule(c)))
+        }
         setOnClickListener { pressed() }
     }
 

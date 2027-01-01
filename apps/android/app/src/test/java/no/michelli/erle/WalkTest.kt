@@ -14,7 +14,8 @@ class WalkTest {
     private fun suggested(text: String, dice: Random): List<Find> {
         val out = mutableListOf<Find>()
         for (word in Regex("\\S+").findAll(text)) if (dice.nextInt(5) == 0)
-            out += Find(word.range.first, word.range.last + 1, word.value, List(dice.nextInt(3)) { listOf("the", "", "other words").random(dice) }.distinct(), "Why")
+            out += Find(word.range.first, word.range.last + 1, word.value, List(dice.nextInt(3)) { listOf("the", "", "other words").random(dice) }.distinct(), "Why",
+                slip = Slip.entries.random(dice), sure = dice.nextBoolean())
         val rows = Regex("[^\n]+").findAll(text).map { it.range }.toList()
         if (rows.size > 1 && dice.nextInt(3) == 0) {
             val row = rows.random(dice)
@@ -32,6 +33,7 @@ class WalkTest {
     /** `Suggest.tla`, as far as it is kept outside the page: OnlyWhatStands, and that what is taken changes nothing else. */
     @Test fun `whatever is written and taken, what is suggested is about words that stand there`() {
         var (taken, moved, carried) = Triple(0, 0, 0)
+        var fixed = 0
         for (seed in 0 until 4000) {
             val dice = Random(seed)
             var text = paragraphs(dice).joinToString("\n\n")
@@ -48,7 +50,7 @@ class WalkTest {
             }
             repeat(12) {
                 val was = text
-                when (dice.nextInt(6)) {
+                when (dice.nextInt(7)) {
                     0, 1 -> {
                         val at = dice.nextInt(text.length + 1)
                         val end = if (dice.nextBoolean()) at else minOf(text.length, at + dice.nextInt(12))
@@ -73,6 +75,18 @@ class WalkTest {
                         finds = left
                     }
                     4 -> asked = text
+                    // All that is sure at once: nothing else is touched, and each of them can be the writer's own again.
+                    5 -> {
+                        val all = Finds.fixed(text, finds)
+                        steps += "all: \"${all.text}\""
+                        fun told() = "seed $seed\n${steps.joinToString("\n")}"
+                        assertTrue(told(), all.words.all { put -> finds.any { it.certain && it.was == put.mine && it.slip != Slip.DOUBT && it.slip != Slip.WHO } })
+                        assertTrue(told(), all.words.all { all.text.startsWith(it.right, it.start) })
+                        assertEquals(told(), text, all.words.indices.fold(all) { now, i -> now.turned(now.words[i]) }.text)
+                        fixed += all.words.size
+                        finds = Finds.still(text, all.text, finds.filterNot { it.certain })
+                        text = all.text
+                    }
                     else -> {
                         val come = Finds.carried(asked, text, suggested(asked, dice))
                         finds = (finds.filterNot { old -> come.any { it.start < old.end && old.start < it.end } } + come).sortedBy { it.start }
@@ -83,7 +97,7 @@ class WalkTest {
                 stands()
             }
         }
-        assertTrue("it hardly did anything: $taken $moved $carried", taken > 2000 && moved > 200 && carried > 2000)
+        assertTrue("it hardly did anything: $taken $moved $carried $fixed", taken > 2000 && moved > 200 && carried > 2000 && fixed > 1000)
     }
 
     /**

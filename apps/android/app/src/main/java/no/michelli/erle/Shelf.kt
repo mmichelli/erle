@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -505,6 +506,33 @@ object Shelf {
             val lines = Finds.lines(text)
             done(if (lines.isEmpty()) emptyList() else Helper.check(app, Finds.asked(lines), spelled(app))?.let { Finds.on(text, Finds.answer(lines, it), emptySet()) })
         }
+    }
+
+    /** Asks the helper, and tells [done] on the main thread what [read] makes of it. Null if there is no answer. */
+    private fun <T> ask(c: Context, line: JSONObject, read: (String) -> T?, done: (T?) -> Unit) {
+        val app = c.applicationContext
+        checker.execute {
+            val answer = Helper.answer(app, line, spelled(app))?.let { try { read(it) } catch (e: JSONException) { null } }
+            ui.post { done(answer) }
+        }
+    }
+
+    /** Other words for the one [at] these places of [text]. Null if there are none. */
+    fun others(c: Context, text: String, at: IntRange, done: (Find?) -> Unit) {
+        // What stands before it on its line says which form of the other word is right.
+        val from = text.lastIndexOf('\n', at.first - 1) + 1
+        fun place(i: Int) = text.codePointCount(from, i)
+        ask(c, JSONObject().put("others", text.substring(from, at.last + 1)).put("start", place(at.first)).put("end", place(at.last + 1)), { Finds.others(text, at, from, it) }, done)
+    }
+
+    /** The sentence that [find] asks about, with [who] as the one who did it. */
+    fun turn(c: Context, find: Find, who: String, done: (String?) -> Unit) =
+        ask(c, JSONObject().put("turn", find.was).put("at", find.was.codePointCount(0, find.from - find.start)).put("who", who), { Finds.turned(find, it) }, done)
+
+    /** What is worth remembering of these words: what was written, and what it is now. */
+    fun learnt(c: Context, pairs: List<Pair<String, String>>, done: (List<Lesson>) -> Unit) {
+        if (pairs.size < 2) return done(emptyList())
+        ask(c, JSONObject().put("learnt", JSONArray(pairs.map { JSONArray(listOf(it.first, it.second)) })), Finds::lessons) { done(it.orEmpty()) }
     }
 
     private var rest = 0L

@@ -16,7 +16,9 @@ import android.view.accessibility.AccessibilityNodeInfo.*
 import android.view.accessibility.AccessibilityWindowInfo
 
 /** The field somebody is typing in, in any app. [at] is the cursor, [keys] the keyboard if it is up. */
-data class Field(val app: String, val id: String, val box: Box, val text: String, val at: Int, val keys: Box?, val buttons: List<Box>)
+data class Field(val app: String, val id: String, val box: Box, val text: String, val at: Int, val keys: Box?, val buttons: List<Box>,
+                 /** Where what is selected begins, or the cursor. */
+                 val from: Int = at)
 
 /**
  * Reads the field with the caret, and writes in it, in whatever app.
@@ -45,8 +47,11 @@ class Inserter : AccessibilityService() {
         /** At the cursor of the focused field. False if there is none that takes it. */
         fun insert(text: String): Boolean = live?.put(text) ?: false
 
-        /** Put [offer] where [find] stands, if the field still reads [text]. [done] is told what it reads then, or null. */
-        fun fix(text: String, find: Find, offer: String, done: (String?) -> Unit) = write(text, find.start, find.end, offer, done)
+        /**
+         * Put [offer] where [find] stands, if the field still reads [text]. [done] is told what it reads then, or null.
+         * The letters of it that are [chosen] are selected, to be typed over.
+         */
+        fun fix(text: String, find: Find, offer: String, chosen: IntRange? = null, done: (String?) -> Unit) = write(text, find.start, find.end, offer, done, chosen)
 
         /** Make a field that reads [text] read [was] again. */
         fun back(text: String, was: String, done: (String?) -> Unit) {
@@ -54,10 +59,13 @@ class Inserter : AccessibilityService() {
             write(text, from, to, put, done)
         }
 
-        private fun write(text: String, from: Int, to: Int, put: String, done: (String?) -> Unit) {
+        private fun write(text: String, from: Int, to: Int, put: String, done: (String?) -> Unit, chosen: IntRange? = null) {
             val on = live ?: return done(null)
-            on.eyes.post { done(on.write(text, from, to, put)) }
+            on.eyes.post { done(on.write(text, from, to, put, chosen)) }
         }
+
+        /** Where the cursor goes when what stood from [from] to [to] has become [long] letters: after the word it was in, and else it stays in its words. */
+        fun after(at: Int, from: Int, to: Int, long: Int) = if (at >= to) at + long - (to - from) else if (at > from) from + long else at.coerceAtLeast(0)
 
         /** Where the words of [finds] stand on the screen, a box for each line one is on. */
         fun where(text: String, finds: List<Find>, done: (List<Pair<Find, Box>>) -> Unit) {
@@ -166,7 +174,7 @@ class Inserter : AccessibilityService() {
             val box = box(it)
             val id = "$app ${it.windowId} ${it.viewIdResourceName ?: it.hashCode()}"
             val was = last?.takeIf { old -> old.id == id && old.box == box }
-            Field(app, id, box, read(it), it.textSelectionEnd, keyboard(), was?.buttons ?: buttons(it))
+            Field(app, id, box, read(it), it.textSelectionEnd, keyboard(), was?.buttons ?: buttons(it), it.textSelectionStart)
         }
         told(last)
     }
@@ -187,8 +195,8 @@ class Inserter : AccessibilityService() {
         val field = box(node)
         return finds.flatMap { find ->
             val asked = Bundle().apply {
-                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, find.start)
-                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, find.end - find.start)
+                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, find.from)
+                putInt(EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, find.until - find.from)
             }
             if (!node.refreshWithExtraData(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, asked)) return@flatMap emptyList()
             @Suppress("DEPRECATION") val letters = node.extras.getParcelableArray(EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY).orEmpty().filterIsInstance<RectF>()
@@ -229,12 +237,15 @@ class Inserter : AccessibilityService() {
     })
 
     /** Change one stretch of the field, and leave the cursor in its words. What it reads then, or null if it would not. */
-    private fun write(text: String, from: Int, to: Int, put: String): String? {
+    private fun write(text: String, from: Int, to: Int, put: String, chosen: IntRange?): String? {
         val node = focused()?.takeIf { read(it) == text } ?: return null
         val want = text.replaceRange(from, to, put)
         val at = node.textSelectionEnd
-        set(node, want, if (at >= to) at + want.length - text.length else at.coerceIn(0, from))
-        if (reads(node, want)) return want
+        set(node, want, after(at, from, to, put.length))
+        if (reads(node, want)) {
+            if (chosen != null) select(node, from + chosen.first, from + chosen.last + 1)
+            return want
+        }
         // It takes no whole text. It may take a paste over the word.
         if (read(node) != text || put.isEmpty() || !select(node, from, to)) return null
         paste(node, put)

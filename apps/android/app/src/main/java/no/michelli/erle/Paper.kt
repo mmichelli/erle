@@ -1,5 +1,6 @@
 package no.michelli.erle
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -14,7 +15,10 @@ import android.text.style.*
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatEditText
+import kotlin.math.abs
 
 /**
  * The page: the note, character for character, shown as what it says. The signs of Markdown show
@@ -186,11 +190,40 @@ class Paper(c: Context) : AppCompatEditText(c) {
         here = at?.let { BackgroundColorSpan(Look.rule(context)).also { mark -> text?.setSpan(mark, at.first, at.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
     }
 
+    /** A place on the page was pressed. Whoever takes it gets it instead of the cursor, and no keyboard comes. */
+    var pressed: (Int) -> Boolean = { false }
+    private val slop = ViewConfiguration.get(c).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+
+    @SuppressLint("ClickableViewAccessibility")      // the cursor and the number reach the same
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
+        val tap = e.actionMasked == MotionEvent.ACTION_UP && e.eventTime - e.downTime < ViewConfiguration.getLongPressTimeout() &&
+            abs(e.x - downX) < slop && abs(e.y - downY) < slop
+        if (!tap || !pressed(place(e.x, e.y))) return super.onTouchEvent(e)
+        val none = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+        super.onTouchEvent(none)
+        none.recycle()
+        return true
+    }
+
+    /** The place in the words at [x], [y], or -1 beside them: somebody goes on writing there. */
+    private fun place(x: Float, y: Float): Int {
+        val at = getOffsetForPosition(x, y)
+        val lines = layout ?: return -1
+        val line = lines.getLineForOffset(at)
+        val near = dp(12f)
+        val (from, to) = totalPaddingLeft + lines.getLineLeft(line) - near to totalPaddingLeft + lines.getLineRight(line) + near
+        return if (x in from..to && y <= totalPaddingTop + lines.getLineBottom(line) + near) at else -1
+    }
+
     private fun sp(n: Float) = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, n, resources.displayMetrics).toInt()
 
     private var finds: List<Find> = emptyList()
     private var offered: Find? = null
     private val pen = Paint()
+    private val wave = Wave(c)
     private val seen = Rect()
 
     /** Words that may be wrong, and the one that is on offer. */
@@ -222,7 +255,10 @@ class Paper(c: Context) : AppCompatEditText(c) {
         super.onDraw(canvas)
         offered?.to?.let { place(canvas, it) }
         pen.color = Look.live(context)
-        for (find in finds) lines(find.start, find.end) { from, to, _, base -> canvas.drawRect(from, base + dp(4f), to, base + dp(6f), pen) }
+        for (find in finds) lines(find.from, find.until) { from, to, _, base ->
+            if (find.slip.asks) wave.draw(canvas, from, to, base + dp(6f), find.slip, find == offered)
+            else canvas.drawRect(from, base + dp(4f), to, base + dp(6f), pen)
+        }
         canvas.restore()
     }
 
