@@ -37,6 +37,11 @@ namespace erle
     /// The note, and a name no other window ever had: it is part of the name of everything that is handed.
     name: str
     seed: str
+    /// The note's text has come once. Until then the page is not the note: nothing on it is handed, and the first text
+    /// that comes is the page, whatever is there. The window keeps the keys meanwhile, and puts them in then.
+    come: bool = false
+    /// It has said that there is no text to be had.
+    told: bool = false
     /// What the desk last told it, or what it last handed.
     seen: str = ""
     handed: Option<Handed> = .None
@@ -75,6 +80,8 @@ const NOT_KEPT: str = "It could not be kept. It is tried again."
 const NOT_HEARD: str = "Not heard yet. It is kept, and comes into the note when Erle can hear it."
 const STOPPED: str = "It stopped listening."
 const NO_DESK: str = "Erle is not running."
+pub const NO_TEXT: str = "Erle can't get this note now. What you type is kept, and put in when the note is here."
+const NOT_YET: str = "The note is not here yet."
 
 pub fn Seam.open(name: str, seed: str) -> Seam { Seam { name: name.clone(), seed: seed.clone() } }
 
@@ -87,7 +94,7 @@ fn write_line(name: str, h: Handed) -> str { "{\"id\": ${h.id}, \"write\": ${q(n
 
 /// Hand: the desk is told how the text read, and how it reads. One at a time, and only what it has not got.
 fn Seam.hand(mut s: Seam, page: str, mut out: Vec<Order>) {
-    if !s.there || s.handed is .Some(_) || page == s.seen { return }
+    if !s.come || !s.there || s.handed is .Some(_) || page == s.seen { return }
     s.hands += 1
     let h = Handed { id: s.number(), was: s.seen.clone(), now: page.clone(), once: "typed-${s.seed}-${s.hands}" }
     out.push(.Line(write_line(s.name, h)))
@@ -112,8 +119,33 @@ fn Seam.page_is(mut s: Seam, page: str, text: str, mut out: Vec<Order>) {
 
 /// Show: the note as it stands is shown, but only when nothing is unhanded. Else the answer to the next hand brings it.
 fn Seam.news(mut s: Seam, a: Answer, page: str, mut out: Vec<Order>) {
+    if !s.come {
+        s.first(a, mut out)
+        return
+    }
     let .Some(text) = a.text else { return }
     if s.handed is .None && page == s.seen { s.page_is(page, text, mut out) }
+}
+
+/// The first answer about the note. Its text is the page: there was no note on it before, so nothing is gone over. A note
+/// that is not there yet is an empty one, begun by writing in it. The window is told also when the text is empty, so that
+/// it knows the note has come. With no text to be had (the service away, and nothing on the desk's shelf) it says so once
+/// and goes on asking every second.
+fn Seam.first(mut s: Seam, a: Answer, mut out: Vec<Order>) {
+    let text = match a.text {
+        .Some(text) => text.clone()
+        .None => {
+            if a.code != "not there" {
+                if !s.told { out.push(.Tell(if a.error && !a.say.is_empty() { a.say.clone() } else { NO_TEXT })) }
+                s.told = true
+                return
+            }
+            ""
+        }
+    }
+    s.come = true
+    s.seen = text.clone()
+    out.push(.Page(move text))
 }
 
 /// A key: the page reads otherwise. It waits for nothing.
@@ -249,7 +281,7 @@ pub fn Seam.waits(s: Seam) -> bool { s.there && (s.handed is .Some(_) || s.readi
 pub fn Seam.leaving(mut s: Seam, page: str) -> Vec<Order> { s.paused(page) }
 
 /// The desk has all that is on the page.
-pub fn Seam.kept(s: Seam, page: str) -> bool { s.handed is .None && page == s.seen }
+pub fn Seam.kept(s: Seam, page: str) -> bool { s.come && s.handed is .None && page == s.seen }
 
 // Speaking into the page.
 
@@ -260,6 +292,7 @@ pub fn Seam.speak(mut s: Seam, page: str, caret: u64) -> Vec<Order> {
     match s.ear {
         .Off => {
             if !s.there { return [Order.Tell(NO_DESK)] }
+            if !s.come { return [Order.Tell(NOT_YET)] }
             // The desk gets what was typed first, so that it has the paragraph.
             s.hand(page, mut out)
             let id = s.number()
@@ -282,6 +315,7 @@ pub fn Seam.speak(mut s: Seam, page: str, caret: u64) -> Vec<Order> {
 /// The AI editor is asked about the marked words. `marks` are places as Penpal's editor counts them, and `want` is what whoever writes said they want.
 pub fn Seam.ask(mut s: Seam, page: str, marks: Vec<(u64, u64)>, want: str) -> Vec<Order> {
     if !s.there { return [Order.Tell(NO_DESK)] }
+    if !s.come { return [Order.Tell(NOT_YET)] }
     let places = Vec.new<str>()
     for m in marks {
         let (start, end) = m

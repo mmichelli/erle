@@ -49,8 +49,11 @@ pub struct Desk {
     opening: bool = false
     coming: str = ""
     ends: Ends = Ends {}
-    /// The page has shown the note once.
-    shown: bool = false
+    /// The page has shown the note once. A window that was given no note waits for none.
+    shown: bool = true
+    /// What was typed before the note had come, in the order typed. It is not shown in an empty page, which is not the
+    /// note: it is put in when the note comes.
+    early: Vec<Act> = []
     /// Somebody closes the window: first the desk gets what was typed.
     leaving: bool = false
 }
@@ -354,6 +357,11 @@ pub fn Desk.pasted(mut d: Desk, text: str) {
 pub fn Desk.did(mut d: Desk, act: Act, top: f32) {
     // The mouse only passes over the text.
     if act is .Drag(_) && d.down == mix.NONE { return }
+    // The note has not come yet: a key is kept until it has.
+    if !d.shown && (act is .Text(_) || act is .Key { .. } || act is .Composing(_)) {
+        if !(act is .Composing(_)) { d.early.push(act.clone()) }
+        return
+    }
     d.top = top
     d.follow = false
     d.seek = false

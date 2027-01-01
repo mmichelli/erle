@@ -585,8 +585,9 @@ test "a desk that does not answer is stopped and started again" {
 
 test "a window that is opened again hands under other names" {
     let (a, b) = (Seam.open("Plan", "a1b2c3"), Seam.open("Plan", "d4e5f6"))
-    let _ = a.started("")
-    let _ = b.started("")
+    // Both have the note, which is empty.
+    let _ = a.heard("{\"id\": ${number_in(lines_of(a.started(""))[0], "id")}, \"text\": \"\"}", "")
+    let _ = b.heard("{\"id\": ${number_in(lines_of(b.started(""))[0], "id")}, \"text\": \"\"}", "")
     a.typed("One.")
     b.typed("One.")
     assert said(lines_of(a.paused("One."))[0], "once") != said(lines_of(b.paused("One."))[0], "once")

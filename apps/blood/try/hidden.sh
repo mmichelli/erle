@@ -66,16 +66,34 @@ note_open() {
     disown
 }
 
-# note_shown: waits until the window is on the desktop and has asked the desk for the note, and the answer has had time
-# to get on the page. Then it clicks in the text and goes to its end. A busy computer takes its time: the desk is asked
-# before there is a window at all, and a key before the note is there would be typed in an empty page.
-note_shown() {
+# keys ARGS: wtype, with a key first that means nothing. Every run of wtype is a new keyboard to the desktop, and sway
+# can hand a program the first key of a new keyboard as "already down" (in wl_keyboard.enter) without ever saying that
+# it was pressed. No program types such a key, and a real keyboard never does this. So the first key is one to lose.
+keys() { wtype -k Shift_L -s 60 "$@"; }
+
+# window_there: waits until the window is on the desktop and has the keys. Before that a key goes nowhere at all.
+# It waits for nothing else: it is right to type before the note is on the page.
+window_there() {
     for _ in $(seq 300); do
-        [ "$(cat "$HID/desk.log" 2>/dev/null | grep -c '"read"')" -gt "$READS" ] && swaymsg -t get_tree | grep -q ' – Erle"' && break
+        swaymsg -t get_tree | python3 -c '
+import json, sys
+def any_in(n): return (n.get("name") or "").endswith(" – Erle") and n.get("focused") or any(any_in(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+sys.exit(0 if any_in(json.load(sys.stdin)) else 1)' && return 0
+        sleep 0.05
+    done
+    echo "hidden.sh: the window did not come" >&2; return 1
+}
+
+# note_shown: waits until the window has asked the desk for the note and the answer has had time to get on the page, and
+# goes to the end of the text. For measuring, where the keys have to be typed in the note and not before it.
+note_shown() {
+    window_there
+    for _ in $(seq 300); do
+        [ "$(cat "$HID/desk.log" 2>/dev/null | grep -c '"read"')" -gt "$READS" ] && break
         sleep 0.1
     done
     sleep "$(awk -v s="${ERLE_DESK_SLOW:-0}" 'BEGIN { print s + 2 }')"
-    click 600 400; sleep 0.3; wtype -M ctrl -k End -m ctrl; sleep 0.3
+    keys -M ctrl -k End -m ctrl; sleep 0.3
 }
 
 # The stand-in that the window started.

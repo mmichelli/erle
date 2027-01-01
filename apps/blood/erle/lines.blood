@@ -26,6 +26,8 @@ struct Answer {
     away: bool = false
     /// It said no, and `say` is why, for whoever writes.
     error: bool = false
+    /// Which refusal it is: a word that does not change.
+    code: str = ""
     none: bool = false
     say: str = ""
     value: Option<u64> = .None
@@ -40,7 +42,8 @@ fn read_answer(line: str) -> Answer fails { std.json.Bad } {
     if c.opt_f64("level")? is .Some(loud) { a.level = .Some(std.num.clamp(loud * 100.0, 0.0, 100.0).to_u64()) }
     a.later = c.opt_bool("later")? ?? false
     a.away = c.opt_bool("away")? ?? false
-    a.error = c.opt_str("error")? is .Some(_)
+    a.code = c.opt_str("error")? ?? ""
+    a.error = !a.code.is_empty()
     a.none = c.opt_str("none")? is .Some(_)
     a.say = c.opt_str("say")? ?? ""
     a.value = c.opt_u64("value")?

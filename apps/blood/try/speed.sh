@@ -22,7 +22,7 @@ PY
 note_open Long
 note_shown
 # A key every 40 ms: faster than anybody writes, and slow enough that each one is a frame of its own.
-burst() { wtype -d 40 " $1 $1 $1 $1"; }
+burst() { keys -d 40 " $1 $1 $1 $1"; }
 echo "typing while the desk is slow (2 s an answer)"
 burst alder; sleep 0.9
 burst birch; sleep 0.9
