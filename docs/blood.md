@@ -69,6 +69,12 @@ against that one file, so they cannot drift apart.
 The desk talks to the service with the key, as `docs/api.md` says. The window itself has no key,
 opens no connection and writes no file in the notes folder.
 
+The window never puts two texts together. After a pause it hands the desk how the text read and
+how it reads, and goes on taking keys. If the page still reads as it was handed when the answer
+comes, the page becomes the answer. If something was typed meanwhile, the page is left alone and
+the next pause hands again. Putting two texts together is done once, in Rust, by the desk and the
+service (`merge.rs`). Every question has an `id`, and its answer has the same.
+
 ## What it promises
 
 Penpal's eight promises hold, because it is the same brain, and Penpal's own tests are run on
