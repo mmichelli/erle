@@ -1,0 +1,144 @@
+/// What Erle asks of an editor for its notes: the file is the note, and the phone and the service write it too.
+namespace window
+
+/// The computer, as `main` is it: the folder, and the note is written when the editor keeps its text.
+fn computer(mut d: Desk, mut kept: Map<str, str>) {
+    for _ in 0..6 {
+        let todo = std.mem.replace(mut d.todo, [])
+        for one in todo {
+            match one {
+                .Set { key, value } => {
+                    let _ = kept.insert(key.clone(), value.clone())
+                    if key.starts_with("write.text.") { d.keep() }
+                }
+                .Get { id, key } => d.hear(.Storage(id, kept.get(key) ?? ""))
+                .Read { path, why } => d.gotten(path, if has(kept, path) != "-" { .Text(has(kept, path)) } else { .Gone }, why)
+                .Write { path, text, was, over, quiet } => {
+                    let now = has(kept, path)
+                    let how = if now == "-" || over { Wrote.Done } else if was is .Some(old) { if old == now { Wrote.Done } else { Wrote.Changed(now) } } else { Wrote.There }
+                    if how is .Done { let _ = kept.insert(path.clone(), text.clone()) }
+                    d.written(path, text, how, quiet)
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A note that is open, with the caret at its end.
+fn open_note(mut kept: Map<str, str>, text: str) -> Desk {
+    let d = desk()
+    let _ = kept.insert("/n/Boat.md", text.clone())
+    computer(mut d, mut kept)
+    d.todo.push(.Read { path: "/n/Boat.md", why: .Open })
+    computer(mut d, mut kept)
+    d.box.go(d.box.text.len(), false)
+    move d
+}
+
+/// Somebody stops writing for a moment.
+fn pause(mut d: Desk, mut kept: Map<str, str>) {
+    d.hear(.Timeout(d.editor.keys))
+    computer(mut d, mut kept)
+}
+
+test "while a note is being opened it is not written, least of all as an empty one" {
+    let d = desk()
+    let kept = Map.new<str, str>()
+    let _ = kept.insert("/n/Boat.md", "Blåbær\r\n")
+    computer(mut d, mut kept)
+    d.gotten("/n/Boat.md", .Text("Blåbær\r\n"), .Open)
+    // The page is still empty, and the note is tied already.
+    assert d.box.text == "" && d.tied() is .Some(_) && !d.files.ready
+    d.leaving = true
+    d.keep()
+    assert d.todo.filter({ one => one is .Write { .. } }).is_empty()
+    computer(mut d, mut kept)
+    assert d.files.ready && d.box.text == "Blåbær\n" && has(kept, "/n/Boat.md") == "Blåbær\r\n"
+}
+
+test "after a pause the note is written, and nobody asked" {
+    let kept = Map.new<str, str>()
+    let d = open_note(mut kept, "Blåbær\r\n")
+    assert d.box.text == "Blåbær\n" && !d.unsaved()
+    type_all(mut d, "og rømme 🫐")
+    assert d.unsaved() && has(kept, "/n/Boat.md") == "Blåbær\r\n"
+    pause(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "Blåbær\r\nog rømme 🫐"
+    assert !d.unsaved() && d.editor.panel == .None
+}
+
+test "what the phone wrote comes on the page, and the caret stays where it was" {
+    let kept = Map.new<str, str>()
+    let d = open_note(mut kept, "one\ntwo\n")
+    d.box.go(3, false)
+    d.gotten("/n/Boat.md", .Text("zero\none\ntwo\n"), .Look)
+    computer(mut d, mut kept)
+    assert d.box.text == "zero\none\ntwo\n" && d.editor.text == d.box.text
+    assert d.box.caret == 8 && !d.unsaved() && d.editor.panel == .None
+    d.gotten("/n/Boat.md", .Text("zero\none\ntwo\nthree from the phone\n"), .Look)
+    computer(mut d, mut kept)
+    assert d.box.caret == 8 && d.box.text.ends_with("phone\n") && !d.unsaved()
+    // It was not written by us, and a pause writes nothing.
+    let _ = kept.insert("/n/Boat.md", "zero\none\ntwo\nthree from the phone\n")
+    pause(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "zero\none\ntwo\nthree from the phone\n"
+    // Undo takes back what came from outside, one step at a time.
+    assert d.box.undo() && d.box.text == "zero\none\ntwo\n"
+}
+
+test "both wrote: the file is not written over, and the page is not either" {
+    let kept = Map.new<str, str>()
+    let d = open_note(mut kept, "one\n")
+    type_all(mut d, "mine")
+    let _ = kept.insert("/n/Boat.md", "one\ntheirs\n")
+    pause(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "one\ntheirs\n" && d.box.text == "one\nmine"
+    assert d.editor.panel == .Files && d.files.ask == .Changed
+    // While the question stands nothing is written, however long the pause.
+    type_all(mut d, " more")
+    pause(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "one\ntheirs\n"
+    // Theirs is shown, and Undo has ours again.
+    d.did_file(.Theirs)
+    computer(mut d, mut kept)
+    assert d.box.text == "one\ntheirs\n" && !d.unsaved()
+    let _ = d.tell(.Undo, web.Event.empty())
+    assert d.box.text == "one\nmine more"
+}
+
+test "both wrote, and it is seen before the pause is over" {
+    let kept = Map.new<str, str>()
+    let d = open_note(mut kept, "one\n")
+    type_all(mut d, "mine")
+    d.gotten("/n/Boat.md", .Text("one\ntheirs\n"), .Look)
+    assert d.box.text == "one\nmine" && d.editor.panel == .Files && d.files.ask == .Changed
+    // "Replace it with this text" is asked for, and only then theirs goes.
+    let _ = kept.insert("/n/Boat.md", "one\ntheirs\n")
+    d.did_file(.Over)
+    computer(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "one\nmine" && !d.unsaved()
+}
+
+test "a note that was taken away elsewhere is written again when somebody writes on" {
+    let kept = Map.new<str, str>()
+    let d = open_note(mut kept, "one\n")
+    let _ = kept.remove("/n/Boat.md")
+    d.gotten("/n/Boat.md", .Gone, .Look)
+    assert d.box.text == "one\n"
+    type_all(mut d, "two")
+    pause(mut d, mut kept)
+    assert has(kept, "/n/Boat.md") == "one\ntwo"
+}
+
+test "where two texts differ, also in the middle of a letter" {
+    let (a, z, new) = changed_part("Blåbær og rømme", "Blæbær og rømme")
+    assert a == 2 && z == 4 && new == "æ"
+    let (b, y, more) = changed_part("one", "one two")
+    assert b == 3 && y == 3 && more == " two"
+    let (c, x, less) = changed_part("🫐 one 🫐", "🫐 🫐")
+    assert less == "" && "🫐 one 🫐"[0..c] == "🫐 " && x - c == 4
+    let (e, w, same) = changed_part("same", "same")
+    assert e == 4 && w == 4 && same == ""
+    assert place_after(2, 3, 5, 9) == 2 && place_after(4, 3, 5, 9) == 12 && place_after(7, 3, 5, 9) == 14
+}
