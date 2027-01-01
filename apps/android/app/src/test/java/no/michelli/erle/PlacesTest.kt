@@ -25,6 +25,25 @@ class PlacesTest {
         assertTrue(near.words.trim('…').split(' ').all { it in long.split(' ') })
     }
 
+    @Test fun `it finds with any capitals or the same, anywhere or a whole word`() {
+        val text = "The other Theme, the end: the"
+        fun at(caps: Boolean, whole: Boolean) = Places.of(text, "the", caps, whole).map { it.first }
+        assertEquals(listOf(0, 5, 10, 17, 26), at(caps = false, whole = false))
+        assertEquals(listOf(5, 17, 26), at(caps = true, whole = false))
+        assertEquals(listOf(0, 17, 26), at(caps = false, whole = true))
+        assertEquals(listOf(0..1), Places.of("aaa", "aa", true, false))
+        assertEquals(emptyList<IntRange>(), Places.of(text, "", false, false))
+        assertEquals(listOf(4), Places.of("bl\u00e5 \u00c5 ", "\u00e5", false, true).map { it.first })
+    }
+
+    @Test fun `all are replaced in one step, and each can be taken back`() {
+        val text = "a cat, a cat"
+        val (now, puts) = Places.replaced(text, Places.of(text, "a", false, true), "the")
+        assertEquals("the cat, the cat", now)
+        val changes = Changes.of(listOf(Step(text, 0, false, puts)), now)
+        assertEquals(listOf(Change(0, "a", "the", false), Change(9, "a", "the", false)), changes)
+    }
+
     @Test fun `what was found is listed by kind, in the order of the text, and who did it is not`() {
         fun find(at: Int, slip: Slip, cards: Boolean = false) = Find(at, at + 1, "x", listOf("y"), slip = slip, cards = if (cards) listOf(null, null) else emptyList())
         val kinds = Finds.kinds(listOf(find(1, Slip.MARKS), find(2, Slip.SPELLING), find(3, Slip.GRAMMAR, true), find(4, Slip.WHO), find(5, Slip.DOUBT, true), find(6, Slip.SPELLING)))

@@ -14,12 +14,14 @@ import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -68,6 +70,8 @@ class Page : AppCompatActivity() {
     private lateinit var note: Note
     private lateinit var panel: Panel
     private lateinit var tools: Tools
+    private lateinit var seek: Seek
+    private lateinit var band: View
     private lateinit var sheet: View
     private lateinit var whole: View
     private lateinit var overview: Headings
@@ -209,6 +213,7 @@ class Page : AppCompatActivity() {
     /** [to] is open from here on, and nothing else; or nothing is. */
     private fun open(to: Tool?) {
         if (to == tool) return
+        val chosen = if (to == Tool.FIND && paper.hasFocus()) paper.text!!.substring(paper.selectionStart, paper.selectionEnd).takeIf { '\n' !in it }.orEmpty() else ""
         if (to != null) {
             if (!paper.isEnabled) return
             whole(false)
@@ -218,13 +223,120 @@ class Page : AppCompatActivity() {
         }
         panelOff()
         tool = to
-        tools.visibility = if (to != null) View.VISIBLE else View.GONE
+        tools.visibility = if (to != null && to != Tool.FIND) View.VISIBLE else View.GONE
+        seek.visibility = if (to == Tool.FIND) View.VISIBLE else View.GONE
+        band.visibility = if (to == Tool.FIND) View.GONE else View.VISIBLE
         beside()
+        if (to == Tool.FIND) write(seek.begin(chosen, false))
         slips()
-        if (to != null) tools.requestFocus()
+        if (to != null && to != Tool.FIND) tools.requestFocus()
     }
 
-    private fun panelOff() { tools.findFocus()?.let(::quietly); tools.shut() }
+    /** What was open is put away. */
+    private fun panelOff() {
+        tools.findFocus()?.let(::quietly)
+        tools.shut()
+        if (tool != Tool.FIND) return
+        seek.findFocus()?.let(::quietly)
+        // The cursor goes to what was found.
+        places.getOrNull(place)?.let { ours = true; paper.setSelection(it.first, it.last + 1); ours = false }
+        places = emptyList()
+        paper.places(places, -1)
+    }
+
+    /** The cursor is in [field], and the keyboard is there. */
+    private fun write(field: View) {
+        field.requestFocus()
+        field.post { getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
+    // ── finding in it ───────────────────────────────────────────────────────
+
+    /** Where it is that is looked for, and which of those it is at. */
+    private var places: List<IntRange> = emptyList()
+    private var place = -1
+
+    private val seeks = object : Seek.Does {
+        override fun sought() { if (tool == Tool.FIND) at(places.getOrNull(place)?.first ?: top(), show = true) }
+
+        /** Look again, and be at the first from [from] on. */
+        fun at(from: Int, show: Boolean) {
+            places = Places.of(paper.text.toString(), seek.what, seek.caps, seek.whole)
+            to(places.indexOfFirst { it.first >= from }.let { if (it < 0) 0 else it }, show)
+        }
+
+        fun to(at: Int, show: Boolean) {
+            place = if (places.isEmpty()) -1 else Math.floorMod(at, places.size)
+            seek.says(place, places.size)
+            paper.places(places, place)
+            if (show) places.getOrNull(place)?.let { bring(it.first, it.last + 1) }
+        }
+
+        override fun next(before: Boolean) = to(if (before) place - 1 else place + 1, true)
+
+        override fun replace() {
+            val one = places.getOrNull(place) ?: return
+            put(listOf(one))
+            at(one.first + seek.instead.length, true)
+        }
+
+        override fun replaceAll() {
+            if (places.isEmpty()) return
+            val many = places.size
+            put(places)
+            seek.findFocus()?.let(::quietly)        // so that it is seen, and Undo with it
+            say("$many replaced")
+            show()
+        }
+
+        private fun put(all: List<IntRange>) {
+            val text = paper.text.toString()
+            val (now, puts) = Places.replaced(text, all, seek.instead)
+            slips = Finds.after(text, puts, slips)
+            marked = now
+            becomes(now, Finds.after(text, puts, edits), false, puts = puts)
+        }
+
+        override fun close() = closed()
+    }
+
+    /** What stands first on the screen. */
+    private fun top(): Int = paper.layout?.let { it.getLineStart(it.getLineForVertical(scroll.scrollY - paper.totalPaddingTop)) } ?: 0
+
+    /** With a keyboard: what VS Code does with these. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && keyed(e)) { eaten = e.keyCode; return true }
+        // Let go, Enter would go on to the next field.
+        if (e.action == KeyEvent.ACTION_UP && e.keyCode == eaten) { eaten = -1; return true }
+        return super.dispatchKeyEvent(e)
+    }
+
+    /** The key that is down and was dealt with here. */
+    private var eaten = -1
+
+    private fun keyed(e: KeyEvent): Boolean {
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        val (shift, alt) = e.isShiftPressed to e.isAltPressed
+        val finding = tool == Tool.FIND
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_F -> if (ctrl && !alt && !shift) { open(Tool.FIND); write(seek.begin("", false)) } else return false
+            KeyEvent.KEYCODE_H -> if (ctrl && !alt && !shift) { open(Tool.FIND); write(seek.begin("", true)) } else return false
+            KeyEvent.KEYCODE_F3 -> if (finding) seeks.next(shift) else open(Tool.FIND)
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> when {
+                !finding || seek.findFocus() !is EditText -> return false
+                ctrl && alt -> seeks.replaceAll()
+                seek.replacing -> seeks.replace()
+                else -> seeks.next(shift)
+            }
+            KeyEvent.KEYCODE_W -> if (finding && alt && !ctrl) seek.turnWhole() else return false
+            KeyEvent.KEYCODE_C -> if (finding && alt && !ctrl) seek.turnCapitals() else return false
+            // The page's own, and not the one Android has for each field. It knows nothing of what was put right.
+            KeyEvent.KEYCODE_Z -> if (ctrl && !alt && seek.findFocus() == null && !note.hasFocus()) { if (shift) { if (undone.isNotEmpty()) step(undone, before) } else undo() } else return false
+            KeyEvent.KEYCODE_ESCAPE -> if (out.isEnabled) out.handleOnBackPressed() else return false
+            else -> return false
+        }
+        return true
+    }
 
     /** It was closed, and not left for something else: whoever was writing goes on. */
     private fun closed() {
@@ -243,12 +355,19 @@ class Page : AppCompatActivity() {
                 tools.show(open, wrong) { listOf(
                     Item.Thing("To look at", end = "$wrong") { open(Tool.FOUND) },
                     Item.Thing("Changes") { open(Tool.CHANGES) },
+                    Item.Rule,
+                    Item.Thing("Find and replace") { open(Tool.FIND) },
                 ) }
             }
             Tool.FOUND -> tools.show(open, text to finds) { found(text) }
             Tool.CHANGES -> tools.show(open, text) { changes(text) }
+            // Something was written by somebody else meanwhile, or taken back.
+            Tool.FIND -> if (sought != text) { sought = text; seeks.at(places.getOrNull(place)?.first ?: top(), false) }
         }
     }
+
+    /** The page as it read when it was looked through last. */
+    private var sought: String? = null
 
     /** Everything that was found, by kind, each in its sentence with what could stand there. */
     private fun found(text: String): List<Item> = Finds.kinds(finds).flatMap { (kind, all) ->
@@ -299,7 +418,8 @@ class Page : AppCompatActivity() {
     private fun beside() {
         fun dp(n: Float) = Look.dp(this, n)
         val wide = wide()
-        val room = if (wide && tool != null) dp(BESIDE + 12f) else 0
+        seek.lay(wide)
+        val room = if (wide && tools.visibility == View.VISIBLE) dp(BESIDE + 12f) else 0
         (sheet.layoutParams as LinearLayout.LayoutParams).let { if (it.marginEnd != room) { it.marginEnd = room; sheet.layoutParams = it } }
         tools.layoutParams = FrameLayout.LayoutParams(if (wide) dp(BESIDE) else MATCH_PARENT, if (wide) MATCH_PARENT else WRAP_CONTENT, if (wide) Gravity.END else Gravity.BOTTOM)
             .apply { setMargins(dp(12f), if (wide) dp(56f) else 0, dp(12f), dp(88f)) }
@@ -307,7 +427,7 @@ class Page : AppCompatActivity() {
 
     /** A press on the page closes the sheet over it. The press is for the page as well. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && tool != null && within(sheet, e) && !within(tools, e)) { wrote = false; open(null) }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && tool != null && tool != Tool.FIND && within(sheet, e) && !within(tools, e)) { wrote = false; open(null) }
         return super.dispatchTouchEvent(e)
     }
 
@@ -570,7 +690,7 @@ class Page : AppCompatActivity() {
         number.visibility = if (hidden || wrong == 0 || large) View.GONE else View.VISIBLE
         pill.elevation = if (number.visibility == View.VISIBLE) Look.dp(this, 4f).toFloat() else 0f
         all.text = if (edits.isEmpty()) "Fix all" else "Take all"
-        all.visibility = if (!away && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 0) View.VISIBLE else View.GONE
+        all.visibility = if (!away && tool != Tool.FIND && (if (edits.isEmpty()) finds.count { it.certain } else edits.count { it.plain }) > 0) View.VISIBLE else View.GONE
         if (hidden) more = null
         says()
         place()
@@ -620,7 +740,7 @@ class Page : AppCompatActivity() {
         fun dp(n: Float) = Look.dp(this, n)
         panel.most = maxOf(dp(120f), scroll.height - dp(108f))
         tools.most = maxOf(dp(160f), scroll.height * 2 / 3)
-        val lies = if (panel.visibility == View.VISIBLE) card.height else if (tool != null && !wide()) tools.height else 0
+        val lies = if (panel.visibility == View.VISIBLE) card.height else if (tools.visibility == View.VISIBLE && !wide()) tools.height else 0
         val under = maxOf(dp(136f), lies + dp(24f))
         if (paper.paddingBottom != under) paper.setPadding(paper.paddingLeft, paper.paddingTop, paper.paddingRight, under)
     }
@@ -883,7 +1003,7 @@ class Page : AppCompatActivity() {
         if (showing) return
         if (!accepting && !ours) resting = false
         if (!accepting) untouched = false
-        if (!accepting && !ours) { if (tool != null) ui.post { open(null) }; opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
+        if (!accepting && !ours) { if (tool != null && tool != Tool.FIND) ui.post { open(null) }; opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
         undone.clear()
         if (settled || apart) { before.addLast(Step(was, at, accepting, puts)); if (before.size > 100) before.removeFirst() }
         settled = false
@@ -992,6 +1112,7 @@ class Page : AppCompatActivity() {
             visibility = View.GONE
             addOnLayoutChangeListener { _, _, top, _, bottom, _, wasTop, _, wasBottom -> if (bottom - top != wasBottom - wasTop) post { fit() } }
         }
+        seek = Seek(this, seeks).apply { visibility = View.GONE }
         panel = Panel(this, ::take, ::tried, ::keep, { find, who, done -> Shelf.turn(this, find, who, done) }).apply { visibility = View.GONE }
         note = Note(this, ::drafted, ::asks).apply { visibility = View.GONE }
         line = Look.label(TextView(this), 14f, Look.faint(this)).apply { setPadding(dp(8f), 0, dp(8f), 0); gravity = Gravity.CENTER_VERTICAL; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; setOnClickListener { others() }; isClickable = false }
@@ -1061,12 +1182,14 @@ class Page : AppCompatActivity() {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(FrameLayout(context).apply {
+            addView(seek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            band = FrameLayout(context).apply {
                 addView(list, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.START))
                 addView(whole, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END).apply { marginEnd = dp(48f) })
                 addView(more, FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.END))
                 setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+            addView(band, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(sheet, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(row, LinearLayout.LayoutParams(MATCH_PARENT, dp(88f)))
         }

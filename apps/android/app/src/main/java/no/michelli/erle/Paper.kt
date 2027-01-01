@@ -234,6 +234,17 @@ class Paper(c: Context) : AppCompatEditText(c) {
         invalidate()
     }
 
+    private var places: List<IntRange> = emptyList()
+    private var place = -1
+
+    /** What was looked for, all the [places] of it, and the one it is [at]. */
+    fun places(places: List<IntRange>, at: Int) {
+        if (places == this.places && at == place) return
+        this.places = places
+        place = at
+        invalidate()
+    }
+
     /** The part that is drawn: what is on the screen, and as much again above and below. */
     private val drawn = Rect()
 
@@ -251,7 +262,8 @@ class Paper(c: Context) : AppCompatEditText(c) {
         canvas.save()
         canvas.clipRect(drawn)
         // The words on offer have their ground under them, and every find its line.
-        offered?.let { ground(canvas, it) }
+        offered?.let { ground(canvas, it.start, it.end, Look.tint(context)) }
+        near(places).forEach { ground(canvas, it.first, it.last + 1, if (it == places.getOrNull(place)) Look.tint(context) else Look.rule(context)) }
         super.onDraw(canvas)
         offered?.to?.let { place(canvas, it) }
         pen.color = Look.live(context)
@@ -264,9 +276,18 @@ class Paper(c: Context) : AppCompatEditText(c) {
 
     private fun dp(n: Float) = Look.dp(context, n)
 
-    private fun ground(canvas: Canvas, find: Find) {
-        pen.color = Look.tint(context)
-        lines(find.start, find.end) { from, to, top, base -> canvas.drawRect(from, top, to, base + dp(4f), pen) }
+    /** Those on the part that is drawn. A short word can stand in a thousand places. */
+    private fun near(all: List<IntRange>): List<IntRange> {
+        val lines = layout?.takeIf { all.isNotEmpty() } ?: return emptyList()
+        val from = lines.getLineStart(lines.getLineForVertical(drawn.top - totalPaddingTop))
+        val to = lines.getLineEnd(lines.getLineForVertical(drawn.bottom - totalPaddingTop))
+        val first = all.binarySearch { it.last.compareTo(from) }.let { if (it < 0) -it - 1 else it }
+        return all.subList(first, all.size).takeWhile { it.first < to }
+    }
+
+    private fun ground(canvas: Canvas, start: Int, end: Int, colour: Int) {
+        pen.color = colour
+        lines(start, end) { from, to, top, base -> canvas.drawRect(from, top, to, base + dp(4f), pen) }
     }
 
     /** Where a paragraph would go: a line between the two it would stand between. */

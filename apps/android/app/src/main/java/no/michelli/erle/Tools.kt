@@ -19,7 +19,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 
 /** What can be open over a page, or beside it. One of them at a time. */
-enum class Tool(val title: String) { MORE("More"), FOUND("To look at"), CHANGES("Changes") }
+enum class Tool(val title: String) { MORE("More"), FOUND("To look at"), CHANGES("Changes"), FIND("Find and replace") }
 
 /** A line of [Tools]: a heading, a hairline, or a thing to press. */
 sealed class Item {
