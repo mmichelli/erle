@@ -249,10 +249,11 @@ test "the button for speaking is there with the note: it starts the desk's heari
     assert w.orders.len() == 1
     w.put()
     assert w.box == "One.\n\nTwo.\n\nthe list goes out on friday\n"
-    // Who wrote it down is said quietly, for a moment.
-    assert w.shows().contains("aria-label=\"Speak\"") && w.shows().contains("Written down on this phone")
+    // Who wrote it down is said for a moment, as Penpal's page says anything: where its bar stands, and not beside the button.
+    assert w.shows().contains("aria-label=\"Speak\"") && w.page.editor.says == "Written down on this phone"
+    assert w.shows().contains("id=\"toast\"") && !between(w.shows(), "id=\"say\"", "</button>").contains("Written")
     for _ in 0..5 { w.hear(.Timeout(TICK)) }
-    assert !w.shows().contains("Written down")
+    assert w.page.editor.says.is_empty() && !w.shows().contains("Written down")
 }
 
 test "typing goes on while it listens, and what was said comes once, where the desk put it" {
@@ -285,14 +286,76 @@ test "when it cannot listen the page says why in one line, the app can press the
     // The microphone was allowed: the app presses it.
     w.port("desk", "{\"key\": \"speak\"}")
     assert w.last() == "{\"id\": 8, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"One.\"}"
-    // While it listens the button stays, whatever of Penpal's is opened. When it does not, it stands back for that.
+    // The button is never under a panel, a sheet or a card of Penpal's: when one opens, the button stands back, and
+    // what it was listening to ends there.
     w.press(.Open(.Look))
-    assert w.shows().contains("aria-label=\"Stop\"")
-    w.tap("speak")
+    assert w.last() == "{\"id\": 9, \"hear\": \"stop\"}" && !w.shows().contains("id=\"say\"")
     w.port("desk", "{\"id\": 9, \"later\": true}")
     assert w.page.editor.says.contains("kept") && !w.shows().contains("Written down")
     // The panel is still open.
     assert erle.brain_open(w.page.editor) && !w.shows().contains("id=\"say\"")
     w.press(.Close)
     assert w.shows().contains("aria-label=\"Speak\"")
+}
+
+/// What stands between two marks in what the page shows.
+fn between(all: str, from: str, to: str) -> str {
+    let parts = all.split(from)
+    if parts.len() < 2 { return "" }
+    let rest = parts[1].split(to)
+    rest[0].clone()
+}
+
+const OFFERS: str = "\"suggestions\": [{\"sort\": \"query\", \"start\": 18, \"end\": 26, \"why\": \"Which day?\", \"offers\": [\"Friday\", \"Thursday\"], \"to\": null}, {\"sort\": \"style\", \"start\": 4, \"end\": 8, \"why\": \"Plainer\", \"offers\": [\"plan\"], \"to\": null}]"
+
+test "marked words are put to the AI editor: what is wanted is typed, its offers come one at a time, and only a press puts one in" {
+    let w = opened("The list goes out thursday.\n")
+    // No words are marked: there is nothing to ask about.
+    assert !w.shows().contains("id=\"ask\"")
+    w.port("at", "18 26 0 text")
+    assert w.drew && w.shows().contains("id=\"ask\"") && w.shows().contains("aria-label=\"Ask the AI editor\"")
+    // A field for what is wanted. The buttons stand back for it.
+    w.tap("ask")
+    assert w.shows().contains("id=\"want\"") && !w.shows().contains("id=\"say\"") && !w.shows().contains("id=\"ask\"")
+    w.tap("want which day")
+    assert w.last() == "{\"id\": 7, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"which day\"}"
+    assert !w.shows().contains("id=\"want\"")
+    w.port("desk", "{\"id\": 7, $OFFERS}")
+    // The first offer is a card, as Penpal shows what it found. The text is as it was.
+    assert w.orders.is_empty() && w.box == "The list goes out thursday.\n"
+    let card = w.shows()
+    assert card.contains("id=\"advice\"") && card.contains("Which day?") && card.contains("Friday") && card.contains("Thursday")
+    assert card.contains("1 of 2") && !card.contains("Plainer") && !card.contains("id=\"say\"")
+    w.tap("next")
+    assert w.shows().contains("Plainer") && w.shows().contains("2 of 2") && !w.shows().contains("Which day?")
+    w.tap("prev")
+    // A press, and it stands in the text. Then the next one is shown.
+    w.tap("take 0")
+    w.put()
+    assert w.box == "The list goes out Friday.\n"
+    assert w.shows().contains("Plainer") && !w.shows().contains("Which day?") && !w.shows().contains(" of 1")
+    w.tap("close")
+    assert !w.shows().contains("id=\"advice\"") && w.shows().contains("id=\"say\"") && w.box == "The list goes out Friday.\n"
+}
+
+test "no AI editor is said in one line, and an answer about an older text is dropped" {
+    let w = opened("The list goes out thursday.\n")
+    w.port("at", "18 26 0 text")
+    w.tap("ask")
+    w.tap("want which day")
+    w.port("desk", "{\"id\": 7, \"none\": \"no editor\", \"say\": \"The AI editor is off\"}")
+    assert w.page.editor.says == "The AI editor is off" && !w.shows().contains("id=\"advice\"")
+    // Asked again, and somebody writes before the answer comes: the places in it are places in the older text.
+    w.port("at", "18 26 0 text")
+    w.tap("ask")
+    w.tap("want ")
+    assert w.last() == "{\"id\": 8, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"\"}"
+    w.write("A list goes out thursday.\n")
+    w.port("desk", "{\"id\": 8, $OFFERS}")
+    assert !w.shows().contains("id=\"advice\"") && w.orders.is_empty() && w.box == "A list goes out thursday.\n"
+    // Back closes the field for what is wanted, and not the page.
+    w.port("at", "2 6 0 text")
+    w.tap("ask")
+    w.port("desk", "{\"key\": \"back\"}")
+    assert !w.shows().contains("id=\"want\"") && !w.left
 }

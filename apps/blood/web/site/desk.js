@@ -9,13 +9,21 @@ orders.leave = () => window.close();
 
 // One of Erle's own buttons was pressed: the page is told which, by the word the button carries. Like Penpal's own, it
 // takes neither the caret out of the text nor the keyboard off a phone.
+// A button beside a field takes what is written in the field along.
+const word = own => own.dataset.field ? `${own.dataset.erle} ${document.getElementById(own.dataset.field).value}` : own.dataset.erle;
 document.addEventListener('click', event => {
   const own = event.target.closest('[data-erle]');
-  if (own) tell('erle', own.dataset.erle);
+  if (own) tell('erle', word(own));
 });
 document.addEventListener('mousedown', event => {
-  if (event.target.closest('#say') && !event.target.closest('input')) event.preventDefault();
+  if (event.target.closest('[data-erle]')) event.preventDefault();
 });
+// Enter in the field for what is wanted of the AI editor is a press on its button.
+document.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.id === 'wanted') { event.preventDefault(); tell('erle', `want ${event.target.value}`); }
+});
+// That field has the keys as soon as it is there.
+window.__bw_hooks.wanted = { mounted: field => field.focus() };
 // How loud it is while it listens, for the ring round the button.
 const loud = button => button.style.setProperty('--loud', button.dataset.loud / 100);
 window.__bw_hooks.say = { mounted: loud, updated: loud };

@@ -1,11 +1,17 @@
 /// Erle's own on Penpal's page, drawn beside the editor from the parts Penpal's page is made of: its round button with a
-/// drawing, and the box of its button for other words. A press on one of them comes back as the word in `data-erle`.
+/// drawing, in the box of its bar. A press on one of them comes back as the word in `data-erle`. What Erle has to say
+/// it says as Penpal's page says anything (`Page.says`): it has no text of its own on the page, so no two texts can meet.
 namespace page
 
 const MIC: str = "M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v3.5"
 /// As Penpal's button to stop reading aloud.
 const STOP: str = "M8 5.5h8a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H8A2.5 2.5 0 0 1 5.5 16V8A2.5 2.5 0 0 1 8 5.5z"
 const DOTS: str = "M5 12h.01M12 12h.01M19 12h.01"
+const PEN: str = "M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3"
+/// As Penpal's own.
+const CROSS: str = "M6 6l12 12M18 6L6 18"
+const BACK: str = "M19 12H5M11 6l-6 6l6 6"
+const NEXT: str = "M5 12h14M13 6l6 6l-6 6"
 /// How many seconds it says who wrote down what was said.
 const SAID_FOR: u64 = 4
 
@@ -17,6 +23,18 @@ fn drawn(mut v: web.View<mix.EditorMsg>, path: str) {
     })
 }
 
+/// One of Penpal's round buttons with a drawing, for one of Erle's own: a press tells the page `word`.
+fn own_icon(mut v: web.View<mix.EditorMsg>, name: str, path: str, word: str) {
+    v.button { v =>
+        v.type_attr("button")
+        v.class("icon")
+        v.aria_label(name)
+        v.title_attr(name)
+        v.data("erle", word)
+        drawn(mut v, path)
+    }
+}
+
 /// What it says of who wrote it down. The app tells which: the laptop, or the phone's own speech.
 fn wrote_words(who: str) -> str {
     match who {
@@ -26,11 +44,11 @@ fn wrote_words(who: str) -> str {
     }
 }
 
-/// The button for speaking, at the foot by the thumb. It stands back while something of Penpal's is open, but never
-/// while it listens: then it is the only way to stop.
+/// The button for speaking, at the foot by the thumb. It is never under something of Penpal's: while a panel, a sheet
+/// or a card is open it is not there (and it does not listen then: see `Page.hush`).
 fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     let ear = p.seam.ear
-    if ear == .Off && erle.brain_open(p.editor) { return }
+    if p.busy() { return }
     let (name, path) = match ear {
         .Off => ("Speak", MIC)
         .On(_) => ("Stop", STOP)
@@ -39,12 +57,6 @@ fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     v.div { v =>
         v.id("say")
         v.key("say")
-        if ear == .Off && !wrote_words(p.wrote).is_empty() {
-            v.span { v =>
-                v.role("status")
-                v.text(wrote_words(p.wrote))
-            }
-        }
         v.button { v =>
             v.type_attr("button")
             v.class("icon")
@@ -60,10 +72,120 @@ fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     }
 }
 
-/// All of Erle's own. Nothing of it is there before the note is.
+/// Something is open, Penpal's or Erle's: the buttons at the foot stand back.
+fn Page.busy(p: Page) -> bool { erle.brain_open(p.editor) || p.seam.open != .None }
+
+/// Words are marked.
+fn Page.marked(p: Page) -> bool { p.editor.caret != p.editor.until }
+
+/// The button for the AI editor: there while words are marked, over the button for speaking.
+fn Page.ask_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
+    if p.busy() || !p.marked() || p.seam.ear != .Off || p.asked { return }
+    v.div { v =>
+        v.id("ask")
+        v.key("ask")
+        own_icon(mut v, "Ask the AI editor", PEN, "ask")
+    }
+}
+
+/// What is wanted of the AI editor: a sheet at the foot, as Penpal's cards are on a phone, with one field.
+fn Page.want_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
+    v.div { v =>
+        v.id("want")
+        v.key("want")
+        v.class("help")
+        v.role("dialog")
+        v.aria("labelledby", "want-why")
+        v.attr("data-low", "")
+        v.div { v =>
+            v.class("top")
+            v.h2 { v =>
+                v.id("want-why")
+                v.text("Ask the AI editor")
+            }
+            v.div { v =>
+                v.class("ways")
+                own_icon(mut v, "Close", CROSS, "close")
+            }
+        }
+        v.div { v =>
+            v.class("row")
+            v.input { v =>
+                v.id("wanted")
+                v.aria_label("What do you want?")
+                v.attr("placeholder", "What do you want?")
+                v.attr("autocomplete", "off")
+                v.hook("wanted")
+            }
+            v.button { v =>
+                v.type_attr("button")
+                v.data("erle", "want")
+                v.data("field", "wanted")
+                v.text("Ask")
+            }
+        }
+    }
+}
+
+/// One thing the AI editor offers, as Penpal shows what it found: why, the words it is about, and what could stand
+/// there. Nothing of it is in the text before one of them is pressed.
+fn Page.advice_draw(p: Page, n: u64, mut v: web.View<mix.EditorMsg>) {
+    let many = p.seam.advice.len()
+    v.div { v =>
+        v.id("advice")
+        v.key("advice")
+        v.class("help")
+        v.role("dialog")
+        v.aria("labelledby", "advice-why")
+        v.attr("data-low", "")
+        v.attr("data-hue", "ask")
+        v.div { v =>
+            v.class("top")
+            v.h2 { v =>
+                v.id("advice-why")
+                v.text(if p.seam.advice[n].why.is_empty() { "The AI editor offers" } else { p.seam.advice[n].why.clone() })
+            }
+            v.div { v =>
+                v.class("ways")
+                if many > 1 {
+                    own_icon(mut v, "The one before", BACK, "prev")
+                    own_icon(mut v, "The next one", NEXT, "next")
+                }
+                own_icon(mut v, "Close", CROSS, "close")
+            }
+        }
+        v.p { v =>
+            v.el("q", { v => v.text(p.seam.advice[n].was) })
+            if many > 1 { v.text(" · ${n + 1} of $many") }
+        }
+        v.div { v =>
+            v.class("choices")
+            for i in 0..p.seam.advice[n].offers.len() {
+                v.button { v =>
+                    v.type_attr("button")
+                    v.class("choice")
+                    v.data("erle", "take $i")
+                    v.span { v =>
+                        v.class("name")
+                        v.el("strong", { v => if p.seam.advice[n].offers[i].is_empty() { v.text("Take it out") } else { v.text(p.seam.advice[n].offers[i]) } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// All of Erle's own. Nothing of it is there before the note is, and one thing is open at a time.
 fn Page.own_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     if !p.begun { return }
-    p.say_draw(mut v)
+    match p.seam.open {
+        .Ask => p.want_draw(mut v)
+        .Advice(n) => if n < p.seam.advice.len() { p.advice_draw(n, mut v) }
+        _ => {
+            p.ask_draw(mut v)
+            p.say_draw(mut v)
+        }
+    }
 }
 
 /// What of Erle's own is drawn, in short: when this reads otherwise the page is drawn again.
@@ -73,7 +195,13 @@ fn Page.own(p: Page) -> str {
         .On(_) => "on"
         .Ending(_) => "ending"
     }
-    "${p.begun} $ear ${p.seam.level} ${p.wrote} ${erle.brain_open(p.editor)}"
+    let open = match p.seam.open {
+        .None => "none"
+        .Notes => "notes"
+        .Ask => "ask"
+        .Advice(n) => "advice $n"
+    }
+    "${p.begun} $ear ${p.seam.level} ${erle.brain_open(p.editor)} $open ${p.seam.advice.len()} ${p.marked()} ${p.asked}"
 }
 
 /// The key for speaking: it begins at the paragraph the caret is in, or it ends.
@@ -83,10 +211,73 @@ fn Page.speak(mut p: Page) {
     p.orders(p.seam.speak(text, mix.byte_at(text, p.editor.caret)))
 }
 
+/// Something of Penpal's opened while it listened: the button is not there then, so it ends here. What was said until
+/// now is written down.
+fn Page.hush(mut p: Page) {
+    if p.seam.ear is .On(_) && erle.brain_open(p.editor) { p.speak() }
+}
+
+/// Who wrote down what was said, for a moment, where Penpal's page says things.
+fn Page.wrote_by(mut p: Page, who: str) {
+    let words = wrote_words(who)
+    if words.is_empty() { return }
+    p.wrote = words.clone()
+    p.wrote_for = SAID_FOR
+    p.says(words)
+}
+
+/// A second went by: what it said of who wrote it down is taken away, unless the page says something else by now.
+fn Page.wrote_tick(mut p: Page) {
+    if p.wrote_for > 0 { p.wrote_for -= 1 }
+    if p.wrote_for == 0 && !p.wrote.is_empty() {
+        if p.editor.says == p.wrote { p.says("") }
+        p.wrote = ""
+    }
+}
+
+/// The AI editor has answered, or cannot: the first thing it offers is shown. What it cannot is said by the seam.
+fn Page.answered(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
+    if !p.asked || p.seam.asking != 0 { return }
+    p.asked = false
+    if !p.seam.advice.is_empty() { p.seam.show(.Advice(0), mut p.editor, mut cmds) }
+}
+
+/// What was taken stands in the text: the next thing it offers is shown where that one was.
+fn Page.go_on(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
+    if p.then == 0 || p.text() == p.before { return }
+    let (n, left) = (p.then - 1, p.seam.advice.len())
+    p.then = 0
+    if left > 0 && !p.busy() { p.seam.show(.Advice(if n < left { n } else { left - 1 }), mut p.editor, mut cmds) }
+}
+
 /// One of Erle's own buttons was pressed.
-fn Page.pressed(mut p: Page, what: str) {
+fn Page.pressed(mut p: Page, what: str, mut cmds: web.Cmds<mix.EditorMsg>) {
+    let many = p.seam.advice.len()
     match what {
         "speak" => p.speak()
-        _ => ()
+        // The words that are marked now are the ones it is asked about: the field takes the caret away from them.
+        "ask" => if p.marked() {
+            p.mark_from = std.num.min(p.editor.caret, p.editor.until)
+            p.mark_to = std.num.max(p.editor.caret, p.editor.until)
+            p.seam.show(.Ask, mut p.editor, mut cmds)
+        }
+        "close" => { let _ = p.seam.escape() }
+        "next" => if p.seam.open is .Advice(n) && n + 1 < many { p.seam.show(.Advice(n + 1), mut p.editor, mut cmds) }
+        "prev" => if p.seam.open is .Advice(n) && n > 0 { p.seam.show(.Advice(n - 1), mut p.editor, mut cmds) }
+        _ => {
+            if what.starts_with("want") && p.seam.open == .Ask {
+                let _ = p.seam.escape()
+                let want = what[4..what.len()].trim().clone()
+                p.asked = true
+                p.orders(p.seam.ask(p.text(), [(p.mark_from, p.mark_to)], want))
+            } else if what.starts_with("take ") && p.seam.open is .Advice(n) {
+                let put = p.seam.take(n, number(what[5..what.len()], 0), p.text())
+                if !put.is_empty() {
+                    p.then = n + 1
+                    p.before = p.text()
+                }
+                p.orders(put)
+            }
+        }
     }
 }

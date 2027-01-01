@@ -36,7 +36,15 @@ pub struct Page {
     look: Vec<u64> = [1, 1, 1, 0, 0]
     looked: u64 = 0
     ticking: bool = false
-    /// Who wrote down what was last said, as the app told it, and for how many seconds more the page says so.
+    /// The words that were marked when the AI editor was asked for, and whether its answer is still out.
+    mark_from: u64 = 0
+    mark_to: u64 = 0
+    asked: bool = false
+    /// One of its offers was taken: the one to show when that stands in the text, counted from 1. 0 when none was.
+    then: u64 = 0
+    /// The text it was taken into, before it stood there.
+    before: str = ""
+    /// What the page says of who wrote down what was last said, and for how many seconds more.
     wrote: str = ""
     wrote_for: u64 = 0
     /// What is still to be heard by the editor.
@@ -174,8 +182,11 @@ fn Page.tell(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.Edit
     let dirty = mix.editor_hear(mut p.editor, move event, mut cmds)
     if opened { p.opened() }
     if typed {
-        // The text box has said how it reads: nothing is on its way any more.
+        // The text box has said how it reads: nothing is on its way any more. The editor takes what came as typing, and
+        // stops saying what it said: who wrote down what just came is said again.
+        let came = !(p.coming is .None)
         p.coming = .None
+        if came && !p.wrote.is_empty() && p.editor.says != p.wrote { p.says(p.wrote) }
         p.seam.typed(p.editor.text)
     }
     p.seam.settle(p.editor)
@@ -259,8 +270,7 @@ fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> 
     }
     // Who wrote down what was said. It answers no question, and the words themselves come in the note.
     if erle.said(line, "heard") is .Some(who) {
-        p.wrote = who.clone()
-        p.wrote_for = SAID_FOR
+        p.wrote_by(who)
         return false
     }
     if erle.number_in(line, "id") > erle.CHECKS {
@@ -296,11 +306,10 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
         .Timeout(id) if id == TICK => {
             p.orders(p.seam.tick(p.text()))
             p.out.timeout(TICK, 1000)
-            if p.wrote_for > 0 { p.wrote_for -= 1 }
-            if p.wrote_for == 0 { p.wrote = "" }
+            p.wrote_tick()
         }
         .Port(port) if port.event == "desk" => dirty = p.desk_said(port.data, mut cmds)
-        .Port(port) if port.event == "erle" => p.pressed(port.data)
+        .Port(port) if port.event == "erle" => p.pressed(port.data, mut cmds)
         // Which note this page is for, and a name that no other page ever had.
         .Port(port) if port.event == "note" => {
             let (seed, name) = first_line(port.data)
@@ -324,6 +333,9 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
         _ => p.todo.push(move event)
     }
     let ran = p.run(mut cmds)
+    p.hush()
+    p.answered(mut cmds)
+    p.go_on(mut cmds)
     dirty || ran || p.own() != own
 }
 
@@ -349,6 +361,7 @@ pub fn page_on(mut p: Page, move msg: mix.EditorMsg, ev: web.Event, mut cmds: we
     // A key can ask for the list of texts too.
     if p.editor.panel == .Texts { p.editor.panel = .None }
     p.seam.settle(p.editor)
+    p.hush()
     let ran = p.run(mut cmds)
     dirty || ran || p.own() != own
 }

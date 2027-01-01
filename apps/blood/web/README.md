@@ -40,11 +40,23 @@ before the answer to `hear` `stop` that has the note.
 ## Erle's own buttons
 
 Penpal's editor draws itself (`mix`), and is not changed. What is Erle's own is drawn beside it in `page/own.blood`, from
-the parts Penpal's page has: its round button with a drawing, in the box of its button for other words. Such a button
+the parts Penpal's page has: its round button with a drawing, in the box of its bar, and its cards. Such a button
 carries a word (`data-erle`), and a press tells the page that word. `site/desk.css` says where they stand, and no colour.
 
+The foot of the page is one row of two places. The right one is Erle's. Penpal's bar, what the page says, its note for
+other words and its small grey note stand in the middle of the left one and are never wider than it. Erle's buttons
+have no text of their own: what Erle says, Penpal's page says, in the place of its bar. While a panel, a sheet or a
+card is open the buttons are not there.
+
 The button for speaking is at the foot, by the thumb and over the keyboard. It starts and stops the seam's `hear`. What
-was said is never put in by the page: it comes in the note.
+was said is never put in by the page: it comes in the note. Something opened while it listens ends the listening.
+
+While words are marked, the button for the AI editor stands over it. It opens a sheet with one field for what is
+wanted (typed; saying it is not here yet). What the editor offers comes as cards, one at a time, and only a press on
+an offer puts it in the text.
+
+`test/apart.py PORT` asks the page where it runs (a debug build's WebView, over `adb forward`) for the rectangles of
+all that stands at the foot or over the text, and fails when two of them meet or one is cut by the edge.
 
 The checker is not in the page. `check`, `turn`, `others` and `names` are lines, with numbers from 1000000000 up
 so that their answers are not taken for the seam's. A line of the note is asked about once.
@@ -82,4 +94,4 @@ values, light and dark. `build.sh` stops if a colour there is not in `design/tok
 
 Said in [spec/parity.md](../../../spec/parity.md). In short: Penpal's own list of texts, files and printing are
 closed (the button for texts goes back to Erle's notes); the writer's own words and what was chosen to be left alone
-last only as long as the page is open; there is no button for the AI editor, though the seam has it.
+last only as long as the page is open; what is wanted of the AI editor cannot be said, only typed, and it cannot be asked again.

@@ -1,11 +1,27 @@
 /* Where Erle's own buttons stand on Penpal's page. The shapes are Penpal's: its round button with a drawing, in the box
-   of its button for other words. No colour is said here: see erle.css. */
-#say { position: fixed; z-index: 2; right: max(12px, env(safe-area-inset-right)); bottom: calc(var(--foot, 0px) + max(12px, env(safe-area-inset-bottom))); display: flex; align-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
-/* Who wrote it down: a small grey note over the button, clear of what was found. */
-#say span { position: absolute; right: 0; bottom: calc(100% + 8px); padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--soft); font-size: 15px; white-space: nowrap; }
-#say .icon { border-radius: 13px; }
-/* How loud it is: a ring that grows with the voice. */
-#say [aria-pressed=true] { box-shadow: 0 0 0 calc(2px + var(--loud, 0) * 8px) color-mix(in srgb, var(--ask) 24%, transparent); }
-/* Over what the page says, and not under it. */
-body:has(#toast) #say { bottom: calc(var(--foot, 0px) + 88px); }
-@media print { #say { display: none; } }
+   of its bar. No colour is said here: see erle.css.
+
+   The foot of the page is one row of two places. The button for speaking has the right one. Penpal's bar, what the page
+   says, its note for other words and its small grey note have the left one: they stand in the middle of it and are
+   never wider than it. So nothing at the foot can stand on anything else, however narrow the phone and however big the
+   letters. The button has no text of its own: what Erle says, Penpal's page says. */
+:root { --say: 52px; --say-place: calc(var(--say) + 2 * max(12px, env(safe-area-inset-right)) - 10px); }
+#say { position: fixed; z-index: 2; right: max(12px, env(safe-area-inset-right)); bottom: calc(var(--foot, 0px) + max(12px, env(safe-area-inset-bottom))); box-sizing: border-box; width: var(--say); height: var(--say); display: grid; place-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+#say .icon, #ask .icon { border-radius: 10px; }
+/* The button for the AI editor stands over it while words are marked: the right place is Erle's, all the way up. */
+#ask { position: fixed; z-index: 2; right: max(12px, env(safe-area-inset-right)); bottom: calc(var(--foot, 0px) + max(12px, env(safe-area-inset-bottom)) + var(--say) + 10px); box-sizing: border-box; width: var(--say); height: var(--say); display: grid; place-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+/* What is wanted of it, and what it offers, are sheets at the foot as Penpal's cards are on a phone. */
+/* Penpal's bar, notes and messages stand back for them, as they do for its own sheets. */
+body:has(#want, #advice) :is(#checks, #toast, #near, #state:not(.loud)) { display: none; }
+#want .row { flex-wrap: nowrap; gap: 6px; }
+#want .row button { font-weight: 600; color: var(--ask); }
+#advice > p { overflow-wrap: anywhere; }
+/* How loud it is: a ring that grows with the voice, inside the button's own box. */
+#say [aria-pressed=true] { box-shadow: inset 0 0 0 calc(1px + var(--loud, 0) * 5px) color-mix(in srgb, var(--ask) 40%, transparent); }
+#toast, :root:not([data-side]) #near { left: calc(50% - var(--say-place) / 2); max-width: calc(100vw - 20px - var(--say-place)); }
+#state { max-width: min(360px, 100vw - 24px - var(--say-place)); }
+@media (max-width: 760px) {
+  #checks { left: calc(50% - var(--say-place) / 2); max-width: calc(100vw - 20px - var(--say-place)); overflow: hidden; box-sizing: border-box; }
+  #checks button { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+}
+@media print { #say, #ask, #want, #advice { display: none; } }
