@@ -71,7 +71,7 @@ echo "what is said goes after what was said before it"
 for _ in 1 2 3; do key ctrl+z; sleep 1; done
 wait_for reads "$first Half. Whole."; key ctrl+End
 # A word spelt right that is the wrong one. Only the service's model knows; it is fetched the first time.
-for _ in $(seq 240); do if grep -q "typing-1 ready" "$T/service.log"; then break; fi; sleep 0.5; done
+for _ in $(seq 240); do if grep -q "typing-2 ready" "$T/service.log"; then break; fi; sleep 0.5; done
 xdotool type " I got a letter form my bank."; wait_for grep -q "checked .* 15 words, 1 found" "$T/service.log"; sleep 1; key ctrl+period
 wait_for reads "$first Half. Whole. I got a letter from my bank."; echo "the word that was meant"
 echo fails > "$RECORDER"; key ctrl+shift+space; sleep 3

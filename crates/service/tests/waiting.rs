@@ -54,7 +54,7 @@ impl Home {
         std::fs::create_dir_all(home.at("tmp")).unwrap();
         std::fs::write(home.at("notes/Plan.md"), "First.\n\nLast.\n").unwrap();
         // Models that are there and do not work, so that none is fetched.
-        for (name, files) in [("cleaner-1", &erle_tidy::FILES[..]), ("typing-1", &erle_tidy::typing::FILES[..])] {
+        for (name, files) in [("cleaner-1", &erle_tidy::FILES[..]), ("typing-2", &erle_tidy::typing::FILES[..])] {
             let model = home.at("cache/erle").join(name);
             std::fs::create_dir_all(&model).unwrap();
             files.iter().for_each(|f| std::fs::write(model.join(f), "").unwrap());

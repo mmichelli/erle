@@ -15,23 +15,34 @@ a computer that needs it fetches it. It is made from:
   dev parts. The test part was kept to measure with.
 - **Sotto transcript cleanup** (`juanquivilla/sotto-transcript-cleanup`), MIT License.
 
-There is a second model, `erle-typing-1`, which puts typing right. It is Erle's own too. It is not in
-this repository; the Android app's build fetches it, and the app carries it. It is made from:
+There is a second model, `erle-typing-2`, which puts typing right. It is Erle's own too, and Penpal
+(https://penpal.michelli.no) uses it as well. It is not in this repository; the Android app's build
+fetches it, and the app carries it. It is made from:
 
-- **Ettin** (`jhu-clsp/ettin-encoder-32m`), as above. MIT License.
-- **Tatoeba** (https://tatoeba.org), English and Norwegian sentences, CC BY 2.0 FR. Slips were put into
-  them by a script.
-- **The Birkbeck spelling error corpus**, collected by Roger Mitton
-  (https://titan.dcs.bbk.ac.uk/~ROGER/corpora.html): misspellings people really made. A tenth was kept to
-  measure with. It states no licence. The list itself is not in the model's files.
-- **Harper's dictionary** (https://github.com/Automattic/harper), Apache License 2.0, to choose which
-  words it can write.
-
-Where a comma is missing is learnt apart from it, by `scripts/commas.py`, and is in this repository as
-`src/commas.bin`. It is made from what `erle-typing-1` says about:
-
-- **Tatoeba**, English sentences, as above. CC BY 2.0 FR.
+- **Ettin** (`jhu-clsp/ettin-encoder-68m`), the encoder it starts from. MIT License.
+- **C4_200M** (https://github.com/google-research-datasets/C4_200M-synthetic-dataset-for-grammatical-error-correction),
+  Google, CC BY 4.0: sentences with mistakes put into them.
+- **Tatoeba** (https://tatoeba.org), CC BY 2.0 FR.
 - **OpenAssistant Conversations** (`OpenAssistant/oasst1`), the English ones. Apache License 2.0.
+- **The Birkbeck spelling error corpus.** The collection was assembled, put into computer-readable form,
+  and documented by Roger Mitton as part of his PhD project at Birkbeck College, University of London,
+  1984-86 (https://titan.dcs.bbk.ac.uk/~ROGER/corpora.html). Misspellings people really made. The list
+  itself is not in the model's files.
+- **CORYL**, University of Bergen, CC BY 4.0: English texts by Norwegian pupils. No pupil's text is in
+  the model's files.
+- **The CMU Pronouncing Dictionary** (https://github.com/cmusphinx/cmudict), BSD: which words sound alike.
+- **A list of typos, misspellings and homophones** shared by guychuk
+  (https://huggingface.co/datasets/guychuk/typos-misspellings-homophones-dataset). It states no licence.
+  The list itself is not in the model's files.
+- **Everyday messages with mistakes in them**, written for this by the language model Gemma on our own computer.
+- **Harper's dictionary** (https://github.com/Automattic/harper), Apache License 2.0.
+
+It finds commas itself. The first one, `erle-typing-1`, did not: where a comma is missing was learnt
+apart from it by `scripts/commas.py`, from Tatoeba and OpenAssistant Conversations, and is in this
+repository as `src/commas.bin`. That is used only with a model of the first kind.
+
+The names of shops, people and things in `crates/writing/src/names.txt` were chosen with the help of
+**Wikidata** (https://www.wikidata.org), CC0.
 
 This crate is written for Erle. How the cleaner is to be fed, read and run follows Hex's
 `docs/cleanup-v3-runtime.md` and the code in its `src/dictation/cleanup`, which is under this licence:

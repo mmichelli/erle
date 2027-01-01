@@ -554,7 +554,7 @@ async fn an_editor_that_fails_says_so_and_changes_nothing() {
 #[tokio::test]
 async fn checking_and_editing_need_the_key() {
     let desk = desk(Setup::default());
-    for path in ["/check", "/edit", "/ask"] {
+    for path in ["/check", "/turn", "/others", "/learnt", "/edit", "/ask"] {
         let (code, _) = desk.post(path, Some("wrong"), ROUGH.into()).await;
         assert_eq!(code, StatusCode::FORBIDDEN);
     }

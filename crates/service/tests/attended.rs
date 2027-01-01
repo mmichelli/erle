@@ -14,7 +14,7 @@ fn it_ends_when_the_app_that_started_it_does() {
     // Nobody who is really here has anything to do with it.
     let home = tempfile::tempdir().unwrap();
     // Models that are there and do not work, so that none is fetched.
-    for (name, files) in [("cleaner-1", &erle_tidy::FILES[..]), ("typing-1", &erle_tidy::typing::FILES[..])] {
+    for (name, files) in [("cleaner-1", &erle_tidy::FILES[..]), ("typing-2", &erle_tidy::typing::FILES[..])] {
         let model = home.path().join("erle").join(name);
         std::fs::create_dir_all(&model).unwrap();
         files.iter().for_each(|f| std::fs::write(model.join(f), "").unwrap());

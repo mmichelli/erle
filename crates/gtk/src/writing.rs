@@ -526,7 +526,7 @@ impl Ui {
             let began = Instant::now();
             while began.elapsed() < TURN {
                 let Some(text) = on.unchecked.borrow_mut().pop_front() else { break };
-                let found = on.checker.borrow_mut().check(&text, &on.table.borrow());
+                let found = on.checker.borrow_mut().check(&text, &on.table.borrow(), None).0;
                 on.checked.borrow_mut().insert(text, found);
             }
             if !on.unchecked.borrow().is_empty() && shown.elapsed() < SHOWN {

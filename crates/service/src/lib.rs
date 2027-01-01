@@ -24,7 +24,7 @@ use http_body_util::BodyExt;
 use erle_core::door::{self, Entry};
 use erle_core::find::Looking;
 use erle_core::spine::Kind;
-use erle_core::{answer, check, editor, words};
+use erle_core::{answer, editor, words};
 use erle_core::names::Table;
 use erle_core::pipe::{self, Cleaner, Keys, Recogniser};
 use sha2::{Digest, Sha256};
@@ -70,7 +70,7 @@ pub struct App {
     pub ears: Arc<dyn Recogniser>,
     pub cleaner: Arc<dyn Cleaner>,
     /// Knows which word was meant where one was typed wrong. Without it the dictionary answers alone.
-    pub typist: Option<Arc<dyn check::Typist>>,
+    pub typist: Option<Arc<dyn erle_writing::Reads>>,
     pub keys: Arc<dyn Keys>,
     pub assistant: Option<Arc<dyn Assistant>>,
     /// Off unless it was turned on: this is the one thing here that sends words off the machine.
@@ -125,7 +125,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     match (req.method(), path.as_str()) {
         (&Method::GET, "/erle.apk" | "/saydesk.apk") => download(&app),
-        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask" | "/update") => post(app, &path, req).await,
+        (&Method::POST, "/say" | "/transcribe" | "/type" | "/bobby" | "/check" | "/turn" | "/others" | "/learnt" | "/edit" | "/ask" | "/docs" | "/docs/find" | "/doc" | "/doc/new" | "/doc/change" | "/doc/write" | "/doc/say" | "/doc/edit" | "/doc/ask" | "/doc/accept" | "/note" | "/note/change" | "/note/back" | "/follow" | "/follow/ask" | "/follow/set" | "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean" | "/editor" | "/editor/ask" | "/update") => post(app, &path, req).await,
         _ => json(StatusCode::NOT_FOUND, serde_json::json!({})),
     }
 }
@@ -267,9 +267,22 @@ fn act(app: &App, path: &str, raw: Vec<u8>) -> Response {
         // Words, to be checked for spelling and grammar here. Nothing leaves.
         "/check" => {
             let words = String::from_utf8_lossy(&raw).to_string();
-            let (found, typed) = check::check_typing(&words, &Table::load(&app.names), app.typist.as_deref());
+            let (found, typed) = erle_writing::Writing::default().check(&words, &Table::load(&app.names), app.typist.as_deref());
             (app.log)(format!("  checked  {}, {} found", told(app, &words), found.len()));
-            json(StatusCode::OK, serde_json::json!({"found": check::told(&found), "typed": typed}))
+            let mut said = erle_writing::told(&words, &found);
+            said["typed"] = typed.into();
+            json(StatusCode::OK, said)
+        }
+        // A sentence with who did it, other words for a word, and what is worth remembering. All of it stays here.
+        "/turn" | "/others" | "/learnt" => {
+            let asked: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
+            let text = asked["text"].as_str().unwrap_or_default();
+            let place = |key: &str| asked[key].as_u64().unwrap_or_default() as usize;
+            json(StatusCode::OK, match path {
+                "/turn" => erle_writing::turned(text, place("at"), asked["who"].as_str().unwrap_or_default()),
+                "/others" => erle_writing::others_told(text, place("start"), place("end")),
+                _ => erle_writing::learnt(&asked["pairs"]),
+            })
         }
         // Words, for the editor to read. It suggests; nothing here is changed or typed.
         "/edit" => {

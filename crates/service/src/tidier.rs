@@ -5,10 +5,10 @@
 
 use crate::real::{reaching, short};
 use crate::Log;
-use erle_core::check::{Found, Kind, Typist};
 use erle_core::pipe::Cleaner;
-use erle_tidy::typing::{self, Fix, Slip, Typing};
+use erle_tidy::typing::{self, Fix, Typing};
 use erle_tidy::Tidy;
+use erle_writing::Reads;
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -32,10 +32,10 @@ const CLEANER: Kept = Kept {
     files: &erle_tidy::FILES,
 };
 const TYPING: Kept = Kept {
-    name: "typing-1",
-    from: "https://github.com/mmichelli/erle/releases/download/typing-1/erle-typing-1.zip",
-    sum: "2546d317b3d76721e7aaf31be3c00c1db774c6dfaef9a995c4497d0ff6e7eb02",
-    size: 18_234_318,
+    name: "typing-2",
+    from: "https://github.com/mmichelli/erle/releases/download/typing-2/erle-typing-2.zip",
+    sum: "d4aea942c930e0537798ae47f2e143fd208754a1869abe6c103b6d5f1182d258",
+    size: 39_337_882,
     files: &typing::FILES,
 };
 
@@ -101,22 +101,10 @@ impl Cleaner for Tidier {
     }
 }
 
-impl Typist for Model<Typing> {
-    fn typed(&self, text: &str) -> Option<Vec<Found>> {
-        Some(self.asked(|typing| typing.fixes(text))?.into_iter().map(found).collect())
+impl Reads for Model<Typing> {
+    fn read(&self, text: &str) -> Option<Vec<Fix>> {
+        self.asked(|typing| typing.fixes(text))
     }
-}
-
-fn found(fix: Fix) -> Found {
-    let (kind, why) = match fix.slip {
-        Slip::Spelling => (Kind::Spelling, "Spelling"),
-        Slip::Alike => (Kind::Grammar, "Sounds the same"),
-        Slip::Other => (Kind::Grammar, "Another word"),
-        Slip::Space => (Kind::Marks, "Two words"),
-        Slip::Mark => (Kind::Marks, "Apostrophe"),
-        Slip::Comma => (Kind::Marks, "Comma"),
-    };
-    Found { start: fix.start, end: fix.end, kind, why: why.into(), offers: vec![fix.to], sure: true }
 }
 
 impl Kept {
@@ -230,15 +218,18 @@ mod tests {
             ("We need to decided soon.", "decide"),
             ("Yes, and fix comma typnissues", "type issues"),
             ("That was agood idea.", "a good"),
+            ("He goes too the restroom.", "to"),
+            ("We heard something from the bath room.", "bathroom"),
+            ("I have to do my home work.", "homework"),
             ("One two, three, four, this works.", "One,"),
             ("If it rains we stay home.", "rains,"),
             ("No I don't think so.", "No,"),
         ] {
-            let (found, said) = erle_core::check::check_typing(text, &Default::default(), Some(&typist));
+            let (found, said) = erle_writing::Writing::default().check(text, &Default::default(), Some(&typist));
             assert!(said && found.iter().any(|f| f.offers == [meant]), "{text} {found:?}");
         }
         for right in ["See you tomorrow.", "Hi Anna", "Buy milk and bread.", "It was a long cold winter.", "Hei kan du ringe meg når du er hjemme", "Ja jeg kommer i morgen"] {
-            let (found, _) = erle_core::check::check_typing(right, &Default::default(), Some(&typist));
+            let (found, _) = erle_writing::Writing::default().check(right, &Default::default(), Some(&typist));
             assert!(found.is_empty(), "{right} {found:?}");
         }
     }

@@ -11,10 +11,12 @@ mod commas;
 mod english;
 mod hold;
 mod marks;
+mod mending;
 mod model;
 mod path;
 mod pieces;
 pub mod typing;
+mod whole;
 
 use serde::Deserialize;
 use std::path::Path;

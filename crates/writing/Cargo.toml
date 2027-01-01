@@ -1,0 +1,16 @@
+[package]
+name = "erle-writing"
+description = "What is found in something written: the dictionary, the rules and the model, put together."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erle-core = { path = "../core" }
+erle-tidy = { path = "../tidy" }
+harper-core = "3.2.0"
+harper-pos-utils = "3.2.0"
+serde_json = "1"

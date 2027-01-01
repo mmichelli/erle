@@ -87,11 +87,15 @@ app. It takes the place of Grammarly's button.
   "excellent", no comma before "and", no longer dashes. A sentence that is not English is not checked.
   Off too are rules that were nearly always wrong in fifty thousand words of recorded talk, and four
   that print the words they read, which would have put them in the service's log (`tests/quiet.rs`).
-- **Which word was meant, and where a comma is missing, is a small model's.** `crates/tidy/src/typing.rs`,
-  on the phone as well. Two words that ran together are parted when both are right in the sentence,
-  also when a letter was hit where the space was meant: "typnissues" is "type issues". A comma is
-  offered only when it is nearly certain (`commas.rs`), and never where it is a matter of taste: after
-  "Hi", or before "and". A question mark that is missing is not found.
+- **Which word was meant is a small model's.** `crates/tidy/src/typing.rs` and `mending.rs`, on the
+  phone as well. It puts two words apart that ran together and one together that was split, and finds
+  commas, question marks, apostrophes and small words that are missing. Where a word could be either of
+  two or three, or can be right as it stands, it says so, and then the writer is asked and it is never
+  put right with all the others.
+- **What neither knows is in `crates/writing`:** names and brands, words of many trades, what is shortened
+  on purpose, American spelling, medicines that are easily mixed up, and the reason for a fix. It joins
+  the dictionary, the rules and the model into one answer. The laptop, the window and the phone all use it.
+  It is the same as in Penpal.
 - **The style sheet comes first.** A word you have said how to spell is never called a mistake,
   and a name heard wrong is offered your spelling, not the dictionary's nearest word. Harper
   offered "aloha" for a name; the style sheet offers the name.

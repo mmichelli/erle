@@ -36,7 +36,7 @@ pub struct People {
 /// What a guest may ask for: what is done with their own words and in their own folder. All else
 /// is for the owner, whose computer this is.
 pub fn may(path: &str) -> bool {
-    matches!(path, "/check" | "/edit" | "/ask" | "/editor" | "/transcribe" | "/docs" | "/docs/find" | "/note" | "/note/change" | "/note/back")
+    matches!(path, "/check" | "/turn" | "/others" | "/learnt" | "/edit" | "/ask" | "/editor" | "/transcribe" | "/docs" | "/docs/find" | "/note" | "/note/change" | "/note/back")
         || path == "/doc"
         || path.starts_with("/doc/")
         || matches!(path, "/follow/list" | "/follow/text" | "/follow/write" | "/follow/away" | "/follow/editor" | "/follow/read" | "/follow/hear" | "/follow/clean")

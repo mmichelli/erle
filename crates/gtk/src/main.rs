@@ -64,7 +64,7 @@ struct Ui {
     /// What is still to be written down when something else is shown.
     leaving: RefCell<Option<Box<dyn Fn()>>>,
     /// The rules, loaded once: loading them for each part made every correction wait.
-    checker: RefCell<check::Checker>,
+    checker: RefCell<erle_writing::Writing>,
     /// What was found in each part, by how it reads, and the names it was checked against.
     checked: RefCell<HashMap<String, Vec<Found>>>,
     /// The parts not checked yet, in the order they are taken, and whether that is going on.
