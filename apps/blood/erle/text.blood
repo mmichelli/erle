@@ -1,0 +1,76 @@
+/// Places in a text, and its paragraphs.
+namespace erle
+
+/// Where two texts differ: where that begins, where it ends in the old one, and what stands there in the new one.
+pub fn changed_part(old: str, new: str) -> (u64, u64, str) {
+    let most = std.num.min(old.len(), new.len())
+    let a: u64 = 0
+    while a < most && old.byte(a) == new.byte(a) { a += 1 }
+    while a > 0 && !std.text.is_char_boundary(old, a) { a -= 1 }
+    let z: u64 = 0
+    while z < most - a && old.byte(old.len() - 1 - z) == new.byte(new.len() - 1 - z) { z += 1 }
+    while z > 0 && !std.text.is_char_boundary(old, old.len() - z) { z -= 1 }
+    (a, old.len() - z, new[a..new.len() - z].clone())
+}
+
+/// A place in a text, after the part from `a` to `z` got another length.
+pub fn place_after(place: u64, a: u64, z: u64, long: u64) -> u64 { if place <= a { place } else if place >= z { place - (z - a) + long } else { a + long } }
+
+/// A place in the old text, in the new one: the same letters are before it, if they are still there.
+pub fn place_in(old: str, new: str, place: u64) -> u64 {
+    let (a, z, put) = changed_part(old, new)
+    place_after(std.num.min(place, old.len()), a, z, put.len())
+}
+
+fn blank(line: str) -> bool { line.trim().is_empty() }
+
+/// The paragraph a place is in: the lines around it, up to an empty one. On an empty line it is the paragraph above,
+/// and above the first one it is nothing.
+pub fn paragraph_at(text: str, place: u64) -> str {
+    let lines = text.split("\n")
+    let (at, from) = (0u64, 0u64)
+    for i in 0..lines.len() {
+        at = i
+        if place <= from + lines[i].len() { break }
+        from += lines[i].len() + 1
+    }
+    while blank(lines[at]) {
+        if at == 0 { return "" }
+        at -= 1
+    }
+    let (first, last) = (at, at)
+    while first > 0 && !blank(lines[first - 1]) { first -= 1 }
+    while last + 1 < lines.len() && !blank(lines[last + 1]) { last += 1 }
+    let out = Vec.new<str>()
+    for i in first..last + 1 { out.push(lines[i].clone()) }
+    std.text.join(out, "\n").trim().clone()
+}
+
+test "where two texts differ, also in the middle of a letter" {
+    let (a, z, new) = changed_part("Blåbær og rømme", "Blæbær og rømme")
+    assert a == 2 && z == 4 && new == "æ"
+    let (b, y, more) = changed_part("one", "one two")
+    assert b == 3 && y == 3 && more == " two"
+    let (c, x, less) = changed_part("🫐 one 🫐", "🫐 🫐")
+    assert less == "" && "🫐 one 🫐"[0..c] == "🫐 " && x - c == 4
+    let (e, w, same) = changed_part("same", "same")
+    assert e == 4 && w == 4 && same == ""
+    assert place_after(2, 3, 5, 9) == 2 && place_after(4, 3, 5, 9) == 12 && place_after(7, 3, 5, 9) == 14
+}
+
+test "the caret keeps the letters before it" {
+    assert place_in("one\ntwo\n", "zero\none\ntwo\n", 3) == 8
+    assert place_in("one\nmine", "one\ntheirs\nmine", 8) == 15
+    assert place_in("one", "one two", 3) == 3
+    assert place_in("Blåbær", "", 4) == 0
+}
+
+test "the paragraph the caret is in" {
+    let text = "One.\n\nTwo is\ntwo lines.\n\n\nThree.\n"
+    assert paragraph_at(text, 0) == "One." && paragraph_at(text, 4) == "One."
+    assert paragraph_at(text, 5) == "One."
+    assert paragraph_at(text, 8) == "Two is\ntwo lines." && paragraph_at(text, 20) == "Two is\ntwo lines."
+    assert paragraph_at(text, 25) == "Two is\ntwo lines."
+    assert paragraph_at(text, text.len()) == "Three."
+    assert paragraph_at("", 0) == "" && paragraph_at("\n\nLate.", 0) == "" && paragraph_at("Blåbær 🫐", 99) == "Blåbær 🫐"
+}

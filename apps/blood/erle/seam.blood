@@ -1,0 +1,125 @@
+/// The window's end of the seam (`docs/blood.md`): what it asks the desk, and what it does with the answers.
+/// Nothing here reaches the computer. It is told what happened, with the page as it reads then, and gives orders.
+///
+/// The rule for the note is `spec/Window.tla`'s, and its actions have the same names here: Hand, Take, Show.
+/// The window never puts two texts together. That is the desk's work, and the service's.
+namespace erle
+
+/// What the window is to do.
+@derive(Eq) pub enum Order {
+    /// A line for the desk.
+    Line(str)
+    /// The page reads so now.
+    Page(str)
+    /// Somebody pressed an offer: it takes the place of what stands from `start` to `end`, counted as Penpal's editor counts.
+    Put { start: u64, end: u64, new: str }
+    /// One short line for whoever writes.
+    Tell(str)
+    /// The desk is stopped, if it is there, and started again.
+    Start
+    /// What the desk had kept under a name, or nothing.
+    Kept { key: str, value: Option<u64> }
+}
+
+/// What the desk was handed and has not answered yet.
+@derive(Eq, Hash) pub struct Handed { id: u64, was: str, now: str, once: str }
+
+/// Speaking into the page: not, listening, or waiting for what was heard. Each with the number of its question.
+@derive(Copy, Eq, Hash) pub enum Ear { Off, On(u64), Ending(u64) }
+
+/// What the AI editor offers for some words. Nothing of it is in the text until an offer is pressed.
+@derive(Eq, Hash) pub struct Advice { start: u64, end: u64, was: str, sort: str, why: str, offers: Vec<str> }
+
+/// What of Erle's is open: the notes, the question for the AI editor, or the card of one thing it offers.
+@derive(Copy, Eq, Hash) pub enum Open { None, Notes, Ask, Advice(u64) }
+
+@derive(Eq, Hash) pub struct Seam {
+    /// The note, and a name no other window ever had: it is part of the name of everything that is handed.
+    name: str
+    seed: str
+    /// What the desk last told it, or what it last handed.
+    seen: str = ""
+    handed: Option<Handed> = .None
+    /// No key since the last pause.
+    still: bool = false
+    /// The question how the note reads now, while it is out.
+    reading: u64 = 0
+    /// A desk is there to be asked.
+    there: bool = false
+    /// Seconds without an answer, and how many of them it takes before the desk is started again.
+    waited: u64 = 0
+    hangs: u64 = 20
+    next: u64 = 0
+    hands: u64 = 0
+    /// The desk keeps something that the service has not got yet.
+    later: bool = false
+    ear: Ear = .Off
+    /// How loud, from 0 to 100, while it listens.
+    level: u64 = 0
+    /// The AI editor: the number of the question that is out, the text it was asked about, and what it offers.
+    asking: u64 = 0
+    about: str = ""
+    advice: Vec<Advice> = []
+    /// What it said when it had nothing to offer.
+    nothing: str = ""
+    open: Open = .None
+    /// The kept things that were asked for, by the number of the question.
+    wanted: Vec<Wanted> = []
+}
+
+@derive(Eq, Hash) pub struct Wanted { id: u64, key: str }
+
+pub fn Seam.open(name: str, seed: str) -> Seam { Seam { name: name.clone(), seed: seed.clone() } }
+
+/// A key: the page reads otherwise. It waits for nothing.
+pub fn Seam.typed(mut s: Seam, page: str) {}
+
+/// Nobody has written for a moment.
+pub fn Seam.paused(mut s: Seam, page: str) -> Vec<Order> { [] }
+
+/// A second has gone by.
+pub fn Seam.tick(mut s: Seam, page: str) -> Vec<Order> { [] }
+
+/// A line from the desk.
+pub fn Seam.heard(mut s: Seam, line: str, page: str) -> Vec<Order> { [] }
+
+/// The desk is gone: killed, or it could not be started.
+pub fn Seam.lost(mut s: Seam) -> Vec<Order> { [] }
+
+/// A desk is there, just started.
+pub fn Seam.started(mut s: Seam, page: str) -> Vec<Order> { [] }
+
+/// The window is about to close: what was typed is handed now, pause or not.
+pub fn Seam.leaving(mut s: Seam, page: str) -> Vec<Order> { [] }
+
+/// The desk has all that is on the page.
+pub fn Seam.kept(s: Seam, page: str) -> bool { false }
+
+/// The key for speaking: it begins, with the paragraph the caret is in, or it ends.
+pub fn Seam.speak(mut s: Seam, page: str, caret: u64) -> Vec<Order> { [] }
+
+/// The AI editor is asked about the marked words. `marks` are places as Penpal's editor counts them, and `want` is what whoever writes said they want.
+pub fn Seam.ask(mut s: Seam, page: str, marks: Vec<(u64, u64)>, want: str) -> Vec<Order> { [] }
+
+/// A press on one of the offers.
+pub fn Seam.take(mut s: Seam, n: u64, offer: u64, page: str) -> Vec<Order> { [] }
+
+/// Text size and the like. Only a number can be kept, so no word of a note ever is.
+pub fn Seam.keep(mut s: Seam, key: str, value: u64) -> Vec<Order> { [] }
+
+pub fn Seam.ask_kept(mut s: Seam, key: str) -> Vec<Order> { [] }
+
+/// Penpal's editor has a panel or a card open.
+pub fn brain_open(e: mix.Editor) -> bool { false }
+
+/// Opens one of Erle's own. What Penpal's editor had open is closed first.
+pub fn Seam.show(mut s: Seam, what: Open, mut e: mix.Editor, mut cmds: web.Cmds<mix.EditorMsg>) {}
+
+/// After anything Penpal's editor was told: if it opened something, Erle's own is closed.
+pub fn Seam.settle(mut s: Seam, e: mix.Editor) {}
+
+/// Escape. True when it closed something of Erle's, and then the text has the keys again.
+pub fn Seam.escape(mut s: Seam) -> bool { false }
+
+/// A field of Erle's has the keys, and not the text.
+pub fn Seam.in_field(s: Seam) -> bool { false }
