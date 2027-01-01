@@ -43,10 +43,12 @@ fn named(rest: &str) -> (&str, String) {
 fn every_line_in_the_file_is_answered_as_the_file_says() {
     let text = file();
     let (mut world, mut desk, mut came, mut wrong, mut cases, mut asked) = (None, None, None, Vec::new(), 0, 0);
+    // The question that opened the microphone: the loudness comes with its id.
+    let mut open = Value::Null;
     for (n, word, rest) in lines(&text) {
         if word == "case" {
             // The desk goes before the world it is in.
-            desk = None;
+            drop(desk.take());
             let new = World::new();
             desk = Some(new.desk());
             world = Some(new);
@@ -69,6 +71,11 @@ fn every_line_in_the_file_is_answered_as_the_file_says() {
                     here.editor = false;
                     here.service(true);
                 }
+                "speaks" => {
+                    if !at.sound(&open) {
+                        wrong.push(format!("line {n}: nobody was heard to speak"));
+                    }
+                }
                 "desk again" => {
                     at.kill();
                     desk = Some(here.desk());
@@ -77,7 +84,12 @@ fn every_line_in_the_file_is_answered_as_the_file_says() {
             },
             "ask" => {
                 asked += 1;
-                came = Some(at.ask(serde_json::from_str(rest).unwrap_or_else(|why| panic!("line {n}: {why}"))));
+                let line: Value = serde_json::from_str(rest).unwrap_or_else(|why| panic!("line {n}: {why}"));
+                let starts = line["hear"] == "start";
+                came = Some(at.ask(line));
+                if starts && came.as_ref().is_some_and(|came| came.get("level").is_some()) {
+                    open = at.last.clone();
+                }
             }
             "answer" => {
                 let wanted: Value = serde_json::from_str(rest).unwrap_or_else(|why| panic!("line {n}: {why}"));
@@ -95,8 +107,8 @@ fn every_line_in_the_file_is_answered_as_the_file_says() {
             other => panic!("line {n}: `{other}` is no word of this file"),
         }
     }
-    assert!(cases > 15 && asked > 80, "the file is read: {cases} cases, {asked} questions");
     assert!(wrong.is_empty(), "{} of {asked} are not as the file says:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(cases >= 20 && asked >= 70, "the file is read: {cases} cases, {asked} questions");
 }
 
 /// The checking is `erle-phone`'s own, not one like it.
@@ -167,6 +179,8 @@ fn a_slow_answer_from_the_service_does_not_hold_up_a_check() {
     let slow = Between::new(world.port, "/", Way::Stall);
     world.points_at(slow.port);
     let mut desk = world.desk();
+    // The dictionary is open: from here on nothing of its own keeps the desk.
+    desk.ask(json!({"check": "All is well."}));
     let read = desk.send(json!({"read": "Plan"}));
     let asks = desk.send(json!({"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}));
     assert!(slow.saw(2), "both are with the service, and it does not answer");

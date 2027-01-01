@@ -1,12 +1,15 @@
 # What the desk answers: every line the window can ask, with the exact line that comes back.
-# `docs/blood.md` says what each is for. The desk in Rust (`crates/desk/tests/lines.rs`) and the
-# one in Kotlin are both tried against this one file, so they cannot drift apart.
+# `docs/blood.md` says what each is for, and `spec/Window.tla` what is promised of how the desk
+# keeps and sends. The desk in Rust (`crates/desk/tests/lines.rs`) and the one in Kotlin are both
+# tried against this one file, so they cannot drift apart.
 #
-# The file is read a line at a time. A line that is empty or begins with # is skipped. Every other
-# line is one word, a space, and the rest:
+# HOW THIS FILE IS READ
+#
+# A line at a time. A line that is empty or begins with # is skipped. Every other line is one
+# word, a space, and the rest:
 #
 #   case <what it shows>    A new world: an empty notes folder, the service running on it, and a
-#                           desk just started that has kept nothing.
+#                           desk just started that keeps nothing.
 #   note <name> <text>      Somebody else writes that note whole, past the desk: the phone, another
 #                           program. <text> is a JSON string.
 #   gone <name>             Somebody else deletes that note.
@@ -16,48 +19,86 @@
 #                             ears away        nothing can hear a recording
 #                             ears back
 #                             editor away      no AI editor is chosen
+#                             speaks           somebody speaks: waited for until a `level` above 0
+#                                              has come for the `hear` that is open
 #                             desk again       the desk is killed, with no time to put anything
 #                                              away, and started again
 #   ask <json>              One line to the desk.
 #   answer <json>           The line that comes back for the `ask` before it.
-#   reads <name> <text>     The note reads so in the folder, within ten seconds. Waited for,
-#                           because what was kept is sent when the service is back, not when
-#                           somebody asks. <text> is a JSON string.
+#   reads <name> <text>     The note reads so in the folder, within ten seconds. Waited for:
+#                           what was typed is answered for before it is sent.
 #
 # An answer is compared as JSON: every key has to be there and no other, in any order. "*" stands
 # for any value: a time, a loudness.
 #
-# Which answer is whose: a question may carry an "id", any JSON value. Every line that answers it
-# carries the same "id", and nothing else is added. Answers can come in another order than the
-# questions: a slow answer from the service does not hold up a `check`. Where an `ask` here has
-# no "id", whoever reads this file gives it one, waits for the line with that id, and takes the
-# id off before comparing. Writes, and what is read, made, taken back or said, are answered in
-# the order they were asked.
+# WHAT HOLDS FOR EVERY LINE
 #
-# In this world:
+# Which answer is whose. A question may carry an "id", any JSON value. Every line that answers
+# it carries the same "id", and nothing else is added. Where an `ask` here has no "id", whoever
+# reads this file gives it one, waits for the line with that id, and takes the id off before
+# comparing.
+#
+# Nothing waits for long. Answers can come in another order than the questions. The checking,
+# `keep`, `kept` and `write` are answered at once and ask nobody. `notes`, `read`, `new`, `back`
+# and `hear` `stop` are asked of the service one after the other, in the order they came, and
+# what was typed and not sent yet goes before each. `find` and `ask` wait for nothing but their
+# own answer: the editor can take minutes.
+#
+# What goes wrong. `{"error": code, "say": sentence}`: the code is for the window to act on and
+# does not change, the sentence is to show. Both are the service's own where it refused
+# (`docs/api.md`). `{"away": true}`: the service did not answer, and nothing was done. From `ask`
+# both come as `{"none": code, "say": sentence}`. None of them has a word of a note in it.
+#
+# What was typed. `write` says the note read `was` in the window and reads `now`. The desk does
+# that change to the note as it has it, writes it down on this device, and answers with how the
+# note reads at the desk: `{"text", "stamp"}`. That is before the service is asked, so the answer
+# does not have what was written elsewhere meanwhile; `read` does. `stamp` is when the note last
+# changed at the service as far as the desk knows, or null. `once` is a name the window makes up
+# for what it hands over, 8 to 64 letters, digits or dashes: handed over twice (the window did
+# not see the answer), it is taken once, and the second answer has `"already": true`. What the
+# desk sends to the service has a name of the desk's own, on its disk before it goes.
+#
+# Not in the folder yet. `"later": true` says that what was typed or said is kept on this device
+# (for this person alone to read, and never among the notes) and gets into the note by itself,
+# once, also if the desk is killed meanwhile. A `read` with it is the note as the desk has it.
+# When it has landed, nothing of it is left on this device.
+#
+# What was said. `hear` `start` is answered with a `level` at once, and more lines with that id
+# follow while it listens, ten a second: how loud it is, from 0 to 1. `near` is the paragraph the
+# caret is in as the page has it (a heading with or without its #), and may be empty: then it
+# goes last. `stop` is answered with the note as it stands, and the words reach the window in no
+# other way: a window that put them in itself would have them twice. The recording is the
+# desk's until its words are in the note.
+#
+# Going back. `back` is the service's undo: it takes back the last thing that was not typed,
+# such as what was said. What was typed is taken back in the window.
+#
+# IN THIS WORLD
+#
 #   - The key is `right`.
 #   - Whatever is recorded, the recogniser hears `the list goes out on friday`. Nothing tidies it.
 #     The microphone is a stand-in too: nothing is recorded.
 #   - The AI editor, whatever it is asked, says one thing: a `query` about the word `thursday`,
 #     "Which day?", offering `Friday`.
-#   - The service writes `2027-01-01 10:00` for the time in its journal.
 
 case checking is what erle-phone answers, and needs no service
 world service away
 ask {"check": "All is well."}
 answer {"found": [], "passives": []}
 ask {"check": "We hold teh deals"}
-answer {"found": [{"start": 8, "end": 11, "kind": "spelling", "why": "*", "offers": ["the"], "sure": true}], "passives": []}
+answer {"found": [{"start": 8, "end": 11, "kind": "spelling", "why": "Spelling", "offers": ["the", "tea", "tech"], "sure": false}], "passives": []}
 ask {"names": "ingred = Ingrid"}
 answer {}
 ask {"check": "I met ingred"}
-answer {"found": [{"start": 6, "end": 12, "kind": "yours", "why": "*", "offers": ["Ingrid"], "sure": true}], "passives": []}
+answer {"found": [{"start": 6, "end": 12, "kind": "yours", "why": "As you write it", "offers": ["Ingrid"], "sure": true}], "passives": []}
+ask {"check": "The cup was broken."}
+answer {"found": [], "passives": [{"start": 0, "end": 19, "at": [8, 18], "asks": "Who broke the cup?", "who": [{"name": "They", "text": "They broke the cup."}]}]}
 ask {"turn": "The cup was broken.", "at": 4, "who": "Tom"}
 answer {"start": 0, "end": 19, "text": "Tom broke the cup."}
 ask {"others": "I am able.", "start": 5, "end": 9}
-answer {"senses": "*"}
+answer {"senses": [{"says": "able teachers", "offers": ["capable", "competent"], "puts": [{"start": 5, "end": 9, "text": "capable"}, {"start": 5, "end": 9, "text": "competent"}]}]}
 ask {"learnt": [["runing", "running"], ["stoped", "stopped"]]}
-answer {"lessons": [{"name": "Double the letter", "words": "*"}]}
+answer {"lessons": [{"name": "Double the letter", "words": [{"word": "running", "lit": [2, 3]}, {"word": "stopped", "lit": [3, 4]}]}]}
 
 case an answer carries the id of its question
 ask {"id": "a7", "check": "All is well."}
@@ -193,6 +234,7 @@ case speaking into the page
 note Plan "One.\n\nTwo.\n"
 ask {"hear": "start", "name": "Plan", "near": "One."}
 answer {"level": "*"}
+world speaks
 ask {"hear": "stop"}
 answer {"text": "One.\n\nthe list goes out on friday\n\nTwo.\n", "stamp": "*"}
 reads Plan "One.\n\nthe list goes out on friday\n\nTwo.\n"
@@ -200,6 +242,7 @@ ask {"hear": "stop"}
 answer {"error": "not listening", "say": "*"}
 ask {"hear": "start", "name": "Plan", "near": ""}
 answer {"level": "*"}
+world speaks
 ask {"hear": "start", "name": "Plan", "near": ""}
 answer {"error": "listening", "say": "*"}
 ask {"hear": "stop"}
@@ -209,6 +252,7 @@ case what is said goes where speaking began, and what was typed meanwhile stays
 note Plan "One.\n\nTwo.\n"
 ask {"hear": "start", "name": "Plan", "near": "One."}
 answer {"level": "*"}
+world speaks
 ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One.\n\nTwo, typed meanwhile.\n", "once": "typed-0010"}
 answer {"text": "One.\n\nTwo, typed meanwhile.\n", "stamp": "*"}
 ask {"hear": "stop"}
@@ -220,6 +264,7 @@ note Plan "One.\n\nTwo.\n"
 world ears away
 ask {"hear": "start", "name": "Plan", "near": "One."}
 answer {"level": "*"}
+world speaks
 ask {"hear": "stop"}
 answer {"later": true}
 reads Plan "One.\n\nTwo.\n"
@@ -231,6 +276,7 @@ note Plan "One.\n\nTwo.\n"
 world service away
 ask {"hear": "start", "name": "Plan", "near": "Two."}
 answer {"level": "*"}
+world speaks
 ask {"hear": "stop"}
 answer {"later": true}
 world service back
@@ -247,17 +293,21 @@ world editor away
 ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}
 answer {"none": "no editor", "say": "The AI editor is off"}
 
-case back a version
-ask {"new": "Plan"}
-answer {"name": "Plan", "text": "", "stamp": "*"}
-ask {"write": "Plan", "was": "", "now": "One.\n", "once": "typed-0008"}
-answer {"text": "One.\n", "stamp": "*"}
-reads Plan "One.\n"
-ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0009"}
-answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+case back a version: what was said is taken back, and typing is not
+note Plan "One.\n"
+ask {"hear": "start", "name": "Plan", "near": "One."}
+answer {"level": "*"}
+world speaks
+ask {"hear": "stop"}
+answer {"text": "One.\n\nthe list goes out on friday\n", "stamp": "*"}
 ask {"back": "Plan"}
 answer {"name": "Plan", "text": "One.\n", "stamp": "*"}
 reads Plan "One.\n"
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0008"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+ask {"back": "Plan"}
+answer {"error": "there's nothing to undo", "say": "There's nothing to undo"}
+reads Plan "One.\n\nTwo.\n"
 ask {"back": "Nothing"}
 answer {"error": "not there", "say": "It's no longer there"}
 

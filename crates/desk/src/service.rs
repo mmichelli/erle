@@ -182,15 +182,20 @@ impl Service {
     }
 
     /// Send a recording to be added to a document, after a block or at the end. Nothing if no
-    /// answer came: then it may be sent again.
+    /// answer came: then it may be sent again. If nothing can hear it now, the service holds it.
     pub fn say(&self, said: &Said) -> Option<Result<Value, String>> {
+        let (status, body) = self.said(said, true)?;
+        Some(if status == 200 { Ok(body) } else { Err(trouble(status, &body)) })
+    }
+
+    /// The same, with what the service answered as it answered it: what it will never take is
+    /// told apart from what it cannot hear now. Whoever keeps the recording until its words are
+    /// in the document leaves `held` out, and sends it again.
+    pub fn said(&self, said: &Said, held: bool) -> Option<(u16, Value)> {
         let after = said.after.map_or(String::new(), |id| format!("&after={id}"));
-        let path = format!("/doc/say?name={}{after}&later=1&once={}", percent(&said.name), said.once);
-        match self.answer(&path, "audio/wav", &said.wav, 120) {
-            Ok((200, body)) => Some(Ok(body)),
-            Ok((status, body)) => Some(Err(trouble(status, &body))),
-            Err(_) => None,
-        }
+        let later = if held { "&later=1" } else { "" };
+        let path = format!("/doc/say?name={}{after}{later}&once={}", percent(&said.name), said.once);
+        self.reach(&path, "audio/wav", &said.wav, 120)
     }
 }
 

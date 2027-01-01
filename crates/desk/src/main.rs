@@ -1,17 +1,14 @@
-//! Not built yet: every question gets an answer with nothing in it.
+//! The helper the editor's window starts: one question a line, in JSON, and a line back. What it
+//! answers is in `desk.rs`.
 
-use std::io::{BufRead, Write};
+use erle_desk::desk::Desk;
+use erle_desk::kept::Places;
+use std::io::BufRead;
 
-fn main() -> std::io::Result<()> {
-    let mut out = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let asked: serde_json::Value = serde_json::from_str(&line?).unwrap_or_default();
-        let mut answer = serde_json::json!({});
-        if let Some(id) = asked.get("id") {
-            answer["id"] = id.clone();
-        }
-        writeln!(out, "{answer}")?;
-        out.flush()?;
+fn main() {
+    let mut desk = Desk::start(Places::here(), Box::new(std::io::stdout()));
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        desk.line(&line);
     }
-    Ok(())
+    desk.end();
 }

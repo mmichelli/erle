@@ -179,7 +179,7 @@ impl World {
                 }
             }
         });
-        Desk { stdin: child.stdin.take(), child, lines, next: 0, early: Vec::new() }
+        Desk { stdin: child.stdin.take(), child, lines, next: 0, last: Value::Null, early: Vec::new() }
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -254,6 +254,8 @@ pub struct Desk {
     stdin: Option<ChildStdin>,
     lines: mpsc::Receiver<Value>,
     next: u64,
+    /// The id of what was last asked and waited for.
+    pub last: Value,
     /// Lines that came while another was waited for.
     early: Vec<Value>,
 }
@@ -290,6 +292,7 @@ impl Desk {
     pub fn ask(&mut self, asked: Value) -> Value {
         let own = asked.get("id").is_some();
         let id = self.send(asked.clone());
+        self.last = id.clone();
         let mut answer = self.answer(&id, Duration::from_secs(20)).unwrap_or_else(|| json!({"no answer to": asked}));
         if !own {
             if let Some(answer) = answer.as_object_mut() {
@@ -297,6 +300,25 @@ impl Desk {
             }
         }
         answer
+    }
+
+    /// Open the microphone on a note, and wait until somebody has spoken.
+    pub fn speak(&mut self, name: &str, near: &str) -> bool {
+        let id = self.send(json!({"hear": "start", "name": name, "near": near}));
+        self.sound(&id)
+    }
+
+    /// Wait until the microphone that was opened by that question has sound in it.
+    pub fn sound(&mut self, id: &Value) -> bool {
+        let until = Instant::now() + Duration::from_secs(10);
+        while let Some(line) = until.checked_duration_since(Instant::now()).and_then(|within| self.answer(id, within)) {
+            match line["level"].as_f64() {
+                Some(level) if level > 0.0 => return true,
+                Some(_) => {}
+                None => return false,
+            }
+        }
+        false
     }
 
     /// Killed, with no time to put anything away.

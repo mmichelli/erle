@@ -160,7 +160,7 @@ fn nobody_overwritten(whole: bool) -> Result<(), String> {
     // What the window has not seen yet, and the desk has: what was said. The window hands what it
     // typed in the text as it last saw it.
     let seen = world.note("Plan");
-    desk.ask(json!({"hear": "start", "name": "Plan", "near": "One, at the desk."}));
+    desk.speak("Plan", "One, at the desk.");
     desk.ask(json!({"hear": "stop"}));
     let answer = hand(&world, &mut desk, &seen, &format!("{seen}\nSix, at the desk.\n"));
     let told = answer["text"].as_str().unwrap_or_default();
@@ -237,7 +237,7 @@ fn said_is_kept(moment: Moment, forgets: bool) -> Result<(), String> {
         world.points_at(between.port);
     }
     let mut desk = world.desk();
-    desk.ask(json!({"hear": "start", "name": "Plan", "near": "Two."}));
+    desk.speak("Plan", "Two.");
     if moment == Moment::Away {
         world.service(false);
     }
@@ -300,7 +300,7 @@ fn heard_once(forgetful: bool) -> Result<(), String> {
     let between = Between::new(world.port, "/doc/say", Way::Swallow);
     world.points_at(between.port);
     let mut desk = world.desk();
-    desk.ask(json!({"hear": "start", "name": "Plan", "near": "Two."}));
+    desk.speak("Plan", "Two.");
     desk.send(json!({"hear": "stop"}));
     // The service has heard it, and the desk never learns.
     world.reads("Plan", SAID_AFTER_TWO).map_err(|stands| format!("it was never heard: {stands:?}"))?;
@@ -340,7 +340,7 @@ fn said_where_asked(way: Way, away_at_first: bool) -> Result<(), String> {
     if away_at_first {
         world.service(false);
     }
-    desk.ask(json!({"hear": "start", "name": "Plan", "near": "Two."}));
+    desk.speak("Plan", "Two.");
     let typed = "One, typed meanwhile.\n\nTwo.\n\nThree.\n\nFour, typed meanwhile.\n";
     write(&mut desk, PLAN, typed, "typed-where-1");
     let wanted = typed.replace("Two.\n", &format!("Two.\n\n{HEARD}\n"));
@@ -384,7 +384,7 @@ fn in_the_end(comes_back: bool) -> Result<(), String> {
     let typed = write(&mut desk, &seen, &seen.replace("One.", "One, at the desk."), "typed-end-1")["text"].as_str().unwrap_or_default().to_string();
     write(&mut desk, &typed, &format!("{typed}\nFour, at the desk.\n"), "typed-end-2");
     world.write("Plan", &format!("Nought, on the phone.\n\n{PLAN}"));
-    desk.ask(json!({"hear": "start", "name": "Plan", "near": "Two."}));
+    desk.speak("Plan", "Two.");
     desk.ask(json!({"hear": "stop"}));
     if comes_back {
         world.service(true);
@@ -437,7 +437,7 @@ fn no_words_where_they_do_not_belong(log_text: bool, window_keeps: bool) -> Resu
     ask(&mut desk, json!({"find": "zebrafish"}));
     ask(&mut desk, json!({"find": "/zebra(fish/"}));
     ask(&mut desk, json!({"ask": "The wombat goes out thursday.", "marks": [{"start": 21, "end": 29}], "note": "is the wombat late"}));
-    ask(&mut desk, json!({"hear": "start", "name": "Plan", "near": "The zebrafish swims."}));
+    desk.speak("Plan", "The zebrafish swims.");
     ask(&mut desk, json!({"hear": "stop"}));
     ask(&mut desk, json!({"keep": "text-size", "value": 18}));
     if window_keeps {
@@ -456,7 +456,7 @@ fn no_words_where_they_do_not_belong(log_text: bool, window_keeps: bool) -> Resu
     world.service(false);
     let stands = world.note("Plan");
     ask(&mut desk, json!({"write": "Plan", "was": stands, "now": format!("{stands}\nThe quokka waits.\n"), "once": "typed-words-3"}));
-    ask(&mut desk, json!({"hear": "start", "name": "Plan", "near": ""}));
+    desk.speak("Plan", "");
     ask(&mut desk, json!({"hear": "stop"}));
     let waiting = world.kept();
     if waiting.len() < 2 {
