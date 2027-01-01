@@ -5,7 +5,10 @@
 //! It says little. A document is shown as a document. The one line under it says how long it is
 //! and whether any of it came from the editor.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod cards;
+mod checking;
 mod client;
+mod drawing;
 mod engine;
 mod files;
 mod keys;
@@ -22,7 +25,7 @@ mod writing;
 
 use adw::prelude::*;
 use client::Service;
-use erle_core::check::{self, Found};
+use erle_core::check::{Found, Kind as Slip};
 use erle_core::names::Table;
 use erle_core::spine::{Block, BlockId, Kind, Op, Spine};
 use gtk::{gdk, glib};
@@ -50,6 +53,9 @@ struct Ui {
     /// The name of what is shown, in the title bar.
     head: gtk::Label,
     foot: gtk::Box,
+    /// What stands in the foot's place when there is more to show, and what it is about.
+    card: gtk::Box,
+    cards: cards::Cards,
     tools: gtk::Box,
     vault: RefCell<Option<Vault>>,
     open: RefCell<Option<String>>,
@@ -63,10 +69,17 @@ struct Ui {
     typing: Cell<bool>,
     /// What is still to be written down when something else is shown.
     leaving: RefCell<Option<Box<dyn Fn()>>>,
-    /// The rules, loaded once: loading them for each part made every correction wait.
-    checker: RefCell<erle_writing::Writing>,
+    /// The dictionary and the rules, which work off to the side.
+    checker: checking::Checking,
     /// What was found in each part, by how it reads, and the names it was checked against.
     checked: RefCell<HashMap<String, Vec<Found>>>,
+    /// The parts in `checked` that changed since, with what was found before. They are checked
+    /// again: those in `again` by the dictionary first, `carried` by the service's model at once, for it
+    /// had read them and the dictionary would take back for a moment what it alone knows.
+    again: RefCell<HashSet<String>>,
+    carried: RefCell<HashSet<String>>,
+    /// The writer just answered an offer.
+    answering: Cell<bool>,
     /// The parts not checked yet, in the order they are taken, and whether that is going on.
     unchecked: RefCell<std::collections::VecDeque<String>>,
     /// Which of them the service's model has read as well, whether it is reading, and when it was
@@ -75,7 +88,7 @@ struct Ui {
     typist: Cell<bool>,
     no_typist: Cell<Option<std::time::Instant>>,
     at_it: Cell<bool>,
-    table: RefCell<Table>,
+    table: RefCell<std::sync::Arc<Table>>,
     named_at: RefCell<Option<(PathBuf, Option<SystemTime>)>>,
     /// Everything found on the page, the one offered on now, and which one is next.
     findings: RefCell<Vec<Offer>>,
@@ -136,6 +149,7 @@ struct Ui {
     notes: RefCell<Vec<String>>,
     order: gtk::Button,
     editor: gtk::Button,
+    others: gtk::Button,
     /// When the open note was last changed on disk, as last shown.
     seen: Cell<Option<SystemTime>>,
 }
@@ -246,16 +260,24 @@ impl Ui {
         self.tools.set_sensitive(false);
         self.outlined.borrow_mut().clear();
         self.head_rows();
+        self.shut();
         self.bare();
     }
 
-    /// Nothing on the line above the bar.
+    /// Nothing over the bar: no line, and no card.
     fn bare(&self) {
         self.offers.borrow_mut().clear();
-        while let Some(child) = self.foot.first_child() {
-            self.foot.remove(&child);
+        for over in [&self.foot, &self.card] {
+            // Left alone the focus would go to the list, which opens what it is on.
+            if over.focus_child().is_some() {
+                self.sheet.view.grab_focus();
+            }
+            while let Some(child) = over.first_child() {
+                over.remove(&child);
+            }
+            over.set_visible(false);
         }
-        self.foot.set_visible(false);
+        self.sheet.cover(system::COVERED);
     }
 
     /// The service, if it keeps the same folder as this window and is running. Then it is the
@@ -504,6 +526,10 @@ impl Ui {
 
     /// Do one thing, whether it was asked for by a key, in the actions bar or with a button.
     fn run(self: &Rc<Self>, act: Act) {
+        // Whatever else is opened or done, the card makes room for it.
+        if !matches!(act, Act::Accept | Act::Dismiss | Act::Others | Act::Who | Act::Learnt) {
+            self.close_card();
+        }
         match act {
             // Its keys can still be pressed.
             act if act.asks_ai() && self.model.get() == Some(false) => self.say(&erle_core::words::say("no editor")),
@@ -546,6 +572,10 @@ impl Ui {
             Act::Undo | Act::Redo => {
                 if act == Act::Undo { self.sheet.undo() } else { self.sheet.redo() }
             }
+            Act::Others => self.ask_others(),
+            Act::Who => if self.open.borrow().is_some() { self.who_did(self.sheet.cursor()) },
+            Act::Learnt => self.show_learnt(),
+            Act::Dismiss if self.only_shows() => self.close_card(),
             Act::Accept | Act::Dismiss => {
                 let offers = self.offers.borrow().clone();
                 let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
@@ -755,6 +785,8 @@ fn build(app: &adw::Application) {
     let editor = tool(&tools, "Suggest", Act::Editor);
     // Until it is known that there is an AI to ask.
     editor.set_visible(false);
+    let others = tool(&tools, "Other words", Act::Others);
+    others.set_sensitive(false);
     float.append(&tools);
     let bar = gtk::Button::builder().icon_name("open-menu-symbolic").build();
     bar.update_property(&[gtk::accessible::Property::Label("Actions")]);
@@ -765,6 +797,11 @@ fn build(app: &adw::Application) {
     let seek = seek::Seek::new();
     low.append(&seek.bar);
     low.append(&foot);
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    card.add_css_class("card");
+    card.set_halign(gtk::Align::Center);
+    card.set_visible(false);
+    low.append(&card);
     low.append(&float);
     let body = gtk::Overlay::new();
     body.add_css_class("sheet");
@@ -820,7 +857,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: RefCell::default(), checked: RefCell::default(), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, card, cards: cards::Cards::default(), tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: checking::Checking::default(), checked: RefCell::default(), again: RefCell::default(), carried: RefCell::default(), answering: Cell::new(false), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, others, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -846,6 +883,18 @@ fn build(app: &adw::Application) {
     ui.sheet.on_typed(move || on.typed());
     let on = ui.clone();
     ui.sheet.on_moved(move || on.moved());
+    let on = ui.clone();
+    ui.sheet.on_pressed(move |place| on.pressed_word(place));
+    // A press outside the card puts it away, and does what it does.
+    let outside = gtk::GestureClick::builder().propagation_phase(gtk::PropagationPhase::Capture).button(0).build();
+    let on = ui.clone();
+    outside.connect_pressed(move |_, _, x, y| {
+        let inside = on.window.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|there| there == on.card || there.is_ancestor(&on.card));
+        if !inside {
+            on.close_card();
+        }
+    });
+    ui.window.add_controller(outside);
     let on = ui.clone();
     ui.sheet.on_link(move |to| {
         if to.starts_with("http://") || to.starts_with("https://") {
@@ -877,7 +926,7 @@ fn build(app: &adw::Application) {
     ui.scroll.vadjustment().connect_value_changed(near.clone());
     ui.scroll.vadjustment().connect_changed(near);
 
-    for (button, act) in [(&show, Act::Side), (&files, Act::Files), (&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.bar, Act::Actions)] {
+    for (button, act) in [(&show, Act::Side), (&files, Act::Files), (&ui.speak, Act::Speak), (&ui.order, Act::Order), (&ui.editor, Act::Editor), (&ui.others, Act::Others), (&ui.bar, Act::Actions)] {
         let on = ui.clone();
         button.connect_clicked(move |_| on.run(act));
     }
@@ -892,6 +941,11 @@ fn build(app: &adw::Application) {
         }
         let focus = gtk::prelude::RootExt::focus(&on.window);
         let page = on.sheet.view.has_focus();
+        if key == gdk::Key::Escape && on.carded() {
+            on.close_card();
+            on.sheet.view.grab_focus();
+            return glib::Propagation::Stop;
+        }
         if page && key == gdk::Key::Escape && on.habit.get() == Habit::Vim {
             on.sheet.view.set_editable(false);
             on.so_far.borrow_mut().clear();

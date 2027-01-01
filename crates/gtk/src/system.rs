@@ -79,6 +79,12 @@ pub const BUTTON: i32 = 32;
 pub const PILL: i32 = 999;
 pub const ROUND: i32 = 8;
 
+/// The card over the bar: as wide as the column. A word on it with what it means, and the drawing
+/// of that. Four words fit beside each other.
+pub const CARD: i32 = COLUMN - 2 * INSIDE;
+pub const TILE: i32 = 144;
+pub const DRAWING: i32 = 56;
+
 /// What the floating bar and the line above it cover at the bottom of the page.
 pub const COVERED: i32 = 2 * BUTTON + GROUP + PART + 4 * JOINED + CLOSE;
 
@@ -139,6 +145,13 @@ row:selected .small {{ color: inherit; }}
 .part {{ {second} margin: {PART}px 0 {CLOSE}px 0; }}
 .title + .part {{ margin-top: 0; }}
 .third {{ {third} }}
+.aside {{ {aside} }}
+.card {{ background: {sheet}; color: {ink}; border-radius: {ROUND}px; padding: {INSIDE}px; box-shadow: 0 6px 24px rgba(0,0,0,0.16), 0 0 0 1px {line}; }}
+.tile {{ color: {ink}; background: none; box-shadow: none; border: 1px solid {line}; border-radius: {ROUND}px; padding: {INSIDE}px; font-weight: {READS}; }}
+.chip {{ {press} color: {ink}; min-height: {line20}px; min-width: 0; padding: {button}px {INSIDE}px; border: 1px solid {line}; border-radius: {PILL}px; background: none; box-shadow: none; }}
+.tile:hover, .chip:hover {{ background: {line}; }}
+.chip.on {{ background: {line}; }}
+.card .ask {{ {aside} min-height: {ROW}px; border-radius: {ROUND}px; }}
 .group {{ background: {sheet}; border: 1px solid {line}; border-radius: {ROUND}px; }}
 .group > box {{ padding: {INSIDE}px {APART}px; }}
 .group > box + box {{ border-top: 1px solid {line}; }}
@@ -197,7 +210,7 @@ mod tests {
             assert_eq!(t.line % UNIT, 0, "{}", t.name);
             assert!(t.line > t.size, "{}", t.name);
         }
-        for space in [LIST, COLUMN, MARGIN, SIDE, BAR, WIDE, TALL, JOINED, CLOSE, INSIDE, APART, GROUP, PART, ROW, BUTTON, ROUND] {
+        for space in [LIST, COLUMN, MARGIN, SIDE, BAR, WIDE, TALL, CARD, TILE, DRAWING, JOINED, CLOSE, INSIDE, APART, GROUP, PART, ROW, BUTTON, ROUND] {
             assert_eq!(space % UNIT, 0, "{space}");
         }
         // A row and a button sit centred on their line, in whole pixels.
@@ -235,7 +248,7 @@ mod tests {
     fn every_style_the_window_asks_for_is_in_the_design() {
         let css = css(false);
         let theirs = ["flat", "suggested-action", "circular", "dim-label"]; // libadwaita's own
-        let sources = [include_str!("main.rs"), include_str!("files.rs"), include_str!("setup.rs"), include_str!("page.rs"), include_str!("seek.rs"), include_str!("tree.rs"), include_str!("writing.rs")];
+        let sources = [include_str!("main.rs"), include_str!("files.rs"), include_str!("setup.rs"), include_str!("page.rs"), include_str!("seek.rs"), include_str!("tree.rs"), include_str!("writing.rs"), include_str!("cards.rs")];
         let (mut asked, mut missing) = (0, Vec::new());
         for line in sources.iter().flat_map(|s| s.lines()) {
             let named = line.split("add_css_class(\"").skip(1).filter_map(|rest| rest.split('"').next());
