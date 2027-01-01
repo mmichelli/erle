@@ -10,7 +10,10 @@ import android.graphics.drawable.StateListDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.BackgroundColorSpan
 import android.text.style.CharacterStyle
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -85,6 +88,17 @@ object Look {
             p.isFakeBoldText = true
             if (p.drawableState?.contains(android.R.attr.state_pressed) != true) p.color = colour
         }
+    }
+
+    /** [words] with some of them [marked], on the ground of words on offer. */
+    fun marked(c: Context, words: String, marked: IntRange): CharSequence = SpannableString(words).apply {
+        if (!marked.isEmpty()) setSpan(BackgroundColorSpan(tint(c)), marked.first, marked.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** [strong] in ink, and what goes with it after that. */
+    fun both(c: Context, strong: String, rest: String): CharSequence = SpannableString(listOf(strong, rest).filter { it.isNotEmpty() }.joinToString("   ")).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, strong.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(ink(c)), 0, strong.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     /** What is on offer, and what it is for, above it. */
