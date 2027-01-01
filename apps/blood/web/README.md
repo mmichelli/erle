@@ -79,6 +79,11 @@ so that their answers are not taken for the seam's. A line of the note is asked 
 
 The browser keeps nothing: no storage, no worker, no cache, no request. The note is the desk's.
 
+What the writer taught the editor is the app's to keep too (`page/taught.blood`, as the laptop's window does in
+`window/kept.blood`): a word added to the dictionary, a mark that was left alone ("Keep"), and the changes in the note.
+The page asks for them with the lines `words`, `left` and `changes` when it is told its note, and hands each change on.
+The app answers from its own files (`Taught.kt`), so they are there after the page is closed and after the app is killed.
+
 ## Copied from Penpal
 
 From `github.com/mmichelli/easy-to-mix-up`, `app/` at `e47cd5e` (the version [../README.md](../README.md) names):
@@ -109,5 +114,5 @@ values, light and dark. `build.sh` stops if a colour there is not in `design/tok
 ## Not here yet
 
 Said in [spec/parity.md](../../../spec/parity.md). In short: Penpal's own list of texts, files and printing are
-closed (the button for texts goes back to Erle's notes); the writer's own words and what was chosen to be left alone
-last only as long as the page is open; what is wanted of the AI editor cannot be said, only typed, and it cannot be asked again.
+closed (the button for texts goes back to Erle's notes); a word taught on the phone is not known on the laptop, and
+the other way round; what is wanted of the AI editor cannot be said, only typed, and it cannot be asked again.

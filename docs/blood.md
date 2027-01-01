@@ -189,8 +189,8 @@ Android 15, no laptop set up):
   its own. The phone gets the laptop's names and spellings, which are in a note (the style sheet),
   and tells its checker those and its own words. But `words.txt` is the desk's file on the
   laptop, the service does not read it, and no line in `docs/api.md` carries it. So a word taught
-  on the phone is not known on the laptop, and the other way round. The phone is ready to send
-  its list when such a line is there. None was made up here.
+  on the phone is not known on the laptop, and the other way round. To close it the service
+  needs a line for that list. None was made up here.
 - `keep` takes a number in the seam (`Seam.keep`) where the file also keeps a word.
 - `read` every second is one small request to the laptop (`/docs` with the state it last saw) and
   nothing on the phone's disk. While the page is not in front it asks nobody.

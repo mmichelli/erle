@@ -20,7 +20,8 @@ pub struct Page {
     editor: mix.Editor
     seam: erle.Seam = erle.Seam.open("", "")
     checking: erle.Checking = erle.Checking {}
-    /// What Penpal's page keeps in the browser is kept here, and only while the page is open.
+    /// What else Penpal's page keeps in the browser (its list of texts, the place in one) is kept here, and only while the
+    /// page is open. How the page looks and what the writer taught are the app's to keep (`taught.blood`).
     kept: Vec<Kept> = []
     /// What the editor asked for before the page was drawn.
     early: Vec<Early> = []
