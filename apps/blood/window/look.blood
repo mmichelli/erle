@@ -346,11 +346,10 @@ fn bar(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32) {
     let found = d.editor.left > 0 || d.editor.some
     v.row("bar", ui.Box { style: look, w: .Fixed(w), h: .Fixed(BAR), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
         if d.editor.lent.is_empty() && w >= 760.0 { picture_of(d, mut v, "name", name_drawn(d), NAME_WIDE, NAME_HIGH) }
-        // A text that is a file too says which, and has a button for as long as the file is older.
-        if d.tied() is .Some(tie) {
+        // Which note it is. There is no button to keep it: the desk gets it after every pause.
+        if w >= 760.0 && !d.seam.name.is_empty() {
             let soft = v.style(ui.Style { color: .Some(p.soft), font: normal(BODY) })
-            if w >= 760.0 { v.text("file", fitting(mut v, name_in(tie.path), normal(BODY), 200.0), soft) }
-            if d.unsaved() { button(mut v, p, "save", "Save", .Purple, 36.0, .Save) }
+            v.text("file", fitting(mut v, name_in(d.seam.name), normal(BODY), 200.0), soft)
         }
         v.spacer("before", .Fill, .Fixed(1.0))
         if found && !at.margin && now != .Review { checks(d, mut v, p) }

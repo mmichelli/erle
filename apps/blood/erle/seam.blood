@@ -242,6 +242,9 @@ pub fn Seam.started(mut s: Seam, page: str) -> Vec<Order> {
     move out
 }
 
+/// An answer is on its way, or is wanted: the window listens more often than once a second.
+pub fn Seam.waits(s: Seam) -> bool { s.there && (s.handed is .Some(_) || s.reading != 0 || s.ear != .Off || s.asking != 0 || !s.wanted.is_empty()) }
+
 /// The window is about to close: what was typed is handed now, pause or not.
 pub fn Seam.leaving(mut s: Seam, page: str) -> Vec<Order> { s.paused(page) }
 

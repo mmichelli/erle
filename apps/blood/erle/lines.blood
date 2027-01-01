@@ -2,15 +2,15 @@
 namespace erle
 
 /// A text as JSON writes it.
-fn q(text: str) -> str { std.json.encode(text) }
+pub fn q(text: str) -> str { std.json.encode(text) }
 
 /// One word of a line, if it is there.
-fn said(line: str, key: str) -> Option<str> {
+pub fn said(line: str, key: str) -> Option<str> {
     let bytes = std.bytes.of_str(line)
     std.json.Cursor.new(bytes.view_of()).opt_str(key) catch { _ => .None }
 }
 
-fn number_in(line: str, key: str) -> u64 {
+pub fn number_in(line: str, key: str) -> u64 {
     let bytes = std.bytes.of_str(line)
     (std.json.Cursor.new(bytes.view_of()).opt_u64(key) catch { _ => .None }) ?? 0
 }

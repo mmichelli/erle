@@ -12,12 +12,10 @@ pub enum Todo {
     Paste
     Give(str)
     Close
-    /// What is in a folder.
-    List(str)
-    Read { path: str, why: Why }
-    /// `was` is what the file had in it when we last saw it. Without that it must be a new file, unless it may be written `over`.
-    /// `quiet`: nobody asked for it. It is written down after a pause, and says nothing when it went well.
-    Write { path: str, text: str, was: Option<str>, over: bool, quiet: bool }
+    /// A line for Erle's desk.
+    Line(str)
+    /// The desk is stopped, if it is there, and started again.
+    Start
 }
 
 pub struct Desk {
@@ -45,8 +43,15 @@ pub struct Desk {
     /// A place where the mouse went down on the text.
     down: u64 = mix.NONE
     todo: Vec<Todo> = []
-    files: Files = Files {}
-    /// Somebody closes the window: first the note is written.
+    /// Erle's side: the note and the desk that has it.
+    seam: erle.Seam = erle.Seam.open("", "")
+    /// The note is on its way to the page: the brain has been given it, and has not put it there yet.
+    opening: bool = false
+    coming: str = ""
+    ends: Ends = Ends {}
+    /// The page has shown the note once.
+    shown: bool = false
+    /// Somebody closes the window: first the desk gets what was typed.
     leaving: bool = false
 }
 
@@ -74,7 +79,6 @@ pub enum Msg {
     /// A key that means the same in a field as in the text.
     Press(ui.KeyIn, ui.Mods)
     Named
-    Files(FileMsg)
     /// Something is ready outside: `main` looks after it.
     Wake
     /// The window is asked to close.
@@ -103,8 +107,8 @@ pub fn Desk.port(mut d: Desk, event: str, data: str) {
 /// Another card, or none: what was written on the last one is gone.
 fn Desk.new_card(mut d: Desk) { if d.editor.doer.typed.is_empty() && !d.who.value.is_empty() { d.who.set("") } }
 
-/// One window is one note, and its file is the only copy of it. Penpal's own list of texts is not here:
-/// a text in it would be in no file.
+/// One window is one note, and the desk has the only copy of it. Penpal's own list of texts is not here:
+/// a text in it would be in no note.
 fn other_texts(msg: mix.EditorMsg) -> bool {
     match msg {
         .NewText | .GoTo(_) | .Drop(_) | .Rename(_) | .AskWipe | .Wipe | .Load => true
@@ -119,12 +123,10 @@ pub fn Desk.tell(mut d: Desk, msg: mix.EditorMsg, ev: web.Event) -> bool {
     let cmds = web.Cmds.new<mix.EditorMsg>()
     let (line, at) = (d.editor.open_line, d.editor.open_at)
     let panel = d.editor.panel
-    let before = d.note_ids()
     let _ = mix.editor_on(mut d.editor, msg, ev, mut cmds)
     d.new_card()
-    // A new text may get the number of one that is gone, but never its file.
-    if !(msg is .Undo) { for id in d.note_ids() { if !before.contains(id) { d.untie(id) } } }
-    if msg is .Drop(id) && d.file_of(id) is .Some(_) { d.editor.says = "Off the list. The file is still there." }
+    // What Penpal's editor opened closes what is open of Erle's.
+    d.seam.settle(d.editor)
     // Who asks for the list gets it, also when there is nothing in it.
     if msg is .Review && panel != .Review && d.editor.panel == .None { d.editor.panel = .Review }
     // Those are only on the web page until now.
@@ -203,9 +205,11 @@ fn Desk.order(mut d: Desk, data: str) {
             d.follow = true
             d.top = if part.len() > 1 { number(part[1]).to_f32() } else { 0.0 }
             d.at()
-            d.shows_file()
-            // Another program may have written in the file since last time.
-            if d.tied() is .Some(tie) { d.todo.push(.Read { path: tie.path.clone(), why: .Look }) }
+            // The note that was on its way is on the page now. Any other text the brain puts there is as good as typed.
+            if d.opening && d.box.text == plain(d.coming).0 {
+                d.opening = false
+                d.coming = ""
+            } else if !d.opening { d.seam.typed(d.page()) }
         }
         "choose" => {
             let part = rest.split(" ")
@@ -223,10 +227,8 @@ fn Desk.order(mut d: Desk, data: str) {
             }
         }
         "give" => d.todo.push(.Give(rest))
-        "file" => {
-            let (name, _text) = after_line(rest)
-            d.save_file(name)
-        }
+        // Ctrl+S: the desk gets it now, and does not wait for the pause.
+        "file" => d.pause_note()
         // The rest is about a page: its fields, its voice, its older versions.
         _ => {}
     }
@@ -236,6 +238,7 @@ fn Desk.order(mut d: Desk, data: str) {
 fn Desk.typed(mut d: Desk) {
     d.follow = true
     d.port("typed", "${d.unit(d.box.caret)}\n${d.box.text}")
+    if !d.opening { d.seam.typed(d.page()) }
 }
 
 /// The caret is somewhere else.
@@ -281,6 +284,8 @@ fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods, to: u64) {
     let ctrl = mods.cmd || mods.ctrl
     let (name, code) = key_name(key, mods.shift)
     let lent = !d.editor.lent.is_empty()
+    // What is open of Erle's closes first, and then the text has the keys.
+    if key is .Escape && d.seam.escape() { return }
     if lent && ctrl && key is .Enter {
         let _ = d.tell(.GiveBack, web.Event.empty())
         return

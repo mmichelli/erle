@@ -48,11 +48,12 @@ if [ "${1:-}" = test ]; then
         mix|erle|window) which="$1"; shift ;;
         *) which="mix erle window" ;;
     esac
+    bad=0
     for part in $which; do
         echo "== $part"
-        nice -n 10 "$blood" test "$part" "$@"
+        nice -n 10 "$blood" test "$part" "$@" || bad=1
     done
-    exit 0
+    exit $bad
 fi
 nice -n 10 "$blood" build window.main -o "$out/bin/erle-note"
 echo "$out/bin/erle-note"

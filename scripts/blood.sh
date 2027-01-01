@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# blood.sh: all that tries the Blood editor (docs/blood.md).
+#   scripts/blood.sh test     Penpal's promises on the brain, Erle's promises on the seam (B1, B2, B3, B5, B6, B7, each with a
+#                             twin that is broken on purpose), the window against a toy desk, and then the real window on a
+#                             desktop nobody sees: opened, typed in, killed, opened again
+#   scripts/blood.sh speed    B4: every key a frame within 50 ms, in a note of 20,000 letters, with a desk that is slow, hangs
+#                             and is killed
+#   scripts/blood.sh build    only builds ~/.cache/erle-blood-target/bin/erle-note
+# Nothing is fetched. BLOOD, KIT and WGPU say where Blood 0.0.25, its kit and wgpu-native are (see apps/blood/build.sh);
+# PENPAL a built Penpal, for the checker and the fonts. Without sway and wtype the real window is left out, and it says so:
+# ERLE_BLOOD_WINDOW=must makes that a failure.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)/apps/blood"
+export BLOOD="${BLOOD:-$HOME/.cache/easy-to-mix-up-blood/v/blood}"
+export KIT="${KIT:-$HOME/.local/share/penpal-dev/blood-0.0.25/pkg}"
+export WGPU="${WGPU:-$HOME/.local/share/penpal-dev/wgpu-29.0.1.1}"
+
+hidden() {
+    if command -v sway >/dev/null && command -v wtype >/dev/null; then return 0; fi
+    echo "blood.sh: no sway or no wtype here, so the real window is not tried"
+    [ "${ERLE_BLOOD_WINDOW:-}" = must ] && exit 1
+    return 1
+}
+
+case "${1:-}" in
+    build) "$here/build.sh" ;;
+    test)
+        shift
+        bad=0
+        "$here/build.sh" test "$@" || bad=1
+        if [ $# = 0 ] && hidden; then
+            "$here/build.sh" > /dev/null
+            echo "== the real window"
+            bash "$here/try/window-test.sh" || bad=1
+        fi
+        [ $bad = 0 ] && echo "blood.sh: all of it passes" || echo "blood.sh: something FAILED"
+        exit $bad ;;
+    speed)
+        hidden || exit 0
+        "$here/build.sh" > /dev/null
+        bash "$here/try/speed.sh" ;;
+    *) sed -n '2,11p' "$0"; exit 2 ;;
+esac

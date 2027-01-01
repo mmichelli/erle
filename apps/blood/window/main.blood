@@ -1,5 +1,5 @@
-/// `erle-note Boat.md` opens one note of Erle's folder in Penpal's editor. The file is the note: it is written down after every pause,
-/// whole or not at all, and never over what the phone or the service wrote meanwhile.
+/// `erle-note Boat` opens one note of Erle's in Penpal's editor. The window has no folder, no key and no connection: it asks
+/// Erle's desk, a program of its own, a line at a time. What is asked and when is decided in `../erle`; here it is carried.
 namespace window
 
 const MS: u64 = 1000 * 1000
@@ -21,18 +21,91 @@ fn words(bytes: Vec<u8>) -> str { std.text.from_utf8(bytes) catch { std.Malforme
 ///   ERLE_NOTE_SHARE    the folder with rules.txt, the fonts and the model
 ///   ERLE_NOTE_CHECKER  the checker, a program of its own
 ///   ERLE_NOTE_STATE    where it is kept how the page looks, and the words somebody taught it
+///   ERLE_NOTE_DESK     Erle's desk, the program that has the notes
 fn Places.now() -> Places needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
-    let program = slashes(std.sys.Fs.resolve(std.sys.Process.self_path()?)?)
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?.replace("\\", "/")
     let own = std.sys.home_dir() ?? "."
-    let home = above(above(program))
+    let part = program.split("/")
+    let home = if part.len() > 2 { std.text.join(part[0..part.len() - 2].to_vec(), "/") } else { "." }
     Places {
         share: std.os.env("ERLE_NOTE_SHARE") ?? "$home/share/erle-note"
         checker: std.os.env("ERLE_NOTE_CHECKER") ?? "$home/bin/erle-note-checker"
         texts: std.os.env("ERLE_NOTE_STATE") ?? "$own/.local/share/erle/note"
+        desk: std.os.env("ERLE_NOTE_DESK") ?? "$home/bin/erle-desk"
     }
 }
 
-struct Places { share: str, checker: str, texts: str }
+struct Places { share: str, checker: str, texts: str, desk: str }
+
+/// Erle's desk: a program of its own. What it says comes a line at a time, and what it is told waits here until it takes it,
+/// so that a desk that is slow or hangs never holds up a key.
+struct Wire {
+    child: std.sys.IoChild
+    got: std.bytes.Bytes
+    out: std.bytes.Bytes
+}
+
+fn start_desk(at: Places) -> Option<Wire> needs { std.sys.Process } {
+    let cmd = std.sys.command(at.desk)
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return .None }
+    .Some(Wire { child: move child, got: std.bytes.Bytes.new(), out: std.bytes.Bytes.new() })
+}
+
+/// The whole lines in what has come, and how much of it they were.
+pub fn lines_in(got: [u8]) -> (Vec<str>, u64) {
+    let out = Vec.new<str>()
+    let (from, at) = (0u64, 0u64)
+    while at < got.len {
+        if got[at] == 10 {
+            if at > from { out.push(std.text.from_utf8_lossy(got[from..at])) }
+            from = at + 1
+        }
+        at += 1
+    }
+    (move out, from)
+}
+
+/// What the desk has said since last time. Nothing is waited for. Without an answer it is gone.
+fn Wire.listen(mut w: Wire) -> Option<Vec<str>> {
+    loop {
+        let n = w.child.read_stdout_within(mut w.got, 0) catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { break } else { return .None } }
+        if n == 0 { return .None }
+    }
+    let (all, used) = lines_in(w.got.view_of())
+    if used > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(w.got.view_of()[used..w.got.len()])
+        w.got = move rest
+    }
+    .Some(move all)
+}
+
+/// As much as the desk takes now of what it is to be told. False when it is gone.
+fn Wire.tell(mut w: Wire) -> bool {
+    let at: u64 = 0
+    while at < w.out.len() {
+        let n = w.child.write_some(w.out.view_of()[at..w.out.len()]) catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { break } else { return false } }
+        if n == 0 { break }
+        at += n
+    }
+    if at > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(w.out.view_of()[at..w.out.len()])
+        w.out = move rest
+    }
+    true
+}
+
+fn hang_up(move wire: Option<Wire>) needs { std.sys.Process } {
+    match move wire {
+        .Some(w) => {
+            let Wire { child, .. } = w
+            std.sys.IoChild.abort(move child)
+        }
+        .None => {}
+    }
+}
 
 /// The checker: a program of its own beside this one, so that writing never waits for it.
 struct Ear {
@@ -138,7 +211,7 @@ fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let was = field_now(d)
     let to_text = ui.key("page").child("paper")
     // A button does not take the keys from where somebody writes: a field, if one is open, and else the text.
-    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _) || msg is .Files(_)
+    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _)
     let replaced = msg is .Tell(.Replace) || msg is .Tell(.ReplaceAll) || msg is .Tell(.Replacing)
     match move msg {
         .Begin | .Wake => {}
@@ -150,7 +223,6 @@ fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             d.seek_side = false
         }
         .Wrote(field, change) => d.wrote(field, change)
-        .Files(it) => d.did_file(it)
         .Press(key, mods) => d.press(key, mods, d.box.caret)
         .Named => { let _ = d.tell(.Renamed, web.Event.text(web.EVENT_INPUT, d.field.value.clone())) }
     }
@@ -158,50 +230,42 @@ fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if button || now != was { cmds.focus(match now { .Some(field) => key_of(if replaced { .With } else { field }), .None => to_text }) }
 }
 
-/// A name for a file beside the note that is not taken yet: "Boat (not saved).md", "Boat (not saved 2).md".
-pub fn beside_name(path: str, n: u64) -> str {
-    let name = name_in(path)
-    let part = name.split(".")
-    let end = if part.len() > 1 { ".${part[part.len() - 1]}" } else { "" }
-    let stem = name[0..name.len() - end.len()]
-    inside(above(path), "$stem (not saved${if n > 1 { " $n" } else { "" }})$end")
-}
-
-/// The window is gone, and the note could not be written in its place: the other side wrote too, or the disk said no.
-/// What was on the page goes beside the note, and where that can't be done either, into Erle's own folder.
-fn keep_beside(path: str, text: str, own: str) -> str needs { std.sys.Fs } {
-    for n in 1..50 {
-        let to = beside_name(path, n)
-        if write_new(to, text) { return to }
+/// The program is told to end, or the window is closed: the desk gets what is on the page, and is given a moment to answer.
+/// A desk that is killed in the middle has written it down or has not, and never a half.
+fn last_hand(mut d: Desk, mut wire: Wire, ms: u64) needs { std.sys.Clock, std.sys.Stdio } {
+    d.hand_last()
+    let until = std.sys.Clock.now() + ms * MS
+    loop {
+        for one in std.mem.replace(mut d.todo, []) {
+            if one is .Line(line) {
+                wire.out.push_bytes(std.bytes.of_str(line).view_of())
+                wire.out.push_bytes(std.bytes.of_str("\n").view_of())
+            }
+        }
+        if d.kept() || !wire.tell() { break }
+        let .Some(all) = wire.listen() else { break }
+        for line in all { d.desk_said(line) }
+        if d.kept() || std.sys.Clock.now() >= until { break }
+        std.sys.Clock.sleep(std.time.millis(5))
     }
-    for n in 1..50 {
-        let to = beside_name("$own/${name_in(path)}", n)
-        if write_new(to, text) { return to }
-    }
-    ""
-}
-
-/// The last thing before the program ends: the note is written if it is not yet.
-fn last_save(mut d: Desk, own: str) needs { std.sys.Fs, std.sys.Stdio } {
-    let .Some(t) = d.tied() else { return }
-    if !d.unsaved() { return }
-    let text = as_file(d.box.text, t.ends)
-    // A page that never showed what is in the file does not go over it.
-    if d.files.ready { if write_file(t.path, text, .Some(as_file(t.saved, t.ends)), false) is .Done { return } }
-    let to = keep_beside(t.path, text, own)
-    std.sys.Stdio.eprintln(if to.is_empty() { "The note could not be written, and nothing beside it either." } else { "The note was changed elsewhere, or could not be written. What was on the page is in $to" })
+    if !d.kept() { std.sys.Stdio.eprintln("Erle's desk did not answer: what was typed since the last pause may not be in the note.") }
 }
 
 /// Shows the window until it is closed, or until the program is told to end.
-fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
+fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
     let rules = std.sys.Fs.read_text("${at.share}/rules.txt") catch { _ => "" }
     let shelf = Shelf { folder: at.texts.clone(), held: Map.new() }
     let d = Desk.open(rules)
     d.dark = prefers_dark()
-    d.files = Files.from("", above(file), slashes(std.sys.home_dir() ?? "/"))
-    d.todo.push(.Read { path: file.clone(), why: .Open })
     d.begin()
-    let title = "${name_in(file)} – Erle"
+    // A name that no other window has or had: every hand to the desk is named after it.
+    d.open_note(note, "${std.os.current_pid()}-${std.sys.Clock.wall().ns / 1000000}")
+    let title = "${name_in(note)} – Erle"
+    let wire = Option<Wire>.None
+    // The desk has not taken all it was told.
+    let unsent = false
+    // The desk could not be started, and that was said.
+    let missed = false
     let ear = start_checker(at)
     if ear is .None { d.port("help", "failed") }
     // The checker still has something to say: it is getting ready, or it was asked something.
@@ -212,10 +276,10 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     // How often it was started again, and when it last said something or had nothing to say.
     let (again, heard) = (0u64, 0u64)
     let (timer, due) = (0u32, 0u64)
-    // What the file looked like when it was last looked at, and when that was.
-    let (looked, seen) = (0u64, "")
-    // The window was asked to close once, and stayed open with a question.
-    let stayed = false
+    // When the desk was last asked for news.
+    let looked = 0u64
+    // The window was asked to close, and stays until the desk has what is on the page. Asked once more it goes.
+    let (going, asked_again) = (false, false)
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     r.font(PLAIN, "${at.share}/inter-regular.ttf")
@@ -223,6 +287,8 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     let begun = false
     loop {
         let listens = (waits || owed > 0) && ear is .Some(_)
+        // The desk owes an answer, or has not taken all it was told.
+        let talks = d.seam.waits() || unsent
         let more = r.next(mut d, { s, mut sh =>
             let looks = ui.app.WindowSpec.standard(1160.0, 800.0)
             // The system draws the top of the window, light or dark as the rest of it.
@@ -230,7 +296,8 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
             sh.window_with(ui.app.MAIN, title, looks)
             sh.on_close(.Leave)
             if due > 0 { sh.at("pause", due, .Wake) }
-            sh.every("disk", std.time.seconds(1), .Wake)
+            sh.every("desk", std.time.seconds(1), .Wake)
+            if talks { sh.every("line", std.time.millis(15), .Wake) }
             if listens { sh.every("ear", std.time.millis(15), .Wake) }
         }, draw, on)
         if !more { break }
@@ -246,24 +313,47 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
         let end = std.sys.Signals.try_recv(told) catch { std.sys.IoError { .. } => Option<std.sys.Signal>.None }
         if end is .Some(_) { break }
         let changed = false
-        // The phone and the service write the same file. Once a second it is looked at from outside, and read when it is another.
+        // What the desk has said. A desk that is gone is started again within a second.
+        let lines = match move wire {
+            .Some(w) => {
+                let all = w.listen()
+                wire = .Some(move w)
+                move all
+            }
+            .None => {
+                wire = .None
+                Option<Vec<str>>.Some([])
+            }
+        }
+        match lines {
+            .Some(all) => for line in all {
+                d.desk_said(line)
+                changed = true
+            }
+            .None => {
+                hang_up(move wire)
+                wire = .None
+                d.desk_gone()
+                changed = true
+            }
+        }
+        // The phone and the service write the same note. Once a second the desk is asked how it reads now.
         if r.now_ns() - looked >= 1000 * MS {
             looked = r.now_ns()
-            if d.tied() is .Some(t) {
-                let now = stamp(t.path)
-                if now != seen {
-                    seen = now.clone()
-                    if !now.is_empty() { d.todo.push(.Read { path: t.path.clone(), why: .Look }) }
-                }
-            }
+            d.second()
         }
         if due > 0 && r.now_ns() >= due {
             due = 0
             d.hear(.Timeout(timer))
             changed = true
         }
-        // The window is asked to close: what is on the page is written first.
-        if d.leaving { d.keep() }
+        // The window is asked to close: the desk gets what is on the page first.
+        if d.leaving {
+            d.leaving = false
+            asked_again = going
+            going = true
+            d.hand_last()
+        }
         // What the checker says can open a field too.
         let (panel, field) = (d.editor.panel, field_now(d))
         if !listens || heard == 0 { heard = r.now_ns() }
@@ -320,8 +410,8 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
                     .Get { id, key } => d.hear(.Storage(id, shelf.get(key)))
                     .Set { key, value } => {
                         shelf.set(key, value)
-                        // The editor keeps its text after a pause, and then the note is written too.
-                        if key.starts_with("write.text.") { d.keep() }
+                        // The editor keeps its text after a pause, and then the desk gets it.
+                        if key.starts_with("write.text.") { d.pause_note() }
                     }
                     .Wait { id, ms } => {
                         timer = id
@@ -343,18 +433,52 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
                     .Paste => d.pasted(ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) ?? "")
                     .Give(_) => {}
                     .Close => d.leaving = true
-                    .List(at) => d.listed(at, entries(at))
-                    .Read { path, why } => d.gotten(real(path), read_file(path), why)
-                    .Write { path, text, was, over, quiet } => d.written(path, text, write_file(path, text, was, over), quiet)
+                    .Line(line) => match move wire {
+                        .Some(w) => {
+                            w.out.push_bytes(std.bytes.of_str(line).view_of())
+                            w.out.push_bytes(std.bytes.of_str("\n").view_of())
+                            wire = .Some(move w)
+                        }
+                        .None => wire = .None
+                    }
+                    .Start => {
+                        hang_up(move wire)
+                        wire = start_desk(at)
+                        if wire is .Some(_) { d.desk_started() } else if !missed {
+                            // Said once. It is tried again every second, and what is written stays on the page meanwhile.
+                            missed = true
+                            d.says(NO_DESK)
+                        }
+                    }
                 }
             }
+            d.settle_note()
         }
-        // Written, and the window may go. Where it could not be written there is a question on the page now, and the window stays.
-        // Who closes it once more means it: then what is on the page goes beside the note.
-        if d.leaving {
-            d.leaving = false
-            if !d.unsaved() || stayed { r.request_quit() } else { stayed = true }
-            changed = true
+        // The desk takes what it can of what it is told. The rest waits, and no key waits for it.
+        let there = match move wire {
+            .Some(w) => {
+                let ok = w.tell()
+                unsent = !w.out.is_empty()
+                wire = .Some(move w)
+                ok
+            }
+            .None => {
+                wire = .None
+                unsent = false
+                true
+            }
+        }
+        if !there {
+            hang_up(move wire)
+            wire = .None
+            d.desk_gone()
+        }
+        // The desk has it, and the window may go. Until then it stays and says so. Who closes it once more means it.
+        if going {
+            if d.kept() || asked_again { r.request_quit() } else if d.editor.says != KEEPING {
+                d.says(KEEPING)
+                changed = true
+            }
         }
         // A file came, a question about one, or a card with a field: the keys go where they belong now.
         if d.editor.panel != panel || field_now(d) != field { let _ = r.send(mut d, ui.app.MAIN, .Begin, on) }
@@ -374,8 +498,17 @@ fn show(at: Places, file: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     stop(move ear)
     d.leave()
     for one in std.mem.replace(mut d.todo, []) { if one is .Set { key, value } { shelf.set(key, value) } }
-    last_save(mut d, at.texts)
+    match move wire {
+        .Some(w) => {
+            if !d.kept() { last_hand(mut d, mut w, 3000) }
+            hang_up(.Some(move w))
+        }
+        .None => {}
+    }
 }
+
+const NO_DESK: str = "Erle is not running here. What you write stays on the page until it is."
+const KEEPING: str = "Erle has not got all of the note yet. Close once more to leave without it."
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
@@ -384,12 +517,13 @@ pub fn main() -> u8 {
             std.sys.Fs.make_dir_all(at.texts)?
             let args = std.os.args()
             if args.len() == 0 {
-                std.sys.Stdio.eprintln("erle-note NOTE.md: opens that note")
+                std.sys.Stdio.eprintln("erle-note NOTE: opens that note")
                 return 2
             }
+            let note = if args[0].ends_with(".md") { args[0][0..args[0].len() - 3].clone() } else { args[0].clone() }
             // Before anything else begins, so that every part of the program leaves these to us.
             let told = std.sys.Signals.open([.Term, .Hup, .Int])?
-            show(at, real(args[0]), told)
+            show(at, note, told)
             std.sys.Signals.close(move told)?
             0
         } catch { _ => 1 }
@@ -410,8 +544,11 @@ test "what is no message is known at once" {
     assert !is_broken(std.bytes.of_str("12\nhelp").view_of()) && !is_broken(std.bytes.of_str("12").view_of()) && !is_broken(std.bytes.of_str("").view_of())
 }
 
-test "what could not be written gets a name beside the note" {
-    assert beside_name("/n/Boat.md", 1) == "/n/Boat (not saved).md"
-    assert beside_name("/n/Work/Blåbær og rømme.md", 3) == "/n/Work/Blåbær og rømme (not saved 3).md"
-    assert beside_name("/n/plain", 1) == "/n/plain (not saved)"
+test "what the desk says comes in parts, and only whole lines count" {
+    let got = std.bytes.of_str("{\"id\": 1}\n\n{\"id\": 2, \"text\": \"Blåbær\"}\n{\"id\"")
+    let (all, used) = lines_in(got.view_of())
+    assert all.len() == 2 && all[0] == "{\"id\": 1}" && all[1] == "{\"id\": 2, \"text\": \"Blåbær\"}"
+    assert std.text.from_utf8_lossy(got.view_of()[used..got.len()]) == "{\"id\""
+    let (none, zero) = lines_in(std.bytes.of_str("{\"id").view_of())
+    assert none.is_empty() && zero == 0
 }

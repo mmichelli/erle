@@ -1,40 +1,79 @@
-# A try: one note of Erle in Penpal's editor
+# Erle's editor in Blood
 
-`erle-note Boat.md` opens one note in a window that Blood draws itself. The editor is Penpal's, copied from
+`erle-note Plan` opens one note in a window that Blood draws itself. The editor is Penpal's, copied from
 `easy-to-mix-up/app` at `e47cd5e`: `mix/` (what the editor knows and decides), `checker/` (the short list of
-rules) and `native/window` (the window). Nothing here is used by Erle yet. It is here to find out whether the
-laptop editor could be this one.
+rules) and `native/window` (the window). Nothing here is used by Erle yet. `docs/blood.md` says what it has to
+do before it is.
 
-What was changed for Erle is in `window/`:
+The window has no notes folder, no key and no connection. It asks Erle's desk, a program of its own, one line
+at a time over its stdin and stdout. The real desk, `erle-desk`, is being written elsewhere. Until it is there,
+`try/desk-stand-in.py` answers the same lines from a folder.
 
-- `main.blood`: the program takes a note, and keeps no text of its own. Only how the page looks and the words
-  somebody taught it are kept, in `ERLE_NOTE_STATE`.
-- `files.blood`: the note is written after every pause (600 ms), when the window closes, and when the program is
-  told to end. What another program wrote comes on the page within a second, and the caret stays where it was.
-  Where both wrote, it asks, and until there is an answer nothing is written.
-- `disk.blood`: a note is written whole or not at all (beside it first, then moved in its place, with the rights it had), and only if the
-  file still reads as it was last seen.
-- `desk.blood`, `look.blood`: Penpal's own list of texts is gone. One window is one note.
-- `note_tests.blood`: the tests of all this.
+## What is where
 
-Left out of the copy: lending a text to another program, fixing without a window, and what is only for Windows.
+- `mix/`, `checker/`: Penpal's, as they are. Not changed here.
+- `erle/`: Erle's own part, and the only place that decides anything about the note. It reaches nothing: it is
+  told what happened and gives orders.
+  - `seam.blood`: the window's end of the seam. The note (it hands after a pause, takes the answer, shows news
+    only when nothing is unhanded, and hands again to a desk that was killed: the rule is `spec/Window.tla`'s,
+    with the same names), speaking at the caret, the AI editor that only offers, what is kept, and one thing
+    open at a time.
+  - `lines.blood`: the lines as they are written and read. `text.blood`: where two texts differ, and the
+    paragraph the caret is in.
+  - `world_tests.blood`: a small world around the seam, with a desk that is slow, away, answers late or is
+    killed, a service that is away, ears that stop, and somebody writing elsewhere.
+  - `promises_tests.blood`: Erle's promises, tried in every state of that world with Blood's `verify`. B1
+    `WrittenIsKept` and `InTheEnd`, B2 `NobodyOverwritten`, B3 `SaidIsKept`, `HeardOnce`, `SaidWhereAsked` and
+    `InTheEnd`, B5, B6 and B7. Each has a twin, "would notice …", that breaks the window or the world on
+    purpose (`Fault` in `world_tests.blood`), and the promise has to fail then.
+- `window/`: the program.
+  - `main.blood`: starts the desk and the checker, carries the lines both ways, and never waits for either.
+    What the desk is to be told waits in the window until the desk takes it.
+  - `note.blood`: obeys the seam's orders. The desk's text comes on the page where it differs, the caret stays
+    with its words, and Undo takes it back. A note keeps the line ends it came with.
+  - `note_tests.blood`: the same promises on the window itself, against a toy desk.
+  - `desk.blood`, `look.blood`, `panels.blood`: Penpal's window, without its list of texts and without its
+    files. One window is one note.
+- `try/`: what tries the real program. `desk-stand-in.py`; `hidden.sh`, a desktop nobody sees (sway without a
+  screen, a home of its own, never the NVIDIA card); `window-test.sh`; `speed.sh`; `key-to-frame.py`, which
+  reads a `WAYLAND_DEBUG=1` log and says how long each key took to become a frame; `screen-reader.py`, which
+  lists what a screen reader can see.
 
-## Build
+Not there yet: keys and buttons for speaking, for the AI editor and for the list of notes (the seam has them,
+the window does not show them), B8 and B9. How the page looks and the words somebody taught the editor are
+still files in `ERLE_NOTE_STATE`, and not asked of the desk.
+
+## Build and test
 
 Nothing is fetched. Blood 0.0.25, its `pkg` folder and wgpu-native 29.0.1.1 have to be on the machine.
 
+    scripts/blood.sh test      # all of it: mix, erle, window, and the real window on the hidden desktop
+    scripts/blood.sh speed     # B4: every key a frame within 50 ms
+    scripts/blood.sh build     # ~/.cache/erle-blood-target/bin/erle-note
+
+`BLOOD`, `KIT` and `WGPU` say where the three are, if not where `scripts/blood.sh` looks. One part alone:
+
     BLOOD=~/.cache/easy-to-mix-up-blood/v/blood \
     KIT=~/.local/share/penpal-dev/blood-0.0.25/pkg \
-    WGPU=~/.local/share/penpal-dev/wgpu-29.0.1.1 ./build.sh        # ~/.cache/erle-blood-target/bin/erle-note
-    ... ./build.sh test                                            # the tests of the window
+    WGPU=~/.local/share/penpal-dev/wgpu-29.0.1.1 ./build.sh test erle -k NobodyOverwritten
 
 The checker, the fonts and the rules are not built here. They are taken from a built Penpal:
 
     P=~/code/easy-to-mix-up/app/out/penpal
     ERLE_NOTE_SHARE=$P/share/penpal ERLE_NOTE_CHECKER=$P/bin/penpal-checker \
-    ERLE_NOTE_STATE=/tmp/erle-note-state ~/.cache/erle-blood-target/bin/erle-note ~/Notes/Boat.md
+    ERLE_NOTE_STATE=/tmp/erle-note-state \
+    ERLE_NOTE_DESK=$PWD/try/desk-stand-in.py ERLE_DESK_FOLDER=/tmp/some-notes \
+    ~/.cache/erle-blood-target/bin/erle-note Plan
 
-## Measuring
+`ERLE_DESK_SLOW=2` makes the stand-in take two seconds for every answer about a note.
 
-`try/key-to-frame.py` reads a `WAYLAND_DEBUG=1` log of the program and says how long each key took to become a
-frame. `try/screen-reader.py` lists what a screen reader can see of the programs on a D-Bus session.
+## What the real window is put through
+
+`try/window-test.sh`: a note is opened and typed in; the window is killed with SIGKILL in the middle of a word;
+it is opened again while another program writes in the note; the desk is killed with SIGKILL; the program is
+told to end before any pause. After each the folder is read. Then the program's own output, the lines to the
+desk and the editor's own files are searched for the words that were typed.
+
+`try/speed.sh`: a note of 20,000 letters, a key every 40 ms, while the desk takes 2 s for an answer, then hangs,
+then is killed and started again. It fails if a key took more than 50 ms to become a frame, or if a word that
+was typed is not in the note afterwards.

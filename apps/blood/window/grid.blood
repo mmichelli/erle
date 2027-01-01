@@ -279,7 +279,6 @@ fn field_keys(mut v: ui.View<Msg>, f: Field) {
             v.on_key(.Enter, ui.Mods { cmd: true, opt: true }, .Tell(.ReplaceAll))
         }
         .Rename => v.on_key(.Enter, ui.Mods {}, .Named)
-        .File => v.on_key(.Enter, ui.Mods {}, .Files(.Enter))
         .Doer => v.on_key(.Enter, ui.Mods {}, .Tell(.Turn))
         .Search => {}
     }
