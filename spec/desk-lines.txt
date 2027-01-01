@@ -71,6 +71,11 @@
 # other way: a window that put them in itself would have them twice. The recording is the
 # desk's until its words are in the note.
 #
+# Places. Where a line has a place in a text (`start`, `end`, `to`, in `ask` both ways and in
+# `changes`), it is counted as the page counts: in UTF-16 units. `æ` is one, and an emoji like 🫐
+# is two. Not in bytes, and not in characters, which is what the service counts in: the desk
+# counts over, both ways, so that no window has to.
+#
 # What the writer taught it. Three things outlive the window, and none of them is a setting or a
 # file of the window's own. The desk keeps them on this device, and asks nobody: they are
 # answered at once, with the service away too.
@@ -312,6 +317,10 @@ ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], 
 answer {"suggestions": [{"sort": "query", "start": 18, "end": 26, "why": "Which day?", "offers": ["Friday"], "to": null}]}
 ask {"ask": "The list goes out thursday.", "marks": [], "note": ""}
 answer {"none": "nothing asked", "say": "*"}
+
+case the AI editor is asked in places as the page counts them
+ask {"ask": "Blåbær 🫐 and æøå: the list goes out thursday.", "marks": [{"start": 37, "end": 45}], "note": "which day"}
+answer {"suggestions": [{"sort": "query", "start": 37, "end": 45, "why": "Which day?", "offers": ["Friday"], "to": null}]}
 
 case no AI editor
 world editor away

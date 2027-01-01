@@ -32,7 +32,7 @@ below says "phone", that is the state of that page. A row without it is not star
 | 13 | Worth remembering | | no |
 | 14 | Markdown shown as it will look: headings, bold, lists, links | | no |
 | 15 | Headings: the overview, going to one, moving a section | | no |
-| 16 | Asking the AI editor about marked words, typed or spoken; answers one at a time; Again | `B5` | no |
+| 16 | Asking the AI editor about marked words, typed or spoken; answers one at a time; Again | `B5` | no: the window has no key, menu entry or card for it yet. The line is ready: its places are counted as the page counts, in UTF-16 units, and the desk counts over to the service's characters (`lines.rs` "the AI editor is asked in places as the page counts them"; `desk.rs` `a_place_is_counted_over_between_the_page_and_the_service`) |
 | 17 | Who wrote what (`Whose.tla`): a part by the editor or by the writer | | no |
 | 18 | Undo and Redo with the words that were put in; opening at a searched word | | try. Phone: Undo try; a note found by its words opens at the top, not at the word |
 

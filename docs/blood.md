@@ -62,7 +62,7 @@ against that one file, so they cannot drift apart.
 | `{"new": name, "template"?}` | the note, or `{"taken": true}` | A new one |
 | `{"write": name, "was", "now", "once"}` | `{"text", "stamp"}`: the note as the desk has it now, which may hold more than `now`. It is answered when it is on the desk's disk, before the service is asked, so `stamp` can be null. The same `once` again is taken once, and answered `"already": true` | What was typed. Never whole over what somebody else wrote |
 | `{"hear": "start", "name", "near"}` and `{"hear": "stop"}` | `{"level"}` while it listens; then the note as it stands now, `{"text", "stamp"}`, or `{"later": true}` | Speaking into the page. What was said comes back in the note and never by itself: a window that put the words in too would have them twice |
-| `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked |
+| `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked. The places (`start`, `end`, `to`), both ways, are counted as the page counts: in UTF-16 units. The service counts in characters (an emoji is one there and two here), and the desk counts over |
 | `{"back": name}` | the note after the service's own undo, which takes back what the AI editor or what was said did, never typing | Undo of what was not typed |
 | `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words: a value of more than 40 letters is refused |
 | `{"words": {}}`, with `"add": word` or `"drop": word` | `{"words": […]}`, the list as it is then | The writer's own words, their dictionary. **With the person, on this device**, in `words.txt` beside `names.txt` in Erle's settings folder, one word a line. Penpal keeps them for the person and not for a text (`write.words`), Erle keeps the person's names and spellings there already, and B6 says they stay on this device. The desk only keeps them; whoever checks tells the checker |
@@ -129,8 +129,6 @@ Still open, found while building the Blood side:
 
 - Nothing tells the window that a note changed elsewhere: it asks `read` every second. Cheap on one
   machine; to be measured on a phone.
-- The places in `ask` are counted as the window counts them (UTF-16). What the service counts in
-  has to be tried with æøå and emoji before the AI editor is wired.
 - `spec/Window.tla` has a desk that is killed and back at once, and none that hangs. The small
   world in `apps/blood/erle` has one that hangs, and one that is away.
 - B4 was 5 to 8 ms a key, at worst 16, with the desk two seconds slow, hung, and killed. One run

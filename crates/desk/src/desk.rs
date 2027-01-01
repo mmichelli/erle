@@ -365,6 +365,37 @@ pub fn mind(recorder: &str, mut desk: impl Read) {
     }
 }
 
+/// A place counted in UTF-16 units, as the page counts, in characters, as the service counts. One
+/// in the middle of a letter is before it.
+fn in_chars(text: &str, units: u64) -> u64 {
+    let mut seen = 0;
+    text.chars().take_while(|letter| {
+        seen += letter.len_utf16() as u64;
+        seen <= units
+    }).count() as u64
+}
+
+/// And the other way. A place after the end is the end.
+fn in_units(text: &str, chars: u64) -> u64 {
+    text.chars().take(usize::try_from(chars).unwrap_or(usize::MAX)).map(|letter| letter.len_utf16() as u64).sum()
+}
+
+/// A list of things with places in them (`start`, `end`, `to`), each place counted over.
+fn counted(list: &Value, over: impl Fn(u64) -> u64) -> Value {
+    let Some(all) = list.as_array() else { return list.clone() };
+    all.iter()
+        .map(|one| {
+            let mut one = one.clone();
+            for key in ["start", "end", "to"] {
+                if let Some(place) = one.get(key).and_then(Value::as_u64) {
+                    one[key] = json!(over(place));
+                }
+            }
+            one
+        })
+        .collect()
+}
+
 /// One of the writer's lists, asked for, or with one entry more or less.
 fn listed(key: &str, list: &kept::List, how: &Value) -> Value {
     let all = match (how["add"].as_str(), how["drop"].as_str()) {
@@ -747,14 +778,36 @@ impl At {
 
     /// The AI editor, about the words that are marked. It only offers: nothing here is written.
     fn ask(&self, asked: &Value) -> Value {
-        let body = json!({"text": asked["ask"], "marks": asked.get("marks").unwrap_or(&json!([])), "note": asked.get("note").unwrap_or(&json!(""))});
+        // The page counts places in UTF-16 units, and the service in characters.
+        let text = asked["ask"].as_str().unwrap_or_default();
+        let marks = counted(asked.get("marks").unwrap_or(&json!([])), |place| in_chars(text, place));
+        let body = json!({"text": asked["ask"], "marks": marks, "note": asked.get("note").unwrap_or(&json!(""))});
         match self.service().and_then(|service| service.reach("/ask", JSON, body.to_string().as_bytes(), EDITOR)) {
             None => json!({"none": "away", "say": "Erle isn't running on this computer"}),
-            Some((200, answer)) => json!({"suggestions": answer["suggestions"]}),
+            Some((200, answer)) => json!({"suggestions": counted(&answer["suggestions"], |place| in_units(text, place))}),
             Some((status, answer)) => {
                 let why = refused(status, &answer);
                 json!({"none": why["error"], "say": why["say"]})
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_counted_over_between_the_page_and_the_service() {
+        // Five letters of one unit, a space, an emoji of two, a space, a word.
+        let text = "blåbæ 🫐 day";
+        for (units, chars) in [(0, 0), (3, 3), (6, 6), (8, 7), (9, 8), (12, 11)] {
+            assert_eq!((in_chars(text, units), in_units(text, chars)), (chars, units));
+        }
+        // In the middle of the emoji is before it, and after the end is the end.
+        assert_eq!((in_chars(text, 7), in_chars(text, 99), in_units(text, 99)), (6, 11, 12));
+        let marks = json!([{"start": 9, "end": 12, "to": null}, {"start": 0, "end": 8, "to": 9}]);
+        assert_eq!(counted(&marks, |place| in_chars(text, place)), json!([{"start": 8, "end": 11, "to": null}, {"start": 0, "end": 7, "to": 8}]));
+        assert_eq!(counted(&json!(null), |place| place), json!(null));
     }
 }
