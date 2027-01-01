@@ -127,15 +127,15 @@ class Page : AppCompatActivity() {
     private var ended: String? = null
     private val quiet = Runnable { word = null; show() }
 
-    /** How the page read, and where the cursor was. [taken] says that what differs from it is a suggestion's. */
-    private class Step(val text: String, val at: Int, val taken: Boolean)
-
     /** How it read before each stretch of typing, for Undo. */
     private val before = ArrayDeque<Step>()
 
     /** What Undo took back, for Redo. Gone when something else is written. */
     private val undone = ArrayDeque<Step>()
     private var settled = true
+
+    /** What is being put in by a press. */
+    private var puts: List<Put> = emptyList()
 
     /** What was done last is a step by itself: what is typed next is another. */
     private var apart = false
@@ -240,9 +240,13 @@ class Page : AppCompatActivity() {
         when (val open = tool ?: return) {
             Tool.MORE -> {
                 val wrong = finds.count { it.wrong }
-                tools.show(open, wrong) { listOf(Item.Thing("To look at", end = "$wrong") { open(Tool.FOUND) }) }
+                tools.show(open, wrong) { listOf(
+                    Item.Thing("To look at", end = "$wrong") { open(Tool.FOUND) },
+                    Item.Thing("Changes") { open(Tool.CHANGES) },
+                ) }
             }
             Tool.FOUND -> tools.show(open, text to finds) { found(text) }
+            Tool.CHANGES -> tools.show(open, text) { changes(text) }
         }
     }
 
@@ -254,6 +258,28 @@ class Page : AppCompatActivity() {
             Item.Thing(Look.marked(this, words, from until to), Look.both(this, offers, if (find.why == kind) "" else find.why)) { go(find) }
         }
     }.ifEmpty { listOf(Item.Thing("Nothing to look at")) }
+
+    /** What was changed by a press, in the sentence it stands in now, and a way to have it as it was. */
+    private fun changes(text: String): List<Item> = Changes.of(before, text).map { one ->
+        val (words, from, to) = Places.around(text, one.start, one.end)
+        val was = one.was.ifBlank { "nothing" }
+        Item.Thing(Look.marked(this, words, from until to), "Was: $was", sign = R.drawable.ic_undo, says = "Take back ${one.now}", signed = { takeBack(one) }) { open(null); bring(one.start, one.end) }
+    }.ifEmpty { listOf(Item.Thing("Nothing changed yet")) }
+
+    /** One change is as it was written, and is the writer's own: it is not asked about again. */
+    private fun takeBack(one: Change) {
+        val text = paper.text.toString()
+        if (!text.startsWith(one.now, one.start)) return
+        val put = Put(one.start, one.now, one.was)
+        val now = text.replaceRange(one.start, one.end, one.was)
+        if (one.slipped && one.was.isNotBlank()) {
+            val mine = Find(one.start, one.start + one.was.length, one.was, emptyList())
+            for (find in listOf(mine, mine.copy(slip = Slip.GRAMMAR))) Shelf.keepWord(this, name, find.name(now))
+        }
+        slips = Finds.after(text, listOf(put), slips)
+        marked = now
+        becomes(now, Finds.after(text, listOf(put), edits), false, puts = listOf(put))
+    }
 
     /** To one that was found, with its card open. */
     private fun go(find: Find) {
@@ -614,14 +640,16 @@ class Page : AppCompatActivity() {
     private fun soon() { ui.removeCallbacks(marking); ui.post(marking) }
 
     /** The page reads [text] now, and [left] is not answered yet. It is a step of its own for Undo. The cursor goes [to] a place in it. */
-    private fun becomes(text: String, left: List<Find>, edited: Boolean, to: Int? = null) {
+    private fun becomes(text: String, left: List<Find>, edited: Boolean, to: Int? = null, puts: List<Put> = emptyList()) {
         val change = Sheet.change(paper.text.toString(), text)
         settled = true
         accepting = edited
         ours = true
+        this.puts = puts
         if (change != null) paper.text!!.replace(change.first, change.second, change.third)
         if (to != null) paper.setSelection(to.coerceIn(0, paper.length()))
         ours = false
+        this.puts = emptyList()
         accepting = false
         apart = true
         edits = left
@@ -652,8 +680,15 @@ class Page : AppCompatActivity() {
             opened = opened && now.wrong
         }
         val (next, left) = Finds.taken(text, now, put, edits)
-        becomes(next, left, edited, to)
+        becomes(next, left, edited, to, put(text, next, now, put))
         if (!now.wrong) again()
+    }
+
+    /** What was put in when [find] was taken with [offer]. Words that were left out took a space with them, and a move is none. */
+    private fun put(text: String, next: String, find: Find, offer: String): List<Put> = when {
+        find.to != null -> emptyList()
+        offer.isEmpty() -> listOfNotNull(Sheet.change(text, next)?.let { (from, to, put) -> Put(from, text.substring(from, to), put) })
+        else -> listOf(Put(find.start, find.was, offer, slipped = find.wrong))
     }
 
     /** All that is sure is put right, in one step. What is not is asked about, one at a time. */
@@ -669,7 +704,7 @@ class Page : AppCompatActivity() {
         // What is left between two that were put right has not gone: the first of it is asked about first.
         slips = Finds.after(text, all.words, slips)
         marked = all.text
-        becomes(all.text, edits, false)
+        becomes(all.text, edits, false, puts = all.words)
     }
 
     /** Nothing is on the card any more, and what it waited for is not wanted. */
@@ -761,15 +796,18 @@ class Page : AppCompatActivity() {
     /** Every answer that needs no choosing is taken. The questions stay. */
     private fun takeAll() {
         var (text, left) = paper.text.toString() to edits
+        val puts = mutableListOf<Put>()
         while (true) {
             val next = left.firstOrNull { it.plain } ?: break
-            val (now, rest) = Finds.taken(text, next, next.offers.firstOrNull() ?: "", left)
+            val offer = next.offers.firstOrNull() ?: ""
+            val (now, rest) = Finds.taken(text, next, offer, left)
+            puts += put(text, now, next, offer)
             text = now
             left = rest
         }
         after = 0
-        opened = left.isNotEmpty()
-        becomes(text, left, true)
+        opened = tool == null && left.isNotEmpty()
+        becomes(text, left, true, puts = puts)
     }
 
     private fun keep() {
@@ -813,7 +851,8 @@ class Page : AppCompatActivity() {
     }
 
     /** The suggestion that is offered is on the screen, wherever the page was. */
-    private fun bring(at: Find?) { paper.post { if (at != null && at.end <= paper.length()) see(at.start) } }
+    private fun bring(at: Find?) { if (at != null) bring(at.start, at.end) }
+    private fun bring(start: Int, end: Int) { paper.post { if (end <= paper.length()) see(start) } }
 
     private fun see(at: Int) {
         val layout = paper.layout ?: return
@@ -846,7 +885,7 @@ class Page : AppCompatActivity() {
         if (!accepting) untouched = false
         if (!accepting && !ours) { if (tool != null) ui.post { open(null) }; opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
         undone.clear()
-        if (settled || apart) { before.addLast(Step(was, at, accepting)); if (before.size > 100) before.removeFirst() }
+        if (settled || apart) { before.addLast(Step(was, at, accepting, puts)); if (before.size > 100) before.removeFirst() }
         settled = false
         apart = false
         back()
@@ -871,7 +910,7 @@ class Page : AppCompatActivity() {
         val was = paper.text.toString()
         val next = from.removeLastOrNull() ?: return back()
         val change = Sheet.change(was, next.text) ?: return step(from, to)
-        to.addLast(Step(was, paper.selectionStart, next.taken))
+        to.addLast(Step(was, paper.selectionStart, next.taken, next.puts))
         put(change)
         paper.setSelection(next.at.coerceIn(0, paper.length()))
         val now = paper.text.toString()
