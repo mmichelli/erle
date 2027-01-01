@@ -329,12 +329,18 @@ class Bubble : Service() {
     private val settled = Runnable { settle() }
     private fun settle() { typing = false; check.run(); draw() }
 
-    private val check = Runnable {
+    private var retried: String? = null
+    private val check: Runnable = Runnable {
         val now = field ?: return@Runnable
         if (now.text == checked || now.text.length > LONG || Config.hidden(this, now.app)) return@Runnable
         Shelf.checkOnce(this, now.text) { found ->
             ui.post {
-                if (found == null || field?.id != now.id || field?.text != now.text) return@post
+                if (field?.id != now.id || field?.text != now.text) return@post
+                if (found == null) {
+                    // It did not answer. Once more for this text, or one that cannot start would be started for ever.
+                    if (retried != now.text) { retried = now.text; ui.removeCallbacks(check); ui.postDelayed(check, AGAIN) }
+                    return@post
+                }
                 finds = found
                 checked = now.text
                 draw()

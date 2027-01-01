@@ -112,7 +112,8 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **The card:** above the row, beside the number, 12 dp inside. One of: an offer (the reason, the
   answers, a cross), the note of a request, or why there was no answer and Again.
 - **Which one:** words that are mixed up, side by side, 16 apart: a drawing (40, in ink), the word, what
-  it means, an example in `soft`. What was written is under a hairline, with Keep. Three at most.
+  it means, an example in `soft`. What was written is under a hairline, with Keep. Three at most. On a
+  screen that lies down it is beside them, and the example is left out. One that stands alone is 240 wide, not the whole card.
 - **Who did it:** the question, who it may have been (one has the tint), a field for a name, and the
   new sentence on the filled button, which changes as a name is chosen or typed. Over other apps
   there is no field: "Someone else" puts "Someone" in the sentence, chosen, to be typed over.
@@ -131,7 +132,9 @@ edge white at 14 %). `mark` in the tokens is no longer used.
 - **The review:** over other apps, in the keyboard's place, when the number is pressed. All that is
   sure is put right already. The field is read in 21 sp, lines 36 dp apart; a word that was put right
   is pressed to be the writer's own again. What is not sure is asked about in a strip below. Undo at
-  the left takes everything back, Done is the filled one, and drawn down it goes.
+  the left takes everything back, Done is the filled one, and drawn down it goes. So it does at a press
+  beside it. With a card it is 160 higher, with words worth remembering 96, and then the number and the
+  marks in the field are away.
 - **The pencil over other apps:** the field in the same place and size, to draw on with one finger and
   scroll with two. The control stands at the lower right, 72 dp, listening from the beginning. Its
   square is blue while the microphone is open and ink when it is not, and nothing is sent before it is

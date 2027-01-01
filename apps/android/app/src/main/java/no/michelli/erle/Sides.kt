@@ -2,6 +2,7 @@ package no.michelli.erle
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
@@ -42,8 +43,11 @@ class Sides(c: Context, private val take: (String) -> Unit, private val keep: ()
         val offers = find.offers.take(MOST)
         val cards = offers.indices.map { find.cards[it] }
         val pictures = cards.map { Picture.of(context, it) }
-        put(LinearLayout(context).apply {
+        // On a screen that lies down there is no height for one under the other, or for an example.
+        val flat = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val choices = LinearLayout(context).apply {
             offers.forEachIndexed { i, offer ->
+                val share = if (offers.size > 1) LayoutParams(0, WRAP_CONTENT, 1f) else LayoutParams(dp(ALONE), WRAP_CONTENT)
                 addView(LinearLayout(context).apply {
                     orientation = VERTICAL
                     // The words stand on one line, whether all of them have a picture or not.
@@ -51,14 +55,13 @@ class Sides(c: Context, private val take: (String) -> Unit, private val keep: ()
                     addView(Look.stand(context, shown(find, i), slip(find)) { take(offer) }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                     cards[i]?.let {
                         addView(text(it.meaning, 14f, Look.ink(context)), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8f) })
-                        addView(text(it.example, 14f, Look.faint(context)), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4f) })
+                        if (!flat) addView(text(it.example, 14f, Look.faint(context)), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4f) })
                     }
                     setOnClickListener { take(offer) }
-                }, LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(16f) })
+                }, share.apply { if (i > 0) marginStart = dp(16f) })
             }
-        })
-        put(View(context).apply { setBackgroundColor(Look.rule(context)); minimumHeight = dp(1f) }, 12f)
-        put(LinearLayout(context).apply {
+        }
+        val wrote = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             val mine = find.cards.last()
             Picture.of(context, mine)?.let { addView(it, LayoutParams(dp(32f), dp(32f)).apply { marginEnd = dp(12f) }) }
@@ -69,7 +72,17 @@ class Sides(c: Context, private val take: (String) -> Unit, private val keep: ()
                 if (mine != null) addView(text(mine.meaning, 14f, Look.ink(context)))
             }, LayoutParams(0, WRAP_CONTENT, 1f))
             addView(strong(Look.answer(context, "Keep", Look.ink(context)) { keep() }))
-        }, 8f)
+        }
+        val rule = View(context).apply { setBackgroundColor(Look.rule(context)) }
+        if (flat) put(LinearLayout(context).apply {
+            addView(choices, LayoutParams(0, WRAP_CONTENT, 2f))
+            addView(rule, LayoutParams(dp(1f), MATCH_PARENT).apply { marginStart = dp(16f); marginEnd = dp(16f) })
+            addView(wrote, LayoutParams(0, WRAP_CONTENT, 1f))
+        }) else {
+            put(choices)
+            addView(rule, LayoutParams(MATCH_PARENT, dp(1f)).apply { topMargin = dp(12f) })
+            put(wrote, 8f)
+        }
     }
 
     /** Who did it: the sentence as it would read, who else it may have been, and somebody [typed] or chosen in the field itself. */
@@ -144,6 +157,9 @@ class Sides(c: Context, private val take: (String) -> Unit, private val keep: ()
     companion object {
         const val MOST = 3
         private const val PICTURE = 40f
+
+        /** One that stands alone is no wider, or a press far from it would take it. */
+        private const val ALONE = 240f
 
         /** Whether it takes more than a row. */
         fun needs(find: Find) = find.cards.isNotEmpty() || find.slip == Slip.WHO || find.senses.isNotEmpty()

@@ -3,6 +3,7 @@ package no.michelli.erle
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -166,6 +167,12 @@ class Page : AppCompatActivity() {
         Shelf.settle(this)
         Shelf.send(this)
         super.onPause()
+    }
+
+    /** Turned: what stands side by side is laid again. A name that is being typed stays as it is. */
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        if (on?.cards?.isNotEmpty() == true) { on = null; slips() }
     }
 
     private val told: () -> Unit = { show() }
@@ -458,7 +465,7 @@ class Page : AppCompatActivity() {
     /** The card leaves a line or two of the page, and the page can be drawn up from under it. */
     private fun fit() {
         fun dp(n: Float) = Look.dp(this, n)
-        panel.most = maxOf(dp(120f), scroll.height - dp(132f))
+        panel.most = maxOf(dp(120f), scroll.height - dp(108f))
         val under = if (panel.visibility == View.VISIBLE) maxOf(dp(136f), card.height + dp(24f)) else dp(136f)
         if (paper.paddingBottom != under) paper.setPadding(paper.paddingLeft, paper.paddingTop, paper.paddingRight, under)
     }

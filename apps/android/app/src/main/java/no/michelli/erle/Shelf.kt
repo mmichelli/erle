@@ -502,11 +502,16 @@ object Shelf {
      */
     fun checkOnce(c: Context, text: String, done: (List<Find>?) -> Unit) {
         val app = c.applicationContext
+        val mine = ++newest
         checker.execute {
+            // Typed on since: nobody waits for this one any more, and the next one waits for it.
+            if (mine != newest) return@execute done(null)
             val lines = Finds.lines(text)
             done(if (lines.isEmpty()) emptyList() else Helper.check(app, Finds.asked(lines), spelled(app))?.let { Finds.on(text, Finds.answer(lines, it), emptySet()) })
         }
     }
+
+    @Volatile private var newest = 0
 
     /** Asks the helper, and tells [done] on the main thread what [read] makes of it. Null if there is no answer. */
     private fun <T> ask(c: Context, line: JSONObject, read: (String) -> T?, done: (T?) -> Unit) {
