@@ -117,7 +117,7 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Learnt, "Document: Worth remembering", ["", "", ""], false),
     action(Act::FixAll, "Document: Fix all", ["Ctrl+Alt+.", "g =", "Ctrl+c Ctrl+f"], false),
     action(Act::Accept, "Suggestion: Accept", ["Ctrl+.", "z =", "Alt+$"], false),
-    action(Act::Dismiss, "Suggestion: Dismiss", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
+    action(Act::Dismiss, "Suggestion: Keep what I wrote", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
     action(Act::NewKind, "New template", ["", "", ""], false),
     action(Act::Whose, "Document: Count who wrote what", ["", "", ""], true),

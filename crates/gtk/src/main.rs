@@ -67,6 +67,11 @@ struct Ui {
     failing: Cell<bool>,
     /// Whether the last thing the writer did was to type.
     typing: Cell<bool>,
+    /// The writer has stopped typing for a while: what was found may be shown. And the wait for it.
+    rested: Cell<bool>,
+    resting: Rc<Cell<Option<glib::SourceId>>>,
+    /// The writer closed the line over the bar. It stays closed until the text changes.
+    hushed: Cell<bool>,
     /// What is still to be written down when something else is shown.
     leaving: RefCell<Option<Box<dyn Fn()>>>,
     /// The dictionary and the rules, which work off to the side.
@@ -87,6 +92,7 @@ struct Ui {
     typed: RefCell<HashSet<String>>,
     typist: Cell<bool>,
     no_typist: Cell<Option<std::time::Instant>>,
+    asking_typist: Rc<Cell<Option<glib::SourceId>>>,
     at_it: Cell<bool>,
     table: RefCell<std::sync::Arc<Table>>,
     named_at: RefCell<Option<(PathBuf, Option<SystemTime>)>>,
@@ -135,7 +141,7 @@ struct Ui {
     habit: Cell<Habit>,
     /// The presses of a binding not yet finished: the `d` of `dd`.
     so_far: RefCell<Vec<String>>,
-    /// What "Accept" and "Dismiss" would press now.
+    /// What "Accept" and "Keep what I wrote" would press now.
     offers: RefCell<Vec<gtk::Button>>,
     /// The notes that say how Erle behaves, under the documents, and which is which row.
     /// The bar at the bottom: what has words on it, with the keys that do the same.
@@ -248,12 +254,14 @@ impl Ui {
     fn empty(&self) {
         self.open.replace(None);
         self.note.replace(Open::default());
-        for timer in [&self.saving, &self.checking, &self.pausing] {
+        for timer in [&self.saving, &self.checking, &self.resting, &self.asking_typist, &self.pausing] {
             if let Some(timer) = timer.take() {
                 timer.remove();
             }
         }
         self.typing.set(false);
+        self.rested.set(true);
+        self.hushed.set(false);
         self.findings.borrow_mut().clear();
         self.fix_all.set_visible(false);
         self.offered.replace(None);
@@ -580,6 +588,10 @@ impl Ui {
             Act::FixAll => self.fix_all(),
             Act::Dismiss if self.only_shows() => self.close_card(),
             Act::Accept | Act::Dismiss => {
+                if self.hushed.replace(false) {
+                    // The line was closed. It is shown again before anything is answered.
+                    return self.check();
+                }
                 let offers = self.offers.borrow().clone();
                 let button = if act == Act::Accept { offers.first().filter(|_| offers.len() > 1) } else { offers.last() };
                 match button {
@@ -865,7 +877,7 @@ fn build(app: &adw::Application) {
         }
     });
 
-    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, card, cards: cards::Cards::default(), tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), leaving: RefCell::new(None), checker: checking::Checking::default(), checked: RefCell::default(), again: RefCell::default(), carried: RefCell::default(), answering: Cell::new(false), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, others, fix_all, seen: Cell::new(None) });
+    let ui = Rc::new(Ui { window, toasts, list, scroll: side_scroll, stack, sheet, page, head: name, foot, card, cards: cards::Cards::default(), tools, shown_keys, tips: vec![(files.clone(), "Files", Act::Files), (bar.clone(), "Actions", Act::Actions)], stale: Cell::new(false), followed: RefCell::default(), vault: RefCell::new(None), open: RefCell::new(None), note: RefCell::default(), saving: Rc::default(), checking: Rc::default(), failing: Cell::new(false), typing: Cell::new(false), rested: Cell::new(true), resting: Rc::default(), hushed: Cell::new(false), leaving: RefCell::new(None), checker: checking::Checking::default(), checked: RefCell::default(), again: RefCell::default(), carried: RefCell::default(), answering: Cell::new(false), unchecked: RefCell::default(), typed: RefCell::default(), typist: Cell::new(false), no_typist: Cell::new(None), asking_typist: Rc::default(), at_it: Cell::new(false), table: RefCell::default(), named_at: RefCell::new(None), findings: RefCell::default(), offered: RefCell::new(None), next: Cell::new(From::Cursor), offering: RefCell::default(), model: Cell::new(None), reading: Cell::new(false), asked: Cell::new(false), asking: RefCell::new(None), read_at: Cell::new(None), pausing: Rc::default(), recording: RefCell::new(None), said: RefCell::default(), said_at: Cell::new(None), landed: RefCell::default(), saying: Cell::new(false), speak, split, seek, items: RefCell::default(), documents: RefCell::default(), changed_at: RefCell::default(), most: RefCell::default(), unfolded: RefCell::default(), been: RefCell::default(), here: RefCell::default(), outlined: RefCell::new(Vec::new()), bar, habit: Cell::new(Habit::VsCode), so_far: RefCell::new(Vec::new()), offers: RefCell::new(Vec::new()), notes: RefCell::new(Vec::new()), order, editor, others, fix_all, seen: Cell::new(None) });
     ui.keys(Habit::named(&std::fs::read_to_string(config().join("erle").join("keys")).unwrap_or_default()));
 
     let on = ui.clone();
@@ -924,6 +936,18 @@ fn build(app: &adw::Application) {
         if on.leave() || warned.replace(true) { glib::Propagation::Proceed } else { glib::Propagation::Stop }
     });
     ui.listen_seek();
+    let (on, wide) = (Rc::downgrade(&ui), Cell::new(0));
+    ui.window.connect_realize(move |window| {
+        let (on, wide) = (on.clone(), wide.clone());
+        if let Some(surface) = window.surface() {
+            surface.connect_layout(move |_, now, _| {
+                if wide.replace(now) != now {
+                    let on = on.clone();
+                    glib::idle_add_local_once(move || if let Some(on) = on.upgrade() { on.laid_again() });
+                }
+            });
+        }
+    });
     let on = Rc::downgrade(&ui);
     let near = move |_: &gtk::Adjustment| {
         if let Some(on) = on.upgrade() {
@@ -954,9 +978,13 @@ fn build(app: &adw::Application) {
             on.sheet.view.grab_focus();
             return glib::Propagation::Stop;
         }
-        if page && key == gdk::Key::Escape && on.habit.get() == Habit::Vim {
+        if page && key == gdk::Key::Escape && on.habit.get() == Habit::Vim && (on.sheet.view.is_editable() || !on.so_far.borrow().is_empty()) {
             on.sheet.view.set_editable(false);
             on.so_far.borrow_mut().clear();
+            return glib::Propagation::Stop;
+        }
+        if page && key == gdk::Key::Escape && on.offered.borrow().is_some() {
+            on.hush();
             return glib::Propagation::Stop;
         }
         let writing = if page {

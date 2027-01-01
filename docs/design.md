@@ -275,6 +275,11 @@ On the laptop, as in Penpal:
 - **Fix all** takes what the checker is sure of, and that is known only once the model has read the
   text. It is one change, so one Undo brings all of it back. What can be right, and what could be
   more than one word, is left and asked about one at a time. It never takes what the editor suggests.
+- **The hint comes by itself, and not while somebody types.** It waits until no key has been pressed
+  for 1.2 seconds. Until then the one that is shown may go, but no other comes. After an answer the
+  next comes at once. Closed with the cross or Escape it stays closed until the text changes; pressing
+  a marked word, or the keys for taking an offer, brings it back. The cross used to mean "keep this
+  word", which is now a button that says so.
 
 Not yet done: every test here uses a stand-in for the model, so how a real one answers, how long it
 takes and what it costs are not measured. What the editor promises is in `spec/Suggest.tla`.

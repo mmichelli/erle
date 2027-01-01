@@ -98,7 +98,8 @@ document itself is where one edits) stands beside it when an AI is set up. Other
 there, and can be pressed when the cursor is in a word that has some. "Fix all" is there while
 something sure can be put right, and is gone when nothing can. Order is there only while
 it is on. Documents are found from the top of the sidebar. What is found
-is offered on one line above that bar. The title bar holds the document's name. Settings, the
+is offered on one line above that bar: the reason, the words to take, "Keep" for what was written,
+and a cross that closes the line. In a narrow window the answers stand under the reason. The title bar holds the document's name. Settings, the
 style sheet, the editor's brief and the templates are not in the sidebar: they are opened from
 Actions (Settings is also Ctrl+, · `g ,` · C-c ,).
 
@@ -121,8 +122,9 @@ to reading; it has the keys below and not the rest of Vim's.
 | undo | Ctrl+Z | `u` | C-/ |
 | redo | Ctrl+Shift+Z | Ctrl+R | C-? |
 | fix all that is sure | Ctrl+Alt+. | `g=` | C-c C-f |
+| close the line until the text changes | Escape | Escape | Escape |
 | take the first offer | Ctrl+. | `z=` | M-$ |
-| dismiss | Ctrl+Shift+. | `zg` | C-c C-k |
+| keep what was written | Ctrl+Shift+. | `zg` | C-c C-k |
 | other words for the one the cursor is in | Shift+F7 | `zo` | C-c w |
 | say who did it | Ctrl+Shift+Y | `gw` | C-c C-w |
 | speak | Ctrl+Shift+Space | Space | C-c C-SPC |

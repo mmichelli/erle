@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 /// How long after the last key: the words are checked, and the note is written down.
 const CHECKED: u64 = 150;
 const WRITTEN: u64 = 500;
+/// What was found is shown when nobody has typed for so long. Until then nothing new comes up.
+const RESTED: u64 = 1200;
 /// How often what was found so far is shown while a long document is checked.
 const SHOWN: Duration = Duration::from_millis(400);
 /// How long to wait before asking for a model that was not there.
@@ -173,7 +175,16 @@ impl Ui {
     pub fn typed(self: &Rc<Self>) {
         self.shut();
         self.typing.set(true);
-        self.looks(From::Cursor);
+        self.hushed.set(false);
+        self.rested.set(false);
+        let on = self.clone();
+        self.later(&self.resting, RESTED, move || {
+            on.rested.set(true);
+            if on.open.borrow().is_some() {
+                on.looks(From::Cursor);
+                on.footer();
+            }
+        });
         self.soon();
         self.save_in(WRITTEN);
         self.read_soon();
@@ -202,6 +213,7 @@ impl Ui {
     pub fn moved(self: &Rc<Self>) {
         self.shut();
         self.typing.set(false);
+        self.rest();
         self.looks(From::Cursor);
         self.soon();
     }
@@ -210,6 +222,20 @@ impl Ui {
     pub fn looks(&self, from: From) {
         self.next.set(from);
         self.offering.borrow_mut().go();
+    }
+
+    /// Nobody waits for the writer to stop typing: something was asked for, or answered.
+    pub fn rest(&self) {
+        self.rested.set(true);
+        if let Some(timer) = self.resting.take() {
+            timer.remove();
+        }
+    }
+
+    /// Put the line over the bar away, until the text changes.
+    pub fn hush(self: &Rc<Self>) {
+        self.hushed.set(true);
+        self.footer();
     }
 
     /// Check the words when the writer stops for a moment.
@@ -545,6 +571,9 @@ impl Ui {
                 on.no_typist.set(Some(Instant::now()));
                 // What waited for it is the dictionary's now.
                 on.again.borrow_mut().extend(on.carried.take());
+                // It may still be on its way. Nobody has to type for it to be asked again.
+                let later = on.clone();
+                on.later(&on.asking_typist, ASK_AGAIN.as_millis() as u64 + 100, move || later.typist());
                 return on.check();
             };
             // Gone from the page while it was read, or the names have changed: then it is not wanted.
@@ -611,7 +640,16 @@ impl Ui {
     /// a cross to leave them as they are. One at a time. Nothing found, and the line is not there.
     pub fn footer(self: &Rc<Self>) {
         let text = self.sheet.text();
-        let now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
+        let mut now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
+        let shown = now.as_ref().zip(self.offered.borrow().as_ref()).is_some_and(|(now, was)| now.same(was));
+        if !self.rested.get() && !shown {
+            // What is shown may go while somebody types. Nothing else comes in its place yet.
+            self.offering.borrow_mut().go();
+            now = None;
+        }
+        if self.hushed.get() {
+            now = None;
+        }
         let (card, changed) = self.card_about(&text, now.as_ref());
         let about = card.or_else(|| now.as_ref().map(|o| ((o.start, o.end), o.slip.map_or(Mark::Editor, Mark::Slip))));
         self.sheet.offered(about.map(|(words, _)| words), about.map_or(Mark::Editor, |(_, mark)| mark));
@@ -633,38 +671,74 @@ impl Ui {
         about.set_ellipsize(gtk::pango::EllipsizeMode::End);
         about.set_max_width_chars(48);
         about.set_tooltip_text(Some(&now.was));
-        self.foot.append(&about);
+        let mut buttons = Vec::new();
         if now.to.is_some() {
             let on = self.clone();
-            self.press("Move it", move || on.take(""));
+            buttons.push(self.press("Move it", move || on.take("")));
         }
         let lit = cards::lit(&now);
         for (at, offer) in now.offers.iter().take(cards::MOST).enumerate() {
             let (on, taken) = (self.clone(), offer.clone());
-            self.answer(cards::lettered(if offer.is_empty() { "Remove" } else { offer }, if at == 0 { &lit } else { &[] }), move || on.take(&taken));
+            buttons.push(self.answer(cards::lettered(if offer.is_empty() { "Remove" } else { offer }, if at == 0 { &lit } else { &[] }), move || on.take(&taken)));
         }
         if self.has_meanings(&now) {
             let on = self.clone();
-            self.press("Meanings", move || on.show_meanings());
+            buttons.push(self.press("Meanings", move || on.show_meanings()));
         }
         let on = self.clone();
-        if now.slip == Some(Slip::Doubt) {
-            // Nothing is wrong, so there is nothing to dismiss.
-            return self.press("Keep", move || on.keep());
+        buttons.push(self.press("Keep", move || on.keep()));
+        self.lay(&about, &buttons);
+    }
+
+    /// The reason and the answers on one line, and the cross that closes it. Where there is no room
+    /// for that the answers stand under the reason.
+    fn lay(self: &Rc<Self>, about: &gtk::Label, buttons: &[gtk::Button]) {
+        let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text("Close").build();
+        close.update_property(&[gtk::accessible::Property::Label("Close")]);
+        close.add_css_class("offer");
+        close.set_focus_on_click(false);
+        let on = self.clone();
+        close.connect_clicked(move |_| on.hush());
+        let wide = |one: &gtk::Widget| one.measure(gtk::Orientation::Horizontal, -1).1 + system::CLOSE;
+        let needed = wide(about.upcast_ref()) + buttons.iter().map(|b| wide(b.upcast_ref())).sum::<i32>() + wide(close.upcast_ref()) + system::APART + system::JOINED;
+        let room = self.stack.width() - 2 * system::CLOSE;
+        if needed <= room {
+            self.foot.remove_css_class("two");
+            self.foot.append(about);
+            buttons.iter().for_each(|button| self.foot.append(button));
+            self.foot.append(&close);
+            return;
         }
-        self.answer(gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text("Dismiss").build(), move || on.keep());
+        self.foot.add_css_class("two");
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, system::CLOSE);
+        about.set_hexpand(true);
+        top.append(about);
+        top.append(&close);
+        let both = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        both.append(&top);
+        cards::rows(&both, buttons, room - 2 * system::INSIDE);
+        self.foot.append(&both);
+        let tall = both.measure(gtk::Orientation::Vertical, -1).1;
+        self.sheet.cover(system::COVERED - system::BUTTON + tall);
     }
 
-    fn press(&self, name: &str, act: impl Fn() + 'static) {
-        self.answer(gtk::Button::with_label(name), act);
+    /// The window has another width: what stands over the bar is laid out for it.
+    pub fn laid_again(self: &Rc<Self>) {
+        if self.offered.take().is_some() {
+            self.footer();
+        }
     }
 
-    fn answer(&self, button: gtk::Button, act: impl Fn() + 'static) {
+    fn press(&self, name: &str, act: impl Fn() + 'static) -> gtk::Button {
+        self.answer(gtk::Button::with_label(name), act)
+    }
+
+    fn answer(&self, button: gtk::Button, act: impl Fn() + 'static) -> gtk::Button {
         button.set_focus_on_click(false);
         button.add_css_class("offer");
         button.connect_clicked(move |_| act());
-        self.foot.append(&button);
-        self.offers.borrow_mut().push(button);
+        self.offers.borrow_mut().push(button.clone());
+        button
     }
 
     /// The writer takes an offer.
@@ -755,6 +829,7 @@ impl Ui {
     /// Look at the page again, where it was just changed at `place`.
     pub fn after(self: &Rc<Self>, place: usize) {
         self.next.set(From::After(place));
+        self.rest();
         self.answering.set(true);
         self.check();
         self.answering.set(false);
@@ -820,6 +895,7 @@ impl Ui {
             return;
         }
         self.shut();
+        self.foot.remove_css_class("two");
         let text = self.sheet.text();
         let marks: Vec<(usize, usize)> = self.sheet.selected().into_iter().collect();
         let field = gtk::Entry::builder().width_chars(44).has_frame(false).build();
@@ -829,7 +905,7 @@ impl Ui {
         self.foot.set_visible(true);
         self.foot.append(&field);
         let on = self.clone();
-        self.press("Ask", move || on.send());
+        self.foot.append(&self.press("Ask", move || on.send()));
         self.asking.replace(Some(Asking { text, marks, field: field.clone() }));
         let on = self.clone();
         field.connect_activate(move |_| on.send());
@@ -887,6 +963,8 @@ impl Ui {
                     let all: Vec<Edit> = client::answers(&answer).into_iter().filter_map(|(found, to)| Edit::answer(&text, found, to)).collect();
                     let none = all.is_empty();
                     on.offering.borrow_mut().suggested(all, !none);
+                    on.rest();
+                    on.hushed.set(false);
                     on.check();
                     if none { on.say("No suggestions") } else { on.in_view() }
                 }
@@ -938,6 +1016,10 @@ impl Ui {
                     let part = |id: BlockId| then.blocks().iter().find(|b| b.id == id).map(|b| b.text.clone());
                     let all = client::suggestions(&answer).into_iter().filter_map(|s| Some(Edit::of(part(s.block)?, s))).collect();
                     on.offering.borrow_mut().suggested(all, asked);
+                    if asked {
+                        on.rest();
+                        on.hushed.set(false);
+                    }
                     on.check();
                     if asked && !on.offering.borrow().any() {
                         on.say("No suggestions");

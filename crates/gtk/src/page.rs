@@ -114,6 +114,8 @@ pub struct Page {
     quiet: Cell<bool>,
     /// It is one of many changes. The page is drawn after the last.
     many: Cell<bool>,
+    /// Where the cursor stood after the last change. Coming there is part of the change.
+    changed_to: Cell<Option<usize>>,
     /// Signs are being put together into a letter: Enter is for that.
     composing: Cell<bool>,
     colours: Cell<&'static system::Colours>,
@@ -238,7 +240,7 @@ impl Page {
 
         let page = Rc::new(Page {
             view, scroll, buffer, rows: RefCell::new(marks::rows("")), tags, hangs: RefCell::default(), lit: Cell::new(None), mark: Cell::default(), covered: Cell::new(system::COVERED), goes: Cell::new(None), touched: Cell::new(false),
-            quiet: Cell::new(false), many: Cell::new(false), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(), pressed_at: RefCell::default(),
+            quiet: Cell::new(false), many: Cell::new(false), changed_to: Cell::new(None), composing: Cell::new(false), colours: Cell::new(system::colours(dark)), typed: RefCell::default(), moved: RefCell::default(), follow: RefCell::default(), pressed_at: RefCell::default(),
         });
         page.measure();
         page.dark(dark);
@@ -332,6 +334,7 @@ impl Page {
             if !on.quiet.get() {
                 on.touched.set(true);
             }
+            on.changed_to.set((!on.quiet.get()).then(|| on.cursor()));
             on.draw();
             if !on.quiet.get() {
                 on.uncover();
@@ -349,6 +352,9 @@ impl Page {
             }
             on.light();
             on.level();
+            if on.changed_to.take() == Some(on.cursor()) {
+                return;
+            }
             if let Some(told) = &*on.moved.borrow() {
                 told();
             };
