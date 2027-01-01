@@ -101,8 +101,8 @@ things, by the same names.
 | B3 | **Said lands once, where it was asked for.** What is spoken goes after the paragraph the cursor was in when speaking began, also when typing went on meanwhile. Never twice, never lost with the window. | `SaidIsKept`, `HeardOnce` and `SaidWhereAsked` in `spec/Window.tla`. `verify`, speaking and typing in any order, answers late, twice and never. |
 | B4 | **A letter never waits.** It is on the screen within 50 ms in a note of 20,000 letters, with the checker, the desk and the service slow or gone. | Measured in the real window and the real page. Fails the build when slower. |
 | B5 | **The AI editor only offers.** Nothing of it is in the text without a press, and an answer about an older text is dropped. | `verify`, answers that come late and out of order. |
-| B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Nothing leaves the device but to the writer's own service. | The log and every line to the desk are searched for a word that was written. On Android the page has no network of its own. |
-| B7 | **One thing open at a time.** One panel or card. Escape or Back closes it, and the text has the keys again. | `verify`, any presses in any order. |
+| B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Only the lines that have to carry words do (`write`, `read`, `new`, `find`, `ask`, `hear` with the paragraph it is near, and the checking), and `keep` never does. Nothing leaves the device but to the writer's own service. The words somebody taught it are their dictionary, kept on this device as such. | Every line to the desk, the log and what `keep` holds are searched for a word that was written. On Android the page has no network of its own. |
+| B7 | **One thing open at a time.** One panel. The list at the side and the card of the word it points at belong together, as in Penpal; nothing of Erle's is open beside something of Penpal's. Escape or Back closes what is open, the innermost first, and then the text has the keys again. | `verify`, any presses in any order. |
 | B8 | **It can be used without a mouse, and read aloud.** Every action has a key; every control has a name a screen reader gets. | Listed and counted from the window. Where Blood cannot do it yet, it is written here as not done. |
 | B9 | **It looks like Penpal's editor.** The same grid, sizes, buttons and panels, from Penpal's one file (`window/grid.blood`), which Erle does not change. Only the name, the icon and the colours are Erle's, and the colours are in one file. Light and dark. | The colours are compared with `design/tokens.css`; pictures of every screen beside Penpal's. |
 
@@ -116,6 +116,18 @@ is dropped after it was answered for, and the window is told; where the service 
 speaking began and the paragraph was changed since, what was said goes last.
 
 Known gap: a desk that is killed while the microphone is open leaves the recorder running.
+
+Still open, found while building the Blood side:
+
+- Nothing tells the window that a note changed elsewhere: it asks `read` every second. Cheap on one
+  machine; to be measured on a phone.
+- The places in `ask` are counted as the window counts them (UTF-16). What the service counts in
+  has to be tried with æøå and emoji before the AI editor is wired.
+- `spec/Window.tla` has a desk that is killed and back at once, and none that hangs. The small
+  world in `apps/blood/erle` has one that hangs, and one that is away.
+- B4 was 5 to 8 ms a key, at worst 16, with the desk two seconds slow, hung, and killed. One run
+  of five, on a machine at load 18 just after a build, had three keys over 50 ms. To be measured
+  again on a quiet machine before it is called green.
 
 What it does not promise: anything on the Mac, and a note that two people change in the same words
 at the same moment. There the service keeps both, one after the other, and a person chooses.
