@@ -58,15 +58,48 @@ final class CheckedTests: XCTestCase {
 
     func testAWordThatIsKeptIsAskedAboutAgainOnlyElsewhere() {
         let two = "Look over their. I saw their dog."
-        let at = { Found(start: $0, end: $0 + 5, kind: "doubt", why: "Are you sure?", offers: ["there"]) }
+        for (kind, elsewhere) in [("doubt", true), ("grammar", true), ("spelling", false)] {
+            let at = { Found(start: $0, end: $0 + 5, kind: kind, why: "", offers: ["there"]) }
+            var offering = Offering()
+            offering.open([part(1, two)])
+            offering.go(1)
+            offering.checked(part(1, two), [at(10), at(23)])
+            offering.keep()
+            XCTAssertEqual(offering.shown?.found.start, elsewhere ? 23 : nil, kind)
+            offering.checked(part(1, two), [at(10), at(23)])
+            XCTAssertEqual(offering.found[1], elsewhere ? [at(23)] : nil, kind)
+        }
+    }
+
+    func testOtherWordsChangeWhatStandsBesideThemToo() throws {
+        let text = "It is a big day.", big = Place(block: 1, start: 8, end: 11)
+        let read = { try JSONDecoder().decode(Sense.self, from: Data(($0 as String).utf8)) }
+        let now = try read(#"{"says": "a big day", "offers": ["major", "important"], "puts": [{"start": 8, "end": 11, "text": "major"}, {"start": 6, "end": 11, "text": "an important"}]}"#)
+        let put = now.put(1, for: big)
+        XCTAssertEqual(Offering.put(put.text, put.start, put.end, in: text), "It is an important day.")
+        let old = try read(#"{"says": "a big day", "offers": ["major", "important"]}"#).put(0, for: big)
+        XCTAssertEqual(Offering.put(old.text, old.start, old.end, in: text), "It is a major day.")
+        XCTAssertNil(Offering.put("x", 8, 99, in: text), "there is no such place")
+    }
+
+    func testWhatTheModelHasNotReadIsCheckedAgain() throws {
+        XCTAssertEqual(try read(#"{"found": [], "typed": false}"#).typed, false)
+        let (one, two) = (part(1, "teh"), part(2, "big"))
         var offering = Offering()
-        offering.open([part(1, two)])
-        offering.go(1)
-        offering.checked(part(1, two), [at(10), at(23)])
-        offering.keep()
-        XCTAssertEqual(offering.shown?.found.start, 23)
-        offering.checked(part(1, two), [at(10), at(23)])
-        XCTAssertEqual(offering.found[1], [at(23)])
+        offering.open([one, two])
+        XCTAssertEqual(offering.unchecked, [one, two])
+        offering.checked(one, [], typed: false)
+        XCTAssertEqual(offering.unchecked, [two, one], "what nothing is known of comes first")
+        offering.checked(two, [])
+        XCTAssertEqual(offering.unchecked, [one])
+        offering.checked(one, [], typed: true)
+        XCTAssertEqual(offering.unchecked, [])
+        XCTAssertEqual([0, 1, 2, 9].map(Offering.pause), [5, 10, 20, 60])
+    }
+
+    func testAServiceThatIsAwayHasCheckedNothing() async {
+        let said = await Service(port: 1, key: "k").check("teh")
+        XCTAssertNil(said)
     }
 
     func testAnOfferThatIsOpenCanBeKeptAfterTheCaretHasLeft() {

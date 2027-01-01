@@ -145,6 +145,8 @@ struct Offering {
     /// What the checker found in each part, and the words of the part it was found in.
     private(set) var found: [Int: [Found]] = [:]
     private var looked: [Int: String] = [:]
+    /// The parts that the model had not read when they were checked.
+    private var half: Set<Int> = []
     /// The sentences in each part that could say who did it.
     private(set) var passives: [Int: [Passive]] = [:]
     /// What the writer pressed, for as long as it stands.
@@ -154,7 +156,7 @@ struct Offering {
     /// Words the writer said to keep, and suggestions turned down, for as long as the window is open.
     private var mine: Set<String> = []
     private var refused: Set<String> = []
-    /// Words that were asked about and are right, each with the words beside it: the same word can be wrong elsewhere.
+    /// Words that are right where they stand, each with the words beside it: the same word can be wrong elsewhere.
     private var certain: Set<String> = []
     /// What is offered. It stays until the writer does something about it.
     private(set) var shown: Offer?
@@ -162,7 +164,7 @@ struct Offering {
     /// Another document is opened.
     mutating func open(_ now: [Block]) {
         (blocks, found, looked, editing, shown) = (now, [:], [:], [], nil)
-        (passives, pressed) = ([:], nil)
+        (passives, pressed, half) = ([:], nil, [])
         settle()
     }
 
@@ -187,15 +189,25 @@ struct Offering {
 
     func knows(_ block: Block) -> Bool { looked[block.id] == block.text }
 
+    /// What is to be checked: first what has not been, and then what the model has not read.
+    var unchecked: [Block] { blocks.filter { !knows($0) } + blocks.filter(unread) }
+
+    /// It was checked, but the model had not read it.
+    func unread(_ block: Block) -> Bool { knows(block) && half.contains(block.id) }
+
+    /// Seconds to wait before what is left is checked again, after this many times in vain.
+    static func pause(_ tries: Int) -> Double { min(5 * pow(2, Double(tries)), 60) }
+
     private func stands(_ block: Block) -> Bool { blocks.contains { $0.id == block.id && $0.text == block.text } }
 
     /// The checker found these in a part. If it has changed since, they are not about it.
-    mutating func checked(_ block: Block, _ all: [Found], _ could: [Passive] = []) {
+    mutating func checked(_ block: Block, _ all: [Found], _ could: [Passive] = [], typed: Bool = true) {
         guard stands(block) else { return }
         looked[block.id] = block.text
+        if typed { half.remove(block.id) } else { half.insert(block.id) }
         let left = all.filter { one in
             let was = Offering.words(block.text, one.start, one.end)
-            return !was.isEmpty && !mine.contains(was) && !(one.kind == "doubt" && certain.contains(Offering.around(block.text, one.start, one.end)))
+            return !was.isEmpty && !mine.contains(was) && !(Offering.placed(one) && certain.contains(Offering.around(block.text, one.start, one.end)))
         }
         found[block.id] = left.isEmpty ? nil : left
         let whole = could.filter { $0.at.count == 2 && !$0.who.isEmpty }
@@ -320,11 +332,11 @@ struct Offering {
         } else if shown.edited {
             refused.insert(shown.turned)
             editing = editing.filter { edit in edit.answer != nil || offer(edit).map { !refused.contains($0.turned) } ?? false }
-        } else if shown.found.kind == "doubt" {
+        } else if Offering.placed(shown.found) {
             let sure = Offering.around(shown.block.text, shown.found.start, shown.found.end)
             certain.insert(sure)
             for (id, all) in found {
-                let left = all.filter { $0.kind != "doubt" || Offering.around(looked[id] ?? "", $0.start, $0.end) != sure }
+                let left = all.filter { !Offering.placed($0) || Offering.around(looked[id] ?? "", $0.start, $0.end) != sure }
                 found[id] = left.isEmpty ? nil : left
             }
         } else {
@@ -380,9 +392,14 @@ struct Offering {
         return String(out)
     }
 
-    /// A text with other words from one place to another.
-    static func put(_ new: String, _ from: Int, _ to: Int, in text: String) -> String {
-        words(text, 0, from) + new + words(text, to, text.unicodeScalars.count)
+    /// The word is one that exists, so whether it is right depends on where it stands.
+    private static func placed(_ found: Found) -> Bool { found.kind == "doubt" || found.kind == "grammar" }
+
+    /// A text with other words from one place to another. None if there is no such place in it.
+    static func put(_ new: String, _ from: Int, _ to: Int, in text: String) -> String? {
+        let long = text.unicodeScalars.count
+        guard from >= 0, from <= to, to <= long else { return nil }
+        return words(text, 0, from) + new + words(text, to, long)
     }
 
     /// Words with the one before and the one after.

@@ -64,9 +64,11 @@ struct Passive: Decodable, Equatable {
 struct Checked: Decodable {
     var found: [Found] = []
     var passives: [Passive]?
+    /// Whether the model that knows which word was meant has read it. An older service does not say.
+    var typed: Bool?
 }
 
-/// A sentence turned round: where it stood, and how it reads now.
+/// What to change in a part: from where to where, and what it reads then.
 struct Turned: Decodable, Equatable {
     let start: Int
     let end: Int
@@ -77,6 +79,14 @@ struct Turned: Decodable, Equatable {
 struct Sense: Decodable, Equatable {
     let says: String
     let offers: [String]
+    /// For each offer what to change: "a big day" becomes "an important day". An older service does not say.
+    var puts: [Turned]?
+
+    /// What to change when an offer is taken for the word at this place.
+    func put(_ at: Int, for word: Place) -> Turned {
+        if let puts, puts.count == offers.count { return puts[at] }
+        return Turned(start: word.start, end: word.end, text: offers[at])
+    }
 }
 
 /// A pattern that several words follow, with the letters it is about.
@@ -170,10 +180,14 @@ struct Service {
         throw Trouble(why: Service.words(said, status))
     }
 
-    /// Spelling and grammar in these words, by rules, on this Mac. Nothing found if it cannot be asked.
-    func check(_ text: String) async -> Checked {
-        guard let answer = try? await ask("/check", recording: Data(text.utf8)) else { return Checked() }
-        return (try? JSONDecoder().decode(Checked.self, from: answer)) ?? Checked()
+    /// Spelling and grammar in these words, by rules, on this Mac. None if it could not be asked, and then it
+    /// is to be asked again. What the service refuses has nothing found in it.
+    func check(_ text: String) async -> Checked? {
+        do {
+            return try JSONDecoder().decode(Checked.self, from: try await ask("/check", recording: Data(text.utf8)))
+        } catch {
+            return (error as? Trouble)?.answered == false ? nil : Checked()
+        }
     }
 
     /// The sentence at this place with `who` as the one who did it. Nothing if it can't be turned round.
