@@ -27,7 +27,7 @@ fn Desk.says(mut d: Desk, what: str) {
 
 /// The page as the desk is told it: the note, with the line ends it came with. A note that is on its way to the page counts
 /// as being there, or a page that is still empty would be handed as what somebody wrote.
-pub fn Desk.page(d: Desk) -> str { if d.opening { d.coming.clone() } else { as_file(d.box.text, d.ends) } }
+pub fn Desk.page(d: Desk) -> str { if d.turning { "" } else if d.opening { d.coming.clone() } else { as_file(d.box.text, d.ends) } }
 
 /// This window is for the note with this name. `seed` is a name that no other window ever had.
 pub fn Desk.open_note(mut d: Desk, name: str, seed: str) {
@@ -61,8 +61,9 @@ fn Desk.orders(mut d: Desk, move all: Vec<erle.Order>) {
 fn Desk.page_is(mut d: Desk, raw: str) {
     let (text, ends) = plain(raw)
     d.ends = ends
-    let first = !d.shown && d.box.text.is_empty()
+    let first = !d.shown && (d.box.text.is_empty() || d.turning)
     d.shown = true
+    d.turning = false
     // Whatever was said while the note could not be had is over.
     if first && !d.editor.says.is_empty() { d.says("") }
     if !first {
@@ -166,7 +167,10 @@ pub fn Desk.second(mut d: Desk) {
 }
 
 /// A line from the desk.
-pub fn Desk.desk_said(mut d: Desk, line: str) { d.orders(d.seam.heard(line, d.page())) }
+pub fn Desk.desk_said(mut d: Desk, line: str) {
+    d.orders(d.seam.heard(line, d.page()))
+    d.go_on()
+}
 
 /// The desk is gone. It is started again within a second, and what it had not answered is handed once more.
 pub fn Desk.desk_gone(mut d: Desk) { d.orders(d.seam.lost()) }

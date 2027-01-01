@@ -253,3 +253,34 @@ test "L3: the bar has a button for speaking, and while it listens the corner say
     step(mut other, lone)
     assert other.rect_of(button) is .None
 }
+
+test "L1: the bar has a button for the notes; the panel has a field and the notes, and a click on one goes to it" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let _ = t.notes.insert("Plan", "It rained.\n")
+    let d = open_note(mut t)
+    let w = ui.Scene.open<Msg>(256, 900.0, 500.0)
+    step(mut w, d)
+    let list = ui.key("page").child("notes-at").child("notes").child("in")
+    assert w.rect_of(list) is .None
+    click_on(mut w, mut d, ui.key("page").child("bar").child("notes"))
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert d.seam.open == .Notes && w.rect_of(key_of(.Notes)) is .Some(_) && w.rect_of(list.child("note-1")) is .Some(_) && w.rect_of(list.child("new")) is .None
+    // What is written in the field finds, and offers to make.
+    seek_note(mut d, "pla")
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert w.rect_of(list.child("note-0")) is .Some(_) && w.rect_of(list.child("note-1")) is .None && w.rect_of(list.child("new")) is .Some(_)
+    click_on(mut w, mut d, list.child("note-0"))
+    computer(mut d, mut t)
+    w.invalidate()
+    step(mut w, d)
+    assert d.seam.name == "Plan" && d.box.text == "It rained.\n" && w.rect_of(list) is .None
+    // One thing open at a time: Penpal's find closes the list.
+    click_on(mut w, mut d, ui.key("page").child("bar").child("notes"))
+    assert d.seam.open == .Notes
+    let _ = d.tell(.Find, web.Event.empty())
+    assert d.seam.open == .None && d.editor.panel == .Find
+}

@@ -2,7 +2,7 @@
 namespace window
 
 /// The fields to write in. Only one of a name is there at a time.
-@derive(Copy, Eq) pub enum Field { Find, With, Search, Rename, Doer }
+@derive(Copy, Eq) pub enum Field { Find, With, Search, Rename, Doer, Notes }
 
 /// The older versions are only on the web page until now.
 fn is_here(panel: mix.Panel) -> bool { panel != .Past && panel != .Files }
@@ -11,7 +11,8 @@ fn is_here(panel: mix.Panel) -> bool { panel != .Past && panel != .Files }
 fn in_menu(panel: mix.Panel) -> bool { panel == .More || panel == .Look || panel == .Keys }
 
 fn key_of(f: Field) -> ui.Id {
-    let name = match f { .Find => "find", .With => "with", .Search => "search", .Rename => "rename", .Doer => "doer" }
+    let name = match f { .Find => "find", .With => "with", .Search => "search", .Rename => "rename", .Doer => "doer", .Notes => "notes" }
+    if f is .Notes { return ui.key("page").child("notes-at").child("notes").child("in").child("notes-row").child(name) }
     if f is .Doer { return ui.key("page").child("paper").child("ask-at").child("ask").child("in").child("doer-row").child(name) }
     let list = ui.key("page").child("panel-at").child("panel").child("in")
     let row = if f is .Find { list.child("top") } else if f is .With { list.child("replace") } else { list }
@@ -21,6 +22,7 @@ fn key_of(f: Field) -> ui.Id {
 /// Which field has the keys when a panel opens. With none the text has them.
 pub fn field_now(d: Desk) -> Option<Field> {
     let s = d.editor
+    if d.seam.open == .Notes { return .Some(.Notes) }
     if wants_name(s) { return .Some(.Doer) }
     if s.panel == .Find { return .Some(.Find) }
     if s.panel != .Texts { return .None }
@@ -36,6 +38,12 @@ pub fn Desk.wrote(mut d: Desk, f: Field, change: ui.FieldChange) {
         if d.who.value != was { let _ = d.tell(.Did, web.Event.text(web.EVENT_INPUT, d.who.value.clone())) }
         return
     }
+    if f is .Notes {
+        let was = d.notes.value.clone()
+        let _ = d.notes.apply_change(change)
+        if d.notes.value != was { d.orders(d.seam.seek(d.notes.value)) }
+        return
+    }
     let was = if f is .With { d.with.value.clone() } else { d.field.value.clone() }
     let _ = if f is .With { d.with.apply_change(change) } else { d.field.apply_change(change) }
     let new = if f is .With { d.with.value.clone() } else { d.field.value.clone() }
@@ -48,6 +56,7 @@ pub fn Desk.wrote(mut d: Desk, f: Field, change: ui.FieldChange) {
         // A name counts when it is finished.
         .Rename => false
         .Doer => false
+        .Notes => false
     }
 }
 

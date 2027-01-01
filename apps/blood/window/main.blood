@@ -197,12 +197,16 @@ fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let was = field_now(d)
     let to_text = ui.key("page").child("paper")
     // A button does not take the keys from where somebody writes: a field, if one is open, and else the text.
-    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _) || msg is .Speak
+    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _) || msg is .Speak || msg is .Notes || msg is .Go(_) || msg is .First || msg is .Make
     let replaced = msg is .Tell(.Replace) || msg is .Tell(.ReplaceAll) || msg is .Tell(.Replacing)
     match move msg {
         .Begin | .Wake => {}
         .Leave => d.leaving = true
         .Speak => d.speak()
+        .Notes => d.toggle_notes()
+        .Go(name) => d.go_to(name)
+        .First => d.first_note()
+        .Make => d.orders(d.seam.make())
         .Tell(it) => { let _ = d.tell(it, web.Event.empty()) }
         .Did { act, top } => d.did(act, top)
         .Side(top) => {
@@ -281,7 +285,8 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
             let looks = ui.app.WindowSpec.standard(1160.0, 800.0)
             // The system draws the top of the window, light or dark as the rest of it.
             looks.theme = if is_dark(s) { .Dark } else { .Light }
-            sh.window_with(ui.app.MAIN, title, looks)
+            // The note it is on now: the window can go to another.
+            sh.window_with(ui.app.MAIN, if s.seam.name.is_empty() { title.clone() } else { "${name_in(s.seam.name)} – Erle" }, looks)
             sh.on_close(.Leave)
             if due > 0 { sh.at("pause", due, .Wake) }
             sh.every("desk", std.time.seconds(1), .Wake)
@@ -301,6 +306,8 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
         let end = std.sys.Signals.try_recv(told) catch { std.sys.IoError { .. } => Option<std.sys.Signal>.None }
         if end is .Some(_) { break }
         let changed = false
+        // What the desk or the checker says can open a field or close one: then the keys go where they belong.
+        let (panel, field) = (d.editor.panel, field_now(d))
         // What the desk has said. A desk that is gone is started again within a second.
         let lines = match move wire {
             .Some(w) => {
@@ -344,8 +351,6 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
             going = true
             d.hand_last()
         }
-        // What the checker says can open a field too.
-        let (panel, field) = (d.editor.panel, field_now(d))
         if !listens || heard == 0 { heard = r.now_ns() }
         if listens {
             let said = match move ear {

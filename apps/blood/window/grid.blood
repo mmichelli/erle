@@ -267,7 +267,7 @@ fn field(d: Desk, mut v: ui.View<Msg>, p: Paint, key: str, inside: str, value: u
 
 /// The keys that do something else in a field than write, and those that work everywhere.
 fn field_keys(mut v: ui.View<Msg>, f: Field) {
-    v.on_key(.Escape, ui.Mods {}, .Tell(if f == .Rename { .Rename(0) } else { .Close }))
+    v.on_key(.Escape, ui.Mods {}, if f == .Notes { Msg.Notes } else { .Tell(if f == .Rename { .Rename(0) } else { .Close }) })
     match f {
         .Find => {
             v.on_key(.Enter, ui.Mods {}, .Tell(.SeekNext))
@@ -282,6 +282,7 @@ fn field_keys(mut v: ui.View<Msg>, f: Field) {
         .Rename => v.on_key(.Enter, ui.Mods {}, .Named)
         .Doer => v.on_key(.Enter, ui.Mods {}, .Tell(.Turn))
         .Search => {}
+        .Notes => v.on_key(.Enter, ui.Mods {}, .First)
     }
     // p f h b n o s and the comma
     for ch in [112u32, 102, 104, 98, 110, 111, 115, 44] { v.on_key(.Char { ch }, ui.Mods { cmd: true }, .Press(.Char { ch }, ui.Mods { cmd: true })) }

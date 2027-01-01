@@ -80,6 +80,8 @@ namespace erle
     fixes: Fixes = Fixes {}
     /// What the desk said of them, until the window takes it.
     lessons: Vec<Lesson> = []
+    /// The list of notes: see `notes.blood`.
+    shelf: Notes = Notes {}
 }
 
 @derive(Eq, Hash) pub struct Wanted { id: u64, key: str }
@@ -238,7 +240,7 @@ pub fn Seam.heard(mut s: Seam, line: str, page: str) -> Vec<Order> {
     } else if a.id == s.asking {
         s.asking = 0
         s.offered(a, page, mut out)
-    } else if s.taught_heard(a, mut out) {} else {
+    } else if s.taught_heard(a, mut out) || s.notes_heard(a, mut out) {} else {
         for i in 0..s.wanted.len() {
             if s.wanted[i].id == a.id {
                 out.push(.Kept { key: s.wanted[i].key.clone(), value: a.value })
@@ -259,6 +261,9 @@ pub fn Seam.lost(mut s: Seam) -> Vec<Order> {
     s.asking = 0
     s.wanted = []
     s.taught_lost()
+    s.shelf.listing = 0
+    s.shelf.finding = 0
+    s.shelf.making = 0
     if s.ear != .Off {
         s.ear = .Off
         s.level = 0

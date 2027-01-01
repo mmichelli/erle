@@ -137,6 +137,26 @@ fn Toy.hears(mut t: Toy, line: str) {
             let _ = t.notes.insert(t.ear_note.clone(), text.clone())
             t.says.push("{\"id\": $id, \"text\": ${erle.q(text)}, \"stamp\": \"3\"}")
         }
+    } else if word_in(line, "notes", "") is .Some(_) {
+        let all = Vec.new<str>()
+        for name in t.notes.keys() { all.push("{\"name\": ${erle.q(name)}, \"changed\": \"1\"}") }
+        t.says.push("{\"id\": $id, \"notes\": [${std.text.join(all, ", ")}], \"templates\": []}")
+    } else if erle.said(line, "find") is .Some(words) {
+        let hits = Vec.new<str>()
+        for name in t.notes.keys() {
+            for one in (t.notes.get(name) ?? "").split("\n") {
+                if one.lower().contains(words.lower()) {
+                    hits.push("{\"name\": ${erle.q(name)}, \"line\": ${erle.q(one)}}")
+                    break
+                }
+            }
+        }
+        t.says.push("{\"id\": $id, \"found\": [${std.text.join(hits, ", ")}]}")
+    } else if erle.said(line, "new") is .Some(name) {
+        if t.notes.contains(name) { t.says.push("{\"id\": $id, \"taken\": true}") } else {
+            let _ = t.notes.insert(name.clone(), "")
+            t.says.push("{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": \"\", \"stamp\": \"1\"}")
+        }
     } else if word_in(line, "words", "") is .Some(_) {
         t.says.push("{\"id\": $id, \"words\": ${t.list(line, "words")}}")
     } else if word_in(line, "left", "") is .Some(_) {
@@ -623,4 +643,111 @@ test "L3: a window with no note does not speak, and a second press while it ends
     speak_key(mut d)
     computer(mut d, mut t)
     assert t.all.filter({ line => erle.said(line, "hear") is .Some(_) }).len() == 2
+}
+
+fn notes_key(mut d: Desk) { d.did(.Key { key: .Char { ch: 112 }, mods: ui.Mods { cmd: true }, to: 0 }, 0.0) }
+
+/// What is typed in the field of the list, as the field tells it.
+fn seek_note(mut d: Desk, text: str) {
+    d.notes.set(text)
+    d.orders(d.seam.seek(d.notes.value))
+}
+
+test "L1: Ctrl+P opens the list of notes, what is typed finds one, and the window goes to it with what was typed in the first kept" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let _ = t.notes.insert("Pricing", "The list goes out on Friday.\n")
+    let _ = t.notes.insert("Plan", "It rained.\n")
+    let d = open_note(mut t)
+    notes_key(mut d)
+    computer(mut d, mut t)
+    assert d.seam.open == .Notes && d.seam.rows().len() == 3 && field_now(d) == .Some(.Notes)
+    // By name at once, and in the notes when the desk has looked.
+    seek_note(mut d, "pric")
+    assert d.seam.rows() == [erle.Found { name: "Pricing", line: "" }]
+    seek_note(mut d, "friday")
+    computer(mut d, mut t)
+    assert d.seam.rows() == [erle.Found { name: "Pricing", line: "The list goes out on Friday." }]
+    // Something is typed in the first note, and Enter in the field comes before any pause.
+    d.seam.open = .None
+    d.box.caret = 4
+    type_all(mut d, " Two.")
+    notes_key(mut d)
+    seek_note(mut d, "friday")
+    computer(mut d, mut t)
+    d.first_note()
+    // Not yet: the desk has not answered for what was typed.
+    assert d.seam.name == "Work/Boat" && d.going == .Some("Pricing") && d.seam.open == .None
+    computer(mut d, mut t)
+    assert t.note("Work/Boat").trim_end() == "One. Two."
+    assert d.seam.name == "Pricing" && d.box.text == "The list goes out on Friday.\n" && d.shown && !d.turning && d.editor.lent.is_empty()
+    // What is typed now is the second note's, and the first is as it was left.
+    d.box.caret = 0
+    type_all(mut d, "Soon. ")
+    pause(mut d, mut t)
+    assert t.note("Pricing") == "Soon. The list goes out on Friday.\n" && t.note("Work/Boat").trim_end() == "One. Two."
+    // What was typed is a change in the second note, kept by the desk under that note's name.
+    assert (t.changes.get("Pricing") ?? "").contains("Soon")
+    // And back again: the first note reads as it was left, with nothing of the second in it.
+    notes_key(mut d)
+    computer(mut d, mut t)
+    d.go_to("Work/Boat")
+    computer(mut d, mut t)
+    assert d.seam.name == "Work/Boat" && d.box.text.trim_end() == "One. Two." && t.note("Pricing") == "Soon. The list goes out on Friday.\n"
+    // The changes of one note are not the other's.
+    for name in t.changes.keys() { assert name != "Pricing" || !(t.changes.get(name) ?? "").contains("Two") }
+    assert !(t.changes.get("Work/Boat") ?? "").contains("Soon")
+}
+
+test "L1: a name that no note has is made by the desk, and the window goes to the empty note; what is typed there is that note's" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let d = open_note(mut t)
+    notes_key(mut d)
+    computer(mut d, mut t)
+    seek_note(mut d, "Work/To Kari")
+    computer(mut d, mut t)
+    assert d.seam.rows().is_empty() && d.seam.can_make()
+    d.first_note()
+    computer(mut d, mut t)
+    assert d.seam.name == "Work/To Kari" && d.box.text == "" && d.shown && t.note("Work/To Kari") == ""
+    type_all(mut d, "Dear Kari")
+    pause(mut d, mut t)
+    assert t.note("Work/To Kari") == "Dear Kari" && t.note("Work/Boat") == "One.\n"
+    // The note that is open is in the list, and choosing it only closes the list.
+    notes_key(mut d)
+    computer(mut d, mut t)
+    d.go_to("Work/To Kari")
+    assert d.seam.open == .None && d.going is .None && d.seam.name == "Work/To Kari"
+}
+
+test "L1: keys pressed while the window is on its way to a note are that note's, and none is the first note's" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let _ = t.notes.insert("Plan", "It rained.\n")
+    let d = open_note(mut t)
+    t.slow = true
+    d.go_to("Plan")
+    computer(mut d, mut t)
+    assert d.seam.name == "Plan" && d.turning && !d.shown
+    type_all(mut d, "Ah. ")
+    d.pause_note()
+    computer(mut d, mut t)
+    assert writes(t) == 0
+    t.slow = false
+    computer(mut d, mut t)
+    pause(mut d, mut t)
+    assert d.box.text == "Ah. It rained.\n" && t.note("Plan") == "Ah. It rained.\n" && t.note("Work/Boat") == "One.\n"
+}
+
+test "L1: with no desk there the window stays on the note until a desk has what was typed, and then goes" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let _ = t.notes.insert("Plan", "It rained.\n")
+    let d = open_note(mut t)
+    d.box.caret = 4
+    type_all(mut d, " Two.")
+    d.desk_gone()
+    d.go_to("Plan")
+    assert d.seam.name == "Work/Boat" && d.going == .Some("Plan") && t.note("Work/Boat") == "One.\n"
+    // A second later a desk is started again and is handed it, and the window goes.
+    second(mut d, mut t)
+    computer(mut d, mut t)
+    assert t.note("Work/Boat").trim_end() == "One. Two." && d.seam.name == "Plan" && d.box.text == "It rained.\n"
 }

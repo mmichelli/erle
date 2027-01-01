@@ -345,6 +345,7 @@ fn bar(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32) {
     let now = d.editor.panel
     let found = d.editor.left > 0 || d.editor.some
     v.row("bar", ui.Box { style: look, w: .Fixed(w), h: .Fixed(BAR), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        if !d.seam.name.is_empty() { notes_button(d, mut v, p) }
         if d.editor.lent.is_empty() && w >= 760.0 { picture_of(d, mut v, "name", name_drawn(d), NAME_WIDE, NAME_HIGH) }
         // Which note it is. There is no button to keep it: the desk gets it after every pause.
         if w >= 760.0 && !d.seam.name.is_empty() {
@@ -402,6 +403,7 @@ pub fn draw(_w: ui.app.Main, d: Desk, mut v: ui.View<Msg>) {
         paper(d, mut v, p, at, w - at.list, h)
         bar(d, mut v, p, at, w - at.list)
         if d.editor.panel == .Review { over(mut v, "side-at", w - at.list, 0.0) { mut v => side(d, mut v, p, at.list, h) } } else if d.editor.panel != .None { panel(d, mut v, p, w, h) }
+        if d.seam.open == .Notes { notes_panel(d, mut v, p, w, h) }
         // What the checker cannot do goes first, and else what Erle has not sent.
         let says = if mix.state_words(d.editor).is_empty() { d.waiting_words() } else { mix.state_words(d.editor) }
         if !d.editor.says.is_empty() { toast(d, mut v, p, w - at.list, h) } else if d.seam.ear != .Off { hearing(d, mut v, p, h) } else if !says.is_empty() { state(mut v, p, says, h) }

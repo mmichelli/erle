@@ -37,7 +37,15 @@ struct Answer {
     left: Option<Vec<str>> = .None
     /// The changes in a note, each on a line as Penpal's editor writes them down.
     changes: Option<str> = .None
+    /// The names of the notes, the notes that have what was looked for, the name of one that was made, and that a name is taken.
+    notes: Option<Vec<str>> = .None
+    found: Option<Vec<Found>> = .None
+    name: Option<str> = .None
+    taken: bool = false
 }
+
+/// A note in the list, and the line in it that has what was looked for, if it was looked for in the notes.
+@derive(Eq, Hash) pub struct Found { name: str, line: str }
 
 fn strings(c: std.json.Cursor, key: str) -> Option<Vec<str>> fails { std.json.Bad } {
     let .Some(list) = c.opt_field(key)? else { return .None }
@@ -67,6 +75,19 @@ fn read_answer(line: str) -> Answer fails { std.json.Bad } {
             kept.push("${one.opt_u64("start")? ?? 0}\t${mix.packed(one.opt_str("was")? ?? "")}\t${mix.packed(one.opt_str("now")? ?? "")}\t${if one.opt_bool("own")? ?? false { "own" } else { "" }}\n")
         }
         a.changes = .Some(move kept)
+    }
+    a.name = c.opt_str("name")?
+    a.taken = c.opt_bool("taken")? ?? false
+    if c.opt_field("notes")? is .Some(list) {
+        let (each, names) = (list, Vec.new<str>())
+        while each.next_elem()? is .Some(one) { if one.opt_str("name")? is .Some(name) { names.push(name) } }
+        a.notes = .Some(move names)
+    }
+    // What was found by the checker is a list of other things, with no names in it.
+    if c.opt_field("found")? is .Some(list) {
+        let (each, hits) = (list, Vec.new<Found>())
+        while each.next_elem()? is .Some(one) { if one.opt_str("name")? is .Some(name) { hits.push(Found { name, line: one.opt_str("line")? ?? "" }) } }
+        a.found = .Some(move hits)
     }
     if c.opt_field("suggestions")? is .Some(list) {
         let all = list

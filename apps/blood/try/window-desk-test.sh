@@ -3,7 +3,7 @@
 # The service runs on a folder of its own with a stand-in for the recogniser (crates/desk/examples/stand-in-service.rs),
 # and the desk has a home of its own: nothing of whoever sits here is touched. Typed, killed (the window, the desk, the
 # service), opened again, and each time the folder is looked at; spoken into, with the recogniser of the tests.
-# Rows 1, 2, 3 and 4 of spec/parity.md.
+# And it goes to another note through the list, and back. Rows 1, 2, 3, 4 and L1 of spec/parity.md.
 #   DESK_BIN   where cargo put `erle-desk` and `examples/stand-in-service` (default: the debug folder of CARGO_TARGET_DIR)
 set -u
 . "$(dirname "$0")/hidden.sh"
@@ -110,6 +110,33 @@ say "$(reads sloe)" "opened again, the folder has it"
 sleep 1.5
 say "$([ "$(waiting)" = no ] && echo ok || echo no)" "and nothing of it is left on this device"
 
+echo "Another note in the same window"
+other="$NOTES/Other.md"
+# reads_in FILE WORDS: waits until that note has them, ten seconds at most.
+reads_in() { for _ in $(seq 100); do grep -q -- "$2" "$1" 2>/dev/null && { echo ok; return; }; sleep 0.1; done; echo no; }
+title() { swaymsg -t get_tree | python3 -c '
+import json, sys
+def names(n): return [n.get("name") or ""] + [x for c in n.get("nodes", []) + n.get("floating_nodes", []) for x in names(c)]
+print("\n".join(x for x in names(json.load(sys.stdin)) if x.endswith(" – Erle")))'; }
+keys -M ctrl -k End -m ctrl; keys -d 15 " fig"
+keys -M ctrl -k p -m ctrl; sleep 0.8
+keys -d 15 "Other"; sleep 0.8
+keys -k Return
+say "$(for _ in $(seq 100); do [ -f "$other" ] && { echo ok; break; }; sleep 0.1; done)" "Ctrl+P, a name that no note has, and Enter: the desk makes the note"
+say "$(reads fig)" "what was typed in the first note just before is in it"
+sleep 1.5
+say "$(title | grep -q '^Other – Erle$' && echo ok || echo no)" "the window says which note it is on"
+keys -d 15 "cherry"
+say "$(reads_in "$other" cherry)" "what is typed now is in the new note"
+say "$(hasnt cherry)" "and not in the first"
+keys -M ctrl -k p -m ctrl; sleep 0.8
+keys -d 15 "Plan"; sleep 0.8
+keys -k Return; sleep 2.5
+keys -M ctrl -k End -m ctrl; keys -d 15 " plum"
+say "$(reads plum)" "back in the first note through the list, what is typed is in it"
+say "$(grep -q plum "$other" && echo no || echo ok)" "and not in the other"
+say "$(grep -q '^cherry$' "$other" && echo ok || echo no)" "which reads as it was left"
+
 echo "How the page looks is kept by the desk"
 keys -M ctrl -k plus -m ctrl; sleep 1
 say "$(grep -q '"text-size":2' "$XDG_CONFIG_HOME/erle/window" 2>/dev/null && echo ok || echo no)" "Ctrl and + makes the text bigger, and the desk has it among the settings"
@@ -121,16 +148,17 @@ sleep 1
 say "$(kill -0 "$(cat "$HID/app.pid")" 2>/dev/null && echo no || echo ok)" "and the program is gone"
 
 echo "Where the words are"
-words='gooseberry|quince|damson|elder|medlar|sloe|rowan|phone|pear|friday|Last'
+words='gooseberry|quince|damson|elder|medlar|sloe|rowan|phone|pear|friday|Last|fig|cherry|plum'
 say "$(grep -E -q "$words" "$HID/app.log" 2>/dev/null && echo no || echo ok)" "none in what the program printed"
 say "$(find "$HID/home" -type f -not -path "*/.cache/*" | grep -q . && echo no || echo ok)" "the window has no file of its own"
 say "$(grep -E -r -q "$words" "$XDG_CONFIG_HOME" 2>/dev/null && echo no || echo ok)" "none in the settings"
 say "$(grep -E -r -q "$words" "$XDG_DATA_HOME/erle/desk" 2>/dev/null && echo no || echo ok)" "none left among what waited for the service"
-changes="$(find "$XDG_DATA_HOME/erle/taught/changes" -type f 2>/dev/null | head -1)"
-say "$([ -n "$changes" ] && grep -q rowan "$changes" && [ "$(stat -c %a "$changes")" = 600 ] && echo ok || echo no)" "what was changed in the note is kept by the desk, for this person alone to read"
+changes="$(grep -l rowan "$XDG_DATA_HOME/erle/taught/changes"/* 2>/dev/null | head -1)"
+say "$([ -n "$changes" ] && [ "$(stat -c %a "$changes")" = 600 ] && echo ok || echo no)" "what was changed in the note is kept by the desk, for this person alone to read"
+say "$(grep -l cherry "$XDG_DATA_HOME/erle/taught/changes"/* 2>/dev/null | xargs -r grep -l -E 'rowan|plum|fig' | grep -q . && echo no || echo ok)" "and what was changed in one note is not among the changes of the other"
 # What was heard is also kept as it was heard, in the day's note under Walks: that is the service's doing, as always.
-others() { command ls -A "$WORLD/Notes" | grep -v -x -e 'Plan.md' -e 'Walks' -e '.erle'; }
-say "$(others | grep -q . && echo no || echo ok)" "and the folder has the note, what the service keeps of what it heard, and nothing else"
+others() { command ls -A "$WORLD/Notes" | grep -v -x -e 'Plan.md' -e 'Other.md' -e 'Walks' -e '.erle'; }
+say "$(others | grep -q . && echo no || echo ok)" "and the folder has the two notes, what the service keeps of what it heard, and nothing else"
 others | sed 's/^/        also there: /' 
 
 [ $bad = 0 ] && echo "window-desk-test: all as it should be" || { echo "window-desk-test: something is wrong. The note:"; cat "$note"; }

@@ -40,7 +40,7 @@ below says "phone", that is the state of that page. A row without it is not star
 
 | | What | Test | State |
 |---|---|---|---|
-| L1 | The folder at the side: notes, folders, find or create | | no |
+| L1 | The folder at the side: notes, folders, find or create | `notes_tests.blood` (the seam); `lines.rs` "the list…", "find or create", "a new one…" | green for the list, find and create, and going to another note in the same window: Ctrl+P, as in Erle's own window, and a button in the bar; the panel is Penpal's "Your texts". `note_tests.blood` "L1: Ctrl+P opens the list of notes, what is typed finds one, and the window goes to it with what was typed in the first kept", "L1: a name that no note has is made by the desk…", "L1: keys pressed while the window is on its way to a note are that note's…"; `look_tests.blood` "L1: the bar has a button for the notes; the panel has a field and the notes, and a click on one goes to it"; for real in `window-desk-test.sh` ("Another note in the same window"). Not there: folders shown as folders (a name has its folder in it), templates, deleting and renaming, going back a version |
 | L2 | Templates; the notes that say how Erle behaves, with "Go back a version" | | no: the seam has no lines for these yet |
 | L3 | `erle-app say` from a key: said into whatever window is in front | | try (8 of 8 whole with `wtype`). In the window in Blood the key says into the note: row 3 |
 | L4 | Suggest for the whole note; moving paragraphs; Order mode | | no |

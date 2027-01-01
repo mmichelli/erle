@@ -132,11 +132,12 @@ Still open, found while building the Blood side:
 - What is said is also kept as it was heard in the day's note under `Walks`, and the service has a
   folder `.erle` among the notes: both are the service's doing, as always. B6 and the cases for
   `hear` say nothing of either.
-- A second note in the same window (the list of notes) is not there. Found on the way: the window
-  has to wait until the desk has answered for the first note before it turns to the next, as it
-  does when it closes, and the next note's questions have to go on counting where the first
-  stopped, or a late answer about the first is taken for one about the second. Penpal's editor is
-  given a note with its `opened` and takes an empty one for nothing: an empty note needs another way.
+- Another note in the same window: the window waits until the desk has answered for the first
+  note before it turns to the next, as it does when it closes, and the next note's questions go
+  on counting where the first stopped, or a late answer about the first would be taken for one
+  about the second. Penpal's editor is told to begin a new text of its own first, so that the next
+  note comes to an empty page as the first did. Its own list of texts grows by one each time, for
+  as long as the window is open; nobody sees it, and it is in no file.
 - `spec/Window.tla` has a desk that is killed and back at once, and none that hangs. The small
   world in `apps/blood/erle` has one that hangs, and one that is away.
 - B4 was 5 to 8 ms a key, at worst 16, with the desk two seconds slow, hung, and killed. One run

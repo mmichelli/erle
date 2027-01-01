@@ -53,8 +53,12 @@ answers the same lines from a folder, needs no service and can be slow.
 Speaking into the note: Ctrl+Shift+Space or the button with the microphone in the bar (`window/speak.blood`).
 While it listens the corner says so, with a line as long as it is loud.
 
-Not there yet: keys and buttons for the AI editor and for the list of notes (the seam has them, the window does
-not show them), B8 and B9.
+The notes: Ctrl+P or the button at the left of the bar opens the list (`window/notes.blood`, `erle/notes.blood`).
+What is typed finds a note by its name or by what is in it, Enter goes to the first, and a name that no note has
+can be made. The window goes there when the desk has all that was typed in the note it leaves.
+
+Not there yet: a key, a menu entry and a card for the AI editor (the seam has them, the window does not show
+them), B8 and B9.
 
 The window has no file of its own. What Penpal's editor keeps in the browser, the desk keeps here
 (`window/kept.blood`, `erle/taught.blood`): the writer's own words and what they left alone are with the person,
