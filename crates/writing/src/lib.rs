@@ -39,6 +39,13 @@ impl Writing {
     /// going". So the text is also read with the apostrophe put back, and where that clears up what is beside it, the
     /// apostrophe was all that was missing. Else it is only one of the things that are offered.
     pub fn check(&mut self, text: &str, names: &Table, model: Option<&dyn Reads>) -> (Vec<Found>, bool) {
+        let all = self.read(text, names, model);
+        // Nothing of the text is kept.
+        self.checker.forget();
+        all
+    }
+
+    fn read(&mut self, text: &str, names: &Table, model: Option<&dyn Reads>) -> (Vec<Found>, bool) {
         let read = |text: &str| model.and_then(|m| m.read(text));
         let fixes = read(text);
         let said = fixes.is_some();
@@ -83,10 +90,8 @@ impl Writing {
     fn look(&mut self, text: &str, names: &Table, fixes: Option<Vec<Fix>>) -> Vec<Found> {
         let checker = &mut self.checker;
         let mut found = checker.check(text, names);
-        // Nothing of the text is kept.
-        checker.forget();
         if let Some(fixes) = fixes {
-            let fixes = fixes.into_iter().filter(|f| !matches!(f.slip, Slip::Ask) || asks(text, f.start));
+            let fixes = fixes.into_iter().filter(|f| !matches!(f.slip, Slip::Ask) || asks(text, f.start)).map(|f| unasked(text, f));
             let (people, fixes): (Vec<Fix>, Vec<Fix>) = fixes.partition(|f| f.slip == Slip::Name);
             // The dictionary does not know everybody.
             found.retain(|f| f.kind != Kind::Spelling || people.iter().all(|n| n.end <= f.start || n.start >= f.end));
@@ -170,6 +175,20 @@ fn asks(text: &str, place: usize) -> bool {
     let first = sentence.split_whitespace().find(|word| word.chars().any(char::is_alphabetic)).unwrap_or("");
     let first = first.trim_matches(|c: char| !c.is_alphabetic()).to_lowercase().replace('’', "'");
     ASKING.contains(&first.as_str())
+}
+
+/// A last word that is spelt wrong can come back with a question mark too. Where nothing is asked, only the word is put
+/// right, and the stop that was written stays.
+fn unasked(text: &str, mut fix: Fix) -> Fix {
+    let was: String = text.chars().skip(fix.start).take(fix.end - fix.start).collect();
+    if !fix.to.ends_with('?') || was.ends_with('?') || asks(text, fix.start) {
+        return fix;
+    }
+    fix.end -= usize::from(was.ends_with('.'));
+    for word in std::iter::once(&mut fix.to).chain(&mut fix.or) {
+        word.truncate(word.trim_end_matches('?').len());
+    }
+    fix
 }
 
 /// The text with the apostrophes that it lacks.
@@ -299,8 +318,13 @@ mod tests {
         assert_eq!(offered("You neednt come.", "neednt", &["need to"])[0], "needn't");
         assert_eq!(offered("I ca nt come.", "ca nt", &["can"])[0], "can't");
         assert_eq!(offered("Mustnt grumble.", "Mustnt", &["Must"])[0], "Mustn't");
+        assert_eq!(offered("It ísnt here.", "ísnt", &["is"]), ["is"], "a letter that is more than one byte");
         assert_eq!(offered("I want it.", "want", &["was"]), ["was"]);
         assert_eq!(offered("The parent came.", "parent", &["are"]), ["are"]);
+        // A missing apostrophe is not asked as if the word could be right.
+        let mut asked = vec![Found { start: 4, end: 10, kind: Kind::Doubt, why: DOUBT.into(), offers: vec!["must".into()], sure: false }];
+        apostrophe::keep_the_not("You mustnt go.", &mut asked);
+        assert_eq!((asked[0].kind, &asked[0].offers[0][..], asked[0].sure), (Kind::Marks, "mustn't", false));
     }
 
     #[test]
@@ -318,6 +342,24 @@ mod tests {
         assert!(!asks("My dog", 3));
         assert!(!asks("We bought:\n- milk", 13));
         assert!(!asks("Is it? A day at the beach", 20));
+    }
+
+    /// The model saw a question in "low blood presure", and Fix all would have put the mark there.
+    #[test]
+    fn a_word_that_is_put_right_gets_no_question_mark_either() {
+        struct Says(usize, usize);
+        impl Reads for Says {
+            fn read(&self, _: &str) -> Option<Vec<Fix>> {
+                Some(vec![Fix { start: self.0, end: self.1, to: "pressure?".into(), slip: Slip::Spelling, or: Vec::new() }])
+            }
+        }
+        let told = |text: &str, start: usize, end: usize| {
+            let found = Writing::default().check(text, &Table::default(), Some(&Says(start, end))).0;
+            found.into_iter().map(|f| (f.start, f.end, f.offers[0].clone(), f.why)).collect::<Vec<_>>()
+        };
+        assert_eq!(told("low blood presure", 10, 17), [(10, 17, "pressure".into(), "Double s".into())]);
+        assert_eq!(told("It is low blood presure.", 16, 24), [(16, 23, "pressure".into(), "Double s".into())]);
+        assert_eq!(told("Is it low blood presure", 16, 23), [(16, 23, "pressure?".into(), "Double s".into())]);
     }
 
     #[test]

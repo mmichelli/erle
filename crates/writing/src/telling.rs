@@ -40,9 +40,15 @@ pub fn turned(text: &str, place: usize, who: &str) -> Value {
     }
 }
 
-/// Other words for the one from `start` to `end`.
+/// Other words for the one from `start` to `end`. `puts` says for each offer what to change when it is taken: "a big day"
+/// becomes "an important day".
 pub fn others_told(text: &str, start: usize, end: usize) -> Value {
-    json!({"senses": others::others(text, start, end).iter().map(|s| json!({"says": s.says, "offers": s.offers})).collect::<Vec<_>>()})
+    let put = |offer: &String| {
+        let put = others::put(text, start, end, offer);
+        json!({"start": put.start, "end": put.end, "text": put.text})
+    };
+    let sense = |s: &others::Sense| json!({"says": s.says, "offers": s.offers, "puts": s.offers.iter().map(put).collect::<Vec<_>>()});
+    json!({"senses": others::others(text, start, end).iter().map(sense).collect::<Vec<_>>()})
 }
 
 /// What is worth remembering of the words that were put right: pairs of what was written and what it is now.
@@ -72,6 +78,7 @@ mod tests {
         assert_eq!(turned(text, at("window"), "Tom")["text"], json!("Tom broke the window."));
         assert_eq!(turned(text, at("ran"), "Tom"), json!({}));
         assert_eq!(others_told("It is able.", 6, 10)["senses"][0]["offers"][0], json!("capable"));
+        assert_eq!(others_told("It is a big dog.", 8, 11)["senses"][0]["puts"][0]["start"], json!(8));
         assert_eq!(learnt(&json!([["runing", "running"], ["stoped", "stopped"], "x"]))["lessons"][0]["name"], json!("Double the letter"));
     }
 }

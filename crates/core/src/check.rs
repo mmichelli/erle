@@ -87,7 +87,8 @@ const WRONG: &[&str] = &["FindOut", "MassNouns", "ProgressiveNeedsBe", "TheirToT
 const PRINTS: &[&str] = &["ChickenAndEgg", "ExpandIme", "LookingForwardTo", "SeemsLikeAdjective"];
 
 /// For a window with a document open: the rules are loaded once, and a part that has not changed
-/// is not checked again. It keeps what it has read, so the service must not hold one.
+/// is not checked again. It keeps what it has read until it is told to `forget`, so whoever checks
+/// what is written in any app tells it that after each text.
 pub struct Checker {
     dict: Arc<FstDictionary>,
     rules: LintGroup,
@@ -172,9 +173,11 @@ impl Checker {
         out
     }
 
-    /// Keep nothing of what was read. The rules stay loaded.
+    /// Keep nothing of what was read. Harper remembers too, what it said of the last thousand pieces and each word it did
+    /// not know, and cannot be asked to forget. So the rules are made anew, which takes some milliseconds: the dictionary
+    /// stays loaded.
     pub fn forget(&mut self) {
-        self.seen.clear();
+        *self = Self::default();
     }
 
     /// What the rules and the dictionary find, before the style sheet is asked.
@@ -486,6 +489,8 @@ mod tests {
                 assert_eq!(one.check(text, names), check(text, names), "{text}");
             }
         }
+        one.forget();
+        assert_eq!(one.check("I met ingred on her birtday, and its a big path.", &names), check("I met ingred on her birtday, and its a big path.", &names));
     }
 
     #[test]
