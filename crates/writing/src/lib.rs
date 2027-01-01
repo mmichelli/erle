@@ -95,7 +95,7 @@ impl Writing {
             let (people, fixes): (Vec<Fix>, Vec<Fix>) = fixes.partition(|f| f.slip == Slip::Name);
             // The dictionary does not know everybody.
             found.retain(|f| f.kind != Kind::Spelling || people.iter().all(|n| n.end <= f.start || n.start >= f.end));
-            let (mut doubts, typed): (Vec<Found>, Vec<Found>) = fixes.into_iter().map(as_found).partition(|f| f.kind == Kind::Doubt);
+            let (mut doubts, typed): (Vec<Found>, Vec<Found>) = fixes.into_iter().map(as_found).map(|f| Found { sure: f.sure && !(f.why == MISSING && a_scrap(text, f.start)), ..f }).partition(|f| f.kind == Kind::Doubt);
             found = checker.with_typing(text, found, typed, names);
             // A rule that asks about the same word has one more answer to the same question.
             for doubt in &mut doubts {
@@ -191,6 +191,14 @@ fn unasked(text: &str, mut fix: Fix) -> Fix {
     fix
 }
 
+/// Whether the line that holds this place is a few words with no stop: a title or a note, which needs no "it's" to be right.
+fn a_scrap(text: &str, place: usize) -> bool {
+    let before: String = text.chars().take(place).collect();
+    let after: String = text.chars().skip(place).collect();
+    let line = [before.rsplit('\n').next().unwrap_or_default(), after.split('\n').next().unwrap_or_default()].concat();
+    line.split_whitespace().count() < 4 && !line.trim_end().ends_with(['.', '!', '?'])
+}
+
 /// The text with the apostrophes that it lacks.
 fn whole(text: &str, bare: &[apostrophe::Bare]) -> String {
     let mut whole = String::with_capacity(text.len() + bare.len());
@@ -206,6 +214,7 @@ fn whole(text: &str, bare: &[apostrophe::Bare]) -> String {
 
 /// The word can be right.
 const DOUBT: &str = "Are you sure?";
+const MISSING: &str = "A word is missing";
 
 /// The verb does not go with who does it.
 const MATCH: &str = "Must match";
@@ -269,7 +278,7 @@ fn as_found(fix: Fix) -> Found {
         Slip::Ask => (Kind::Marks, "Question mark"),
         Slip::Stop => (Kind::Marks, "The sentence ends"),
         Slip::One => (Kind::Marks, "One word"),
-        Slip::Missing => (Kind::Grammar, "A word is missing"),
+        Slip::Missing => (Kind::Grammar, MISSING),
         Slip::Extra => (Kind::Grammar, "A word too many"),
         Slip::Agree => (Kind::Grammar, MATCH),
         Slip::Doubt => (Kind::Doubt, DOUBT),
@@ -418,5 +427,12 @@ mod tests {
         assert!(model("Could you check that the cheque has cleared?", "cheque", "check", Slip::Alike).is_empty());
         assert_eq!(model("Can you cheque my homework?", "cheque", "check", Slip::Alike), [true]);
         assert_eq!(model("They are on lates this week.", "lates", "late", Slip::Spelling), [false]);
+    }
+
+    #[test]
+    fn a_few_words_with_no_stop_need_no_more() {
+        assert!(a_scrap("We ran.\nbad wether\nWe ran home now.", 8));
+        assert!(!a_scrap("It bad.", 3));
+        assert!(!a_scrap("We went to shop", 11));
     }
 }
