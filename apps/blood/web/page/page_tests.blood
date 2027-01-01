@@ -91,13 +91,14 @@ test "the note is on the page when the desk has said how it reads, and not befor
     assert !w.page.begun && w.lines == ["{\"id\": ${erle.CHECKS + 1}, \"names\": \"\"}"]
     w.port("note", "seed\nWork/Plan")
     assert w.lines[1] == "{\"id\": 1, \"read\": \"Work/Plan\"}"
-    // The desk is away: it is asked again, and the page waits.
+    // The desk is away: the page says so once, waits, and asks again.
     w.port("desk", "{\"id\": 1, \"away\": true}")
-    assert !w.page.begun
+    assert !w.page.begun && w.page.editor.says == erle.NO_TEXT
     w.hear(.Timeout(TICK))
     assert w.last() == "{\"id\": 7, \"read\": \"Work/Plan\"}"
     w.port("desk", "{\"id\": 7, \"name\": \"Work/Plan\", \"text\": \"One.\\n\\nBlåbær 🫐\\n\", \"stamp\": 12}")
     assert w.page.begun && w.box == "One.\n\nBlåbær 🫐\n" && w.page.editor.text == w.box
+    assert w.page.editor.says.is_empty()
     // Nothing was typed, so nothing is handed back.
     w.hear(.Timeout(TICK))
     assert w.last() == "{\"id\": 8, \"read\": \"Work/Plan\"}"
@@ -171,4 +172,34 @@ test "how the page looks is kept at the desk, a number under each name" {
     assert w.page.editor.look.size == 3
     w.press(.Size(4))
     assert w.last() == "{\"id\": 7, \"keep\": \"text-size\", \"value\": 4}"
+}
+
+test "keys pressed before the note came are in it, and the desk gets them" {
+    let w = World { page: Page.open("") }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    w.page.begin(mut cmds)
+    w.obey(cmds)
+    w.port("note", "seed\nPlan")
+    w.hear(.Timeout(BEGIN))
+    w.write("Hi ")
+    // Nothing of an empty page is handed: the note has not come.
+    w.hear(.Timeout(TICK))
+    for line in w.lines { assert !line.contains("\"write\"") }
+    w.port("desk", "{\"id\": 1, \"name\": \"Plan\", \"text\": \"One.\\n\", \"stamp\": 1}")
+    assert w.page.editor.text.contains("One.") && w.page.editor.text.contains("Hi ")
+    assert w.last().contains("\"write\": \"Plan\"") && w.last().contains("\"was\": \"One.\\n\"") && w.last().contains("Hi ")
+}
+
+test "a note that is not there yet is an empty page, begun by writing in it" {
+    let w = World { page: Page.open("") }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    w.page.begin(mut cmds)
+    w.obey(cmds)
+    w.port("note", "seed\nNew one")
+    w.hear(.Timeout(BEGIN))
+    w.port("desk", "{\"id\": 1, \"error\": \"not there\", \"say\": \"It's no longer there\"}")
+    assert w.page.begun && w.page.editor.text.is_empty()
+    w.write("First words")
+    w.pause()
+    assert w.last() == "{\"id\": 7, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
 }

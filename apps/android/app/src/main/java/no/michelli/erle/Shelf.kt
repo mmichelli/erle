@@ -462,9 +462,12 @@ object Shelf {
     @Volatile private var missing: String? = null
 
     /** What there is, and the open document again if it has changed. */
-    private fun look(c: Context, open: String?): String? {
+    private fun look(c: Context, open: String?): String? = looked(c, open)?.why
+
+    /** The same, with all of why not. */
+    private fun looked(c: Context, open: String?): Laptop.Reply.Failed? {
         val reply = ask(c, "/docs", JSONObject().put("state", state))
-        if (reply is Laptop.Reply.Failed) { bare = reply.error == "no folder"; return if (bare) null else reply.why }
+        if (reply is Laptop.Reply.Failed) { bare = reply.error == "no folder"; return if (bare) null else reply }
         bare = false
         val told = JSONObject((reply as Laptop.Reply.Body).text)
         val had = open != null && onLaptop(c).any { it.name == open }
@@ -495,6 +498,53 @@ object Shelf {
             (ask(c, "/note", JSONObject().put("name", "Style sheet")) as? Laptop.Reply.Body)?.let { spelled(c, JSONObject(it.text).getString("text")) }
         }
         return null
+    }
+
+    // ── for the page that asks in lines (Lines) ─────────────────────────────
+
+    /** When the note last changed on the laptop, as far as this phone knows. */
+    fun stamp(name: String): Long? = seen[name]
+
+    /** The page says the note read [was]. If this phone has never read it, that is how it read. */
+    @Synchronized fun begin(c: Context, name: String, was: String) {
+        if (sheet(c, name) == null) keep(c, Sheet(name, "", "").read(was))
+    }
+
+    /**
+     * What waits is sent, and the note is read again if it has changed on the laptop, after
+     * whatever was asked before. [done] is told why not, or null: then [sheet] has the note as it
+     * stands there. Not on the main thread.
+     */
+    fun readNow(c: Context, name: String, done: (Laptop.Reply.Failed?) -> Unit) {
+        val app = c.applicationContext
+        if (!Config.ready(app)) {
+            alone(app)
+            return done(Laptop.Reply.Failed(Desk.ALONE, reached = false, sent = false))
+        }
+        line.execute {
+            val failed = try {
+                val unsent = sendAll(app)
+                val looked = looked(app, name)
+                trouble = unsent ?: looked?.why
+                when {
+                    looked != null -> looked
+                    name in stamps || sheet(app, name)?.waiting == true -> null
+                    // It is in no list: the laptop says why, or it is a note that no list has.
+                    else -> when (val note = ask(app, "/doc", JSONObject().put("name", name).put("brief", true))) {
+                        is Laptop.Reply.Failed -> note
+                        is Laptop.Reply.Body -> { read(app, name, note.text); seen[name] = JSONObject(note.text).optLong("stamp"); null }
+                    }
+                }
+            } catch (e: Exception) { Laptop.Reply.Failed("Couldn’t save it on this phone", reached = false) }
+            tell()
+            done(failed)
+        }
+    }
+
+    /** The app was killed: nothing is known that is not on the disk. Only the tests do this. */
+    @Synchronized internal fun forget() {
+        sheets.clear(); unwritten.clear(); names = null; held = null; listed = null; there = null
+        state = ""; stamps = emptyMap(); seen.clear(); trouble = null; missing = null; gone = null
     }
 
     // ── small slips ─────────────────────────────────────────────────────────

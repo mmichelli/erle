@@ -23,8 +23,10 @@ pub struct Page {
     early: Vec<Early> = []
     /// The editor has asked for its text under this number, and the note is not here yet.
     wants: u32 = 0
-    /// How the note read when the desk first said so.
+    /// How the note read when the desk first said so, until the editor has it.
     note: Option<str> = .None
+    /// The number the editor was given the note under. It has not taken it yet.
+    gave: u32 = 0
     /// The note is on the page.
     begun: bool = false
     /// The desk's text is on its way into the text box: the page reads so in a moment.
@@ -50,12 +52,11 @@ fn first_line(data: str) -> (str, str) {
 fn number(text: str, or: u64) -> u64 { std.num.parse_u64(text) catch { _ => or } }
 
 /// The page as the desk is told it. A text that is on its way into the text box counts as being there, or the text before it
-/// would be handed over as what somebody wrote.
+/// would be handed over as what somebody wrote. So does the note itself while the editor opens it.
 pub fn Page.text(p: Page) -> str {
-    match p.coming {
-        .Some(text) => text.clone()
-        .None => p.editor.text.clone()
-    }
+    if p.coming is .Some(text) { return text.clone() }
+    if p.note is .Some(text) { return text.clone() }
+    p.editor.text.clone()
 }
 
 fn Page.value(p: Page, key: str) -> str {
@@ -108,10 +109,11 @@ fn Page.get(mut p: Page, id: u32, key: str) {
 /// The editor has asked for the note, and the desk has said how it reads: the page begins.
 fn Page.give(mut p: Page) {
     if p.begun || p.wants == 0 { return }
-    let .Some(text) = std.mem.replace(mut p.note, .None) else { return }
+    let .Some(text) = p.note else { return }
     p.begun = true
+    p.gave = p.wants
     p.keep("write.text.${p.editor.note}", text)
-    p.todo.push(.Storage(p.wants, text))
+    p.todo.push(.Storage(p.wants, text.clone()))
     p.wants = 0
 }
 
@@ -165,7 +167,9 @@ fn Page.checked(mut p: Page, move done: erle.Checked) {
 /// Tells the editor something, and the seam what came of it.
 fn Page.tell(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     let typed = event is .Port(port) && port.event == "typed"
+    let opened = p.gave != 0 && event is .Storage(id, _) && id == p.gave
     let dirty = mix.editor_hear(mut p.editor, move event, mut cmds)
+    if opened { p.opened() }
     if typed {
         // The text box has said how it reads: nothing is on its way any more.
         p.coming = .None
@@ -173,6 +177,15 @@ fn Page.tell(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.Edit
     }
     p.seam.settle(p.editor)
     dirty
+}
+
+/// The editor has the note. Keys that were pressed before it came are in it now (the editor keeps them), and they are
+/// the writer's: the desk gets them. Whatever was said while the note could not be had is over.
+fn Page.opened(mut p: Page) {
+    let note = std.mem.replace(mut p.note, .None) ?? ""
+    p.gave = 0
+    if !p.editor.says.is_empty() { p.says("") }
+    if p.editor.text != note { p.orders(p.seam.paused(p.editor.text)) }
 }
 
 /// Everything that is to be heard is heard, and what comes of that too, until nothing is left. Then the page gets its orders.
@@ -204,10 +217,15 @@ fn Page.orders(mut p: Page, move all: Vec<erle.Order>) {
 }
 
 /// The desk's text comes on the page. Only what differs is put in, as if it was typed: the caret stays with its words,
-/// and Undo takes it back. The first time is not here: then the editor opens it (`Page.give`).
+/// and Undo takes it back. The first text is the note itself, and the editor opens it (`Page.give`).
 fn Page.page_is(mut p: Page, text: str) {
+    if !p.begun {
+        p.note = .Some(text.clone())
+        p.give()
+        return
+    }
     let now = p.text()
-    if !p.begun || text == now { return }
+    if text == now { return }
     let (a, z, new) = erle.changed_part(now, text)
     let (start, end) = (mix.units(now[0..a]), mix.units(now[0..z]))
     p.out.port("text", "put\n$start\n$end\n$start $end ${mix.units(new)}\n$new")
@@ -235,14 +253,7 @@ fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> 
         p.checked(p.checking.heard(line, p.editor))
         return false
     }
-    let first = !p.begun && erle.said(line, "name") is .Some(_)
-    let orders = p.seam.heard(line, p.text())
-    if first && erle.said(line, "text") is .Some(text) {
-        p.note = .Some(text)
-        p.give()
-        return false
-    }
-    p.orders(move orders)
+    p.orders(p.seam.heard(line, p.text()))
     false
 }
 
