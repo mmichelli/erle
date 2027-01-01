@@ -19,7 +19,7 @@ cp -r "$MINGW_PREFIX/share/icons/hicolor" "$OUT/share/icons/"
 mkdir -p "$OUT/share/icons/Adwaita" && cp -r "$MINGW_PREFIX/share/icons/Adwaita/symbolic" "$MINGW_PREFIX/share/icons/Adwaita/index.theme" "$OUT/share/icons/Adwaita/"
 # What each part is given out under goes with it: GTK and most of what it stands on is LGPL.
 mkdir -p "$OUT/licences"
-cp LICENSE "$OUT/licences/Erle.txt"; cp crates/tidy/NOTICE.md "$OUT/licences/Erle cleaner.md"
+cp LICENSE "$OUT/licences/Erle.txt"; cp crates/tidy/NOTICE.md "$OUT/licences/Erle cleaner.md"; cp crates/writing/NOTICE.md "$OUT/licences/Erle words.md"
 packages="$(find "$OUT/bin" -name '*.dll' -printf "$MINGW_PREFIX/bin/%f\n" | xargs pacman -Qqo | sort -u)"
 for package in $packages; do
     from="$MINGW_PREFIX/share/licenses/${package#"$MINGW_PACKAGE_PREFIX-"}"

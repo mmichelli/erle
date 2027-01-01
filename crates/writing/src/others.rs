@@ -1,5 +1,5 @@
 //! Other words for a word that is right, sorted by what it can mean. The list is Penpal's; where it comes from is in
-//! `others.md`.
+//! `NOTICE.md`.
 
 /// One thing a word can mean: what could stand in its place, and a few words that show which meaning it is.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,6 +1,8 @@
-# Other words
+# Whose the words and drawings are
 
-`others.txt` has a line for each word: the word, and then what it can mean, with tabs between. Each meaning is its kind,
+## Other words
+
+`src/others.txt` has a line for each word: the word, and then what it can mean, with tabs between. Each meaning is its kind,
 the other words and an example or a meaning, with `|` between. In `began~begun` the second is for after "have".
 
 It is made from:
@@ -17,7 +19,7 @@ For the 1,500 most used words, the language model Claude Haiku chose the other w
 sources above. All of its lists were read through afterwards, and poor offers taken out. For the rest, which words are near
 each other was told by the open model bge-m3 (https://huggingface.co/BAAI/bge-m3, MIT).
 
-## WordNet's licence
+### WordNet's licence
 
 ```
 This software and database is being provided to you, the LICENSEE, by
@@ -51,3 +53,41 @@ and/or database.  Title to copyright in this software, database and
 any associated documentation shall at all times remain with
 Princeton University and LICENSEE agrees to preserve same.
 ```
+
+## What words mean, and the drawings
+
+`src/meanings.txt` is from Penpal (https://penpal.michelli.no): the meanings, the examples and most of the drawings have no
+rights reserved (CC0). Many of the drawings use or change icons from **Tabler Icons** (https://tabler.io/icons):
+
+```
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Names
+
+`src/names.txt` was chosen with the help of **Wikidata** (https://www.wikidata.org), CC0.
+
+## Forms of words
+
+The rules for spelling and grammar, the dictionary and the forms of verbs are from **Harper**
+(https://github.com/Automattic/harper), Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
