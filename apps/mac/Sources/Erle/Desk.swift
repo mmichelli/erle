@@ -12,6 +12,9 @@ enum Act: String, CaseIterable, Identifiable {
     case moveDown = "Paragraph: Move down"
     case heading = "Paragraph: Change heading level"
     case cut = "Paragraph: Cut"
+    case others = "Word: Other words"
+    case who = "Sentence: Say who did it"
+    case learnt = "Document: Worth remembering"
     case accept = "Suggestion: Accept"
     case dismiss = "Suggestion: Dismiss"
     case undo = "Undo"
@@ -33,6 +36,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .moveDown: return "⌥↓"
         case .heading: return "⇧⌘H"
         case .cut: return "⇧⌘K"
+        case .others: return "⇧⌘R"
         case .accept: return "⌘."
         case .dismiss: return "⇧⌘."
         case .undo: return "⌘Z"
@@ -40,7 +44,7 @@ enum Act: String, CaseIterable, Identifiable {
         case .next: return "⇧⌘]"
         case .previous: return "⇧⌘["
         case .new: return "⌘N"
-        case .folder, .follow, .model: return ""
+        case .who, .learnt, .folder, .follow, .model: return ""
         }
     }
 }
@@ -112,7 +116,9 @@ final class Desk: ObservableObject {
     }
     @Published var open: Doc? {
         didSet {
+            if let block = panel?.block, !stands(block) { panel = nil }
             if oldValue?.name != open?.name {
+                panel = nil
                 think { $0.open(open?.blocks ?? []) }
                 asking = nil
                 // What was there when it was opened is not read by itself: only what is written now.
@@ -122,6 +128,7 @@ final class Desk: ObservableObject {
                 if unread { readSoon() }
             }
             Task { await check() }
+            Task { await remember() }
         }
     }
     @Published var selected: Int?
@@ -135,6 +142,16 @@ final class Desk: ObservableObject {
     private var offering = Offering()
     @Published private(set) var offer: Offer?
     @Published private(set) var found: [Int: [Found]] = [:]
+    @Published private(set) var passives: [Int: [Passive]] = [:]
+    /// What the writer pressed or selected that is no mistake.
+    @Published private(set) var pressed: Pressed?
+    /// What is open over the line, if anything.
+    @Published var panel: Panel?
+    @Published private(set) var learnt = Learnt()
+    /// What the line above the bar is about.
+    var line: Line? { Line.now(asking: asking != nil, pressed: pressed, offer: offer, lesson: learnt.shown) }
+    /// Counts up when the caret moves.
+    private var moves = 0
     private var checking = false, again = false
     @Published var reading = false
     /// Which model suggests, and where it is. None, and nothing is suggested or sent.
@@ -144,9 +161,9 @@ final class Desk: ObservableObject {
             if model == nil { think { $0.forget() } } else if unread { readSoon() }
         }
     }
-    @Published var choosing = false
+    @Published var choosing = false { didSet { if choosing { panel = nil } } }
     /// What the writer is about to ask: the words that were selected, or none for all of it.
-    @Published var asking: [Place]?
+    @Published var asking: [Place]? { didSet { if asking != nil { panel = nil } } }
     @Published var wish = ""
     /// The parts the editor has read, as they read then.
     private var read: Set<String> = []
@@ -169,11 +186,11 @@ final class Desk: ObservableObject {
     @Published var naming = ""
     /// Counts up when the name of a new document is to be typed.
     @Published var beginning = 0
-    @Published var palette = false
+    @Published var palette = false { didSet { if palette { panel = nil } } }
     /// Whether the writer has to get the new Erle themselves.
     @Published var stuck = false
     /// Asking which other computer to keep this folder the same as, and the one it is.
-    @Published var pairing = false
+    @Published var pairing = false { didSet { if pairing { panel = nil } } }
     @Published var server: String?
     /// More notes than this in a folder, and Erle asks before they go to another computer.
     static let loads = 500
@@ -482,17 +499,122 @@ final class Desk: ObservableObject {
             for block in doc.blocks where !offering.knows(block) {
                 let all = await service.check(block.text)
                 guard open?.name == doc.name else { break }
-                think { $0.checked(block, all) }
+                think { $0.checked(block, all.found, all.passives ?? []) }
             }
         } while again
     }
+
+    /// Whether a part still reads as it did.
+    private func stands(_ block: Block) -> Bool { open?.blocks.contains { $0.id == block.id && $0.text == block.text } ?? false }
 
     /// Something happened that what is offered may depend on.
     private func think(_ happened: (inout Offering) -> Void) {
         happened(&offering)
         if offer != offering.shown { offer = offering.shown }
         if found != offering.found { found = offering.found }
+        if passives != offering.passives { passives = offering.passives }
+        if pressed != offering.pressed { pressed = offering.pressed }
     }
+
+    /// The field that is typed in: what it reads, and what is selected in it, in characters.
+    private var caret: (text: String, start: Int, end: Int)? {
+        guard let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor, let picked = Range(field.selectedRange(), in: field.string) else { return nil }
+        let start = field.string[..<picked.lowerBound].unicodeScalars.count
+        return (field.string, start, start + field.string[picked].unicodeScalars.count)
+    }
+
+    /// The part the caret is in and what is selected there, if the field reads as the part does.
+    private var place: (block: Block, start: Int, end: Int)? {
+        guard let caret, let block = open?.blocks.first(where: { $0.id == writing }), caret.text == block.text else { return nil }
+        return (block, caret.start, caret.end)
+    }
+
+    /// The caret moved, or words were selected. A press on a mark asks about it, and a word that is
+    /// selected may have others. Typing only puts away what was there.
+    func moved(_ field: NSTextView) {
+        guard field.isFieldEditor, let window = field.window, window === NSApp.mainWindow else { return }
+        moves += 1
+        let mine = moves
+        var hit = false
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type), event.window === window {
+            hit = field.bounds.contains(field.convert(event.locationInWindow, from: nil))
+        }
+        guard hit || field.selectedRange().length > 0 else {
+            if pressed != nil { think { $0.letGo() } }
+            return
+        }
+        Task {
+            // A double click is two presses, and the part learns a little later that the caret is in it.
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard mine == moves else { return }
+            guard let (block, start, end) = place else { return think { $0.letGo() } }
+            if start == end {
+                // Where no marks are drawn there is nothing to press.
+                if #available(macOS 15, *) { think { $0.press(block, start) } }
+            } else {
+                await pick(block, start, end, asked: false)
+            }
+        }
+    }
+
+    /// Look for other words for the one that is selected, or that the caret is in.
+    private func pick(_ block: Block, _ start: Int, _ end: Int, asked: Bool) async {
+        let mine = moves
+        guard let service, let word = Offering.word(block.text, start, end),
+              asked || !(found[block.id] ?? []).contains(where: { $0.start < word.end && word.start < $0.end }) else {
+            think { $0.letGo() }
+            if asked { tell("Click in a word first") }
+            return
+        }
+        let at = Place(block: block.id, start: word.start, end: word.end)
+        let senses = await service.others(block.text, at)
+        guard mine == moves else { return }
+        think { $0.pick(block, at, senses) }
+        guard asked else { return }
+        if let pressed { panel = .pressed(pressed) } else { tell("No other words for that one") }
+    }
+
+    func letGo() { think { $0.letGo() } }
+
+    /// Put other words in a part, if it still reads as it did, and the caret after them.
+    private func put(_ new: String, _ start: Int, _ end: Int, in block: Block) async {
+        panel = nil
+        let name = open?.name
+        await flush(leaving: false)
+        guard open?.name == name, stands(block) else { return }
+        let text = Offering.put(new, start, end, in: block.text)
+        await change(["rework": ["id": block.id, "text": text, "kind": "by hand"]], was: block.text)
+        // Once the field shows it. What is typed meanwhile is left alone.
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        guard writing == block.id, let field = NSApp.mainWindow?.firstResponder as? NSTextView, field.isFieldEditor, field.string == text else { return }
+        field.setSelectedRange(NSRange(location: (Offering.words(text, 0, start) + new).utf16.count, length: 0))
+    }
+
+    /// The writer chose another word, or a sentence that says who did it.
+    func put(_ word: String, for place: Place, in block: Block) { Task { await put(word, place.start, place.end, in: block) } }
+    func put(_ who: Passive.Who, for passive: Passive, in block: Block) { Task { await put(who.text, passive.start, passive.end, in: block) } }
+
+    /// The sentence with the name that was typed as the one who did it.
+    func turn(_ passive: Passive, in block: Block, by name: String) async {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard let service, !name.isEmpty, let at = passive.at.first else { return }
+        do {
+            guard let now = try await service.turn(block.text, at: at, who: name) else { return tell("Couldn't change that sentence") }
+            await put(now.text, now.start, now.end, in: block)
+        } catch {
+            tell((error as? Trouble)?.why ?? "Couldn't change that sentence")
+        }
+    }
+
+    /// Ask what is worth remembering of the words that were put right and still stand.
+    private func remember() async {
+        guard let service, let doc = open else { return }
+        guard let pairs = learnt.ask(doc.name, doc.blocks) else { return }
+        let lessons = await service.learnt(pairs)
+        learnt.told(lessons, about: pairs)
+    }
+
+    func leaveLesson() { learnt.leave() }
 
     /// Bring what is offered into view.
     func reveal() {
@@ -505,7 +627,8 @@ final class Desk: ObservableObject {
     func marks(_ block: Block) -> [Found] {
         // What waits has not been checked.
         guard unsent.all.isEmpty || open?.blocks.contains(block) == true else { return [] }
-        let all = found[block.id] ?? []
+        let slips = found[block.id] ?? []
+        let all = (slips + Offering.dots(passives[block.id] ?? [], beside: slips)).sorted { $0.start < $1.start }
         guard let offer, offer.edited, let one = offered(block) else { return all }
         let apart = all.filter { $0.end <= one.start || $0.start >= one.end }
         return (apart + [one]).sorted { $0.start < $1.start }
@@ -518,14 +641,14 @@ final class Desk: ObservableObject {
         return answer.marks.first { $0.block == block.id }.map { Found(start: $0.start, end: $0.end, kind: answer.sort, why: answer.why, offers: answer.offers) }
     }
 
-    func take(_ fix: String) {
-        guard let offer else { return }
+    func take(_ fix: String, of opened: Offer? = nil) {
+        guard let offer = opened ?? offer else { return }
         if offer.edited {
             Task { await accept(offer, fix) }
             return
         }
-        let text = Offering.words(offer.block.text, 0, offer.found.start) + fix + Offering.words(offer.block.text, offer.found.end, offer.block.text.unicodeScalars.count)
-        Task { await change(["rework": ["id": offer.block.id, "text": text, "kind": "by hand"]], was: offer.block.text) }
+        if offer.found.kind == "spelling", let name = open?.name { learnt.right(offer.was, fix, in: name) }
+        Task { await put(fix, offer.found.start, offer.found.end, in: offer.block) }
     }
 
     /// The editor's words go in, and are marked as the editor's. Its other suggestions about the
@@ -627,9 +750,10 @@ final class Desk: ObservableObject {
         await whoReads()
     }
 
-    func keep() {
+    func keep(_ opened: Offer? = nil) {
+        panel = nil
         let edited = offer?.edited == true
-        think { $0.keep() }
+        think { $0.keep(opened) }
         if edited, offer?.edited == true { reveal() }
     }
 
@@ -670,10 +794,33 @@ final class Desk: ObservableObject {
             // After the actions have gone away: two sheets cannot stand at once.
             try? await Task.sleep(nanoseconds: 400_000_000)
             pairing = true
+        case .others, .who:
+            // From the actions the caret comes back a little later.
+            if place == nil { try? await Task.sleep(nanoseconds: 400_000_000) }
+            guard let (block, start, end) = place else { return tell("Click in a word first") }
+            if act == .others { return await pick(block, start, end, asked: true) }
+            think { $0.letGo(); $0.who(block, start) }
+            if let pressed { panel = .pressed(pressed) } else { tell("Nothing to change in that sentence") }
+        case .learnt:
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !learnt.lessons.isEmpty else { return tell("Nothing yet") }
+            panel = .lessons(learnt.lessons)
         case .accept:
+            // What is on the line is what is taken.
+            switch line {
+            case .pressed(.who(let block, let passive)):
+                if let first = passive.who.first { put(first, for: passive, in: block) }
+                return
+            case .pressed(let word):
+                panel = .pressed(word)
+                return
+            default: break
+            }
             guard let offer, let first = offer.answer?.moves == true ? "" : offer.found.offers.first else { return tell("There's no suggestion here") }
             take(first)
         case .dismiss:
+            if pressed != nil, asking == nil { return letGo() }
+            if offer == nil, learnt.shown != nil { return leaveLesson() }
             guard offer != nil else { return tell("There's no suggestion here") }
             keep()
         case .undo, .redo:
@@ -776,9 +923,8 @@ final class Desk: ObservableObject {
         guard open != nil else { return }
         guard model != nil else { return choosing = true }
         var marks: [Place] = []
-        if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor, let writing, let picked = Range(field.selectedRange(), in: field.string), !picked.isEmpty {
-            let start = field.string[..<picked.lowerBound].unicodeScalars.count
-            let end = start + field.string[picked].unicodeScalars.count
+        if let caret, let writing, caret.start < caret.end {
+            let (start, end) = (caret.start, caret.end)
             await flush(leaving: false)
             let long = open?.blocks.first { $0.id == writing }?.text.unicodeScalars.count ?? 0
             if start < min(end, long) { marks = [Place(block: writing, start: start, end: min(end, long))] }
