@@ -56,7 +56,7 @@ class Home : AppCompatActivity() {
 
     private var docs: List<Row> = emptyList()
     /** The documents [docs] is made of, the folder it shows, and what was typed. */
-    private var all: List<Shelf.Entry> = emptyList()
+    private var all: List<Shelf.Entry> = ArrayList()       // not the one empty list there is: the first look at it is always new
     private var folder = ""
     @Volatile private var typed = ""
     /** The names that answer [answered], which is what is typed now or was a moment ago. */
@@ -74,7 +74,7 @@ class Home : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, out)
         if (b != null) return
         // The first time. Who writes here without a laptop is not asked for one each time.
-        if (!Config.ready(this) && !(Config.hears(this) && Shelf.has(this))) startActivity(Intent(this, Setup::class.java))
+        if (!Config.ready(this) && !Shelf.has(this)) startActivity(Intent(this, Setup::class.java))
         else Shelf.last(this)?.takeIf { Shelf.has(this) && Shelf.sheet(this, it) != null }?.let { startActivity(Page.of(this, it)) }
     }
 
@@ -106,7 +106,7 @@ class Home : AppCompatActivity() {
     /** The list as it is now. Not under a moving finger: then it waits until that is still. */
     private fun fill(again: Boolean = false) {
         if (moving && !again) return
-        val has = Shelf.has(this)
+        val has = lists()
         val now = if (has) Shelf.list(this) else emptyList()
         val gone = Shelf.trouble != null
         if (again || now !== all || gone != away) {
@@ -122,6 +122,9 @@ class Home : AppCompatActivity() {
         below.visibility = above.visibility
         update.visibility = if (Update.row(this) == null) View.GONE else View.VISIBLE
     }
+
+    /** Whether there is a list. With no laptop there always is, so that a page can be begun by writing. */
+    private fun lists() = !Config.ready(this) || Shelf.has(this)
 
     /** Lay out the rows. What stands first stays first, unless it is another list ([fromTop]). */
     private fun show(fromTop: Boolean) {
@@ -139,6 +142,8 @@ class Home : AppCompatActivity() {
 
     /** Newest first; or the names that answer what was typed, a new one, and what is inside others. */
     private fun rows(): List<Row> {
+        // Nothing is written yet: the day's page, where what is said from here goes too.
+        if (typed.isEmpty() && all.isEmpty()) return listOf(Row(LocalDate.now().toString(), 0, new = true))
         if (typed.isEmpty()) return Drawer.inside(all, folder).map { Row(it.name, it.changed) }
         val there = named.mapTo(HashSet()) { it.name }
         return named + inside.filter { it.name !in there }
@@ -392,7 +397,7 @@ class Home : AppCompatActivity() {
             addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             Look.clear(this) { keyboard ->
                 // Looking for something: the room is for what is found.
-                foot.visibility = if (keyboard && Shelf.has(context)) View.GONE else View.VISIBLE
+                foot.visibility = if (keyboard && lists()) View.GONE else View.VISIBLE
             }
         }
     }
