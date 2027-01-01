@@ -1,0 +1,17 @@
+/// One note of Erle in Penpal's editor: a program with a window of its own, drawn by Blood. No web page and no browser in it.
+/// It has no notes folder, no key and no connection: it asks Erle's desk, a line at a time.
+Package {
+    name: "window"
+    src: "."
+    entry: "window.main"
+    caps: [.Fs, .Env, .Process, .Stdio, .Clock]
+    test_caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "mix" }
+        Dep { name: "erle" }
+        Dep { name: "svg" }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web", rev: "0cad9e775519704e4b986a0b8c9a15ffa6078bd4", path: "pkg/web" }, caps: [] }
+    ]
+}

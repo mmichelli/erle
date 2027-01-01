@@ -1,0 +1,266 @@
+/// What Erle asks of the window about its note: the desk has it, and the phone and the service write it too.
+/// The desk here is a toy that answers the same lines from a map, and can be slow, or killed.
+namespace window
+
+struct Toy {
+    notes: Map<str, str> = Map.new()
+    /// The names of what it was handed and did.
+    done: Vec<str> = []
+    /// Every line it was asked.
+    asked: Vec<str> = []
+    /// What it has answered, and the window has not heard yet.
+    says: Vec<str> = []
+    /// A slow one keeps its answers until it is told to give them.
+    slow: bool = false
+    starts: u64 = 0
+    /// What the editor keeps for itself.
+    kept: Map<str, str> = Map.new()
+}
+
+fn Toy.with(name: str, text: str) -> Toy {
+    let t = Toy {}
+    let _ = t.notes.insert(name.clone(), text.clone())
+    move t
+}
+
+fn Toy.note(t: Toy, name: str) -> str { t.notes.get(name) ?? "-" }
+
+/// What was changed from `was` to `now`, done to what somebody else made of it. Enough for these tests: lines that are new go last.
+fn together(was: str, now: str, theirs: str) -> str {
+    if theirs == was { return now.clone() }
+    let old = was.split("\n")
+    let out = theirs.clone()
+    for line in now.split("\n") {
+        if line.is_empty() || old.contains(line) { continue }
+        out = if out.is_empty() || out.ends_with("\n") { "$out$line" } else { "$out\n$line" }
+    }
+    move out
+}
+
+fn Toy.hears(mut t: Toy, line: str) {
+    t.asked.push(line.clone())
+    let id = erle.number_in(line, "id")
+    if erle.said(line, "read") is .Some(name) {
+        t.says.push(if t.notes.contains(name) {
+            "{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"}"
+        } else { "{\"id\": $id, \"error\": \"not there\", \"say\": \"It's no longer there\"}" })
+    } else if erle.said(line, "write") is .Some(name) {
+        let once = erle.said(line, "once") ?? ""
+        if !t.done.contains(once) {
+            let text = together(erle.said(line, "was") ?? "", erle.said(line, "now") ?? "", t.notes.get(name) ?? "")
+            let _ = t.notes.insert(name.clone(), text)
+            t.done.push(once)
+        }
+        t.says.push("{\"id\": $id, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"2\"}")
+    }
+}
+
+/// The computer, as `main` is it: the editor's own things are kept, and the desk's lines are carried both ways.
+fn computer(mut d: Desk, mut t: Toy) {
+    for _ in 0..8 {
+        let todo = std.mem.replace(mut d.todo, [])
+        for one in todo {
+            match one {
+                .Set { key, value } => {
+                    let _ = t.kept.insert(key.clone(), value.clone())
+                    if key.starts_with("write.text.") { d.pause_note() }
+                }
+                .Get { id, key } => d.hear(.Storage(id, t.kept.get(key) ?? ""))
+                .Line(line) => t.hears(line)
+                .Start => {
+                    t.starts += 1
+                    t.says = []
+                    d.desk_started()
+                }
+                _ => {}
+            }
+        }
+        d.settle_note()
+        if !t.slow { for line in std.mem.replace(mut t.says, []) { d.desk_said(line) } }
+    }
+}
+
+/// A note that is open, with the caret at its end.
+fn open_note(mut t: Toy) -> Desk {
+    let d = desk()
+    d.open_note("Work/Boat", "w1")
+    computer(mut d, mut t)
+    d.box.go(d.box.text.len(), false)
+    move d
+}
+
+/// Somebody stops writing for a moment.
+fn pause(mut d: Desk, mut t: Toy) {
+    d.hear(.Timeout(d.editor.keys))
+    computer(mut d, mut t)
+}
+
+/// A second goes by.
+fn second(mut d: Desk, mut t: Toy) {
+    d.second()
+    computer(mut d, mut t)
+}
+
+fn writes(t: Toy) -> u64 { t.asked.filter({ line => erle.said(line, "write") is .Some(_) }).len() }
+
+test "while a note is being opened nothing is handed, least of all an empty page" {
+    let t = Toy.with("Work/Boat", "Blåbær\r\n")
+    t.slow = true
+    let d = desk()
+    d.open_note("Work/Boat", "w1")
+    computer(mut d, mut t)
+    // The desk has been asked, and has not answered. A pause and a second hand it nothing.
+    assert d.box.text == "" && t.asked.len() == 1 && erle.said(t.asked[0], "read") == .Some("Work/Boat")
+    d.pause_note()
+    second(mut d, mut t)
+    assert writes(t) == 0
+    // The answer is heard, and the brain has not put it on the page yet: still nothing is handed.
+    d.desk_said(std.mem.replace(mut t.says, [])[0])
+    assert d.box.text == "" && d.opening
+    d.pause_note()
+    d.hand_last()
+    assert d.todo.filter({ one => one is .Line(_) }).is_empty() && d.kept()
+    t.slow = false
+    computer(mut d, mut t)
+    assert d.box.text == "Blåbær\n" && !d.opening && writes(t) == 0 && t.note("Work/Boat") == "Blåbær\r\n"
+}
+
+test "after a pause the desk gets what was typed, with the note's own line ends, and nobody asked" {
+    let t = Toy.with("Work/Boat", "Blåbær\r\n")
+    let d = open_note(mut t)
+    assert d.box.text == "Blåbær\n" && d.kept()
+    type_all(mut d, "og rømme 🫐")
+    assert !d.kept() && t.note("Work/Boat") == "Blåbær\r\n" && writes(t) == 0
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "Blåbær\r\nog rømme 🫐" && d.kept() && d.editor.panel == .None
+    let hand = t.asked[t.asked.len() - 1]
+    assert erle.said(hand, "was") == .Some("Blåbær\r\n") && erle.said(hand, "now") == .Some("Blåbær\r\nog rømme 🫐")
+}
+
+test "Show: what the phone wrote comes on the page within a second, and the caret stays where it was" {
+    let t = Toy.with("Work/Boat", "one\ntwo\n")
+    let d = open_note(mut t)
+    d.box.go(3, false)
+    let _ = t.notes.insert("Work/Boat", "zero\none\ntwo\n")
+    second(mut d, mut t)
+    assert d.box.text == "zero\none\ntwo\n" && d.editor.text == d.box.text
+    assert d.box.caret == 8 && d.kept() && d.editor.panel == .None
+    let _ = t.notes.insert("Work/Boat", "zero\none\ntwo\nthree from the phone\n")
+    second(mut d, mut t)
+    assert d.box.caret == 8 && d.box.text.ends_with("phone\n") && d.kept()
+    // It was not written here, and a pause hands nothing.
+    pause(mut d, mut t)
+    assert writes(t) == 0 && t.note("Work/Boat") == "zero\none\ntwo\nthree from the phone\n"
+    // Undo takes back what came from outside, one step at a time.
+    assert d.box.undo() && d.box.text == "zero\none\ntwo\n"
+}
+
+test "NobodyOverwritten: both wrote, the desk puts it together, and the page has both" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "mine")
+    let _ = t.notes.insert("Work/Boat", "one\ntheirs\n")
+    // News is not shown over what is typed and not handed.
+    second(mut d, mut t)
+    assert d.box.text == "one\nmine"
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "one\ntheirs\nmine" && d.box.text == "one\ntheirs\nmine" && d.kept()
+    // The window never sent the note whole: it said how it read before, and how it reads now.
+    let hand = t.asked[t.asked.len() - 1]
+    assert erle.said(hand, "was") == .Some("one\n") && erle.said(hand, "now") == .Some("one\nmine")
+    assert d.editor.panel == .None
+}
+
+test "Take: a letter typed while the desk is answering stays, and is handed after the next pause" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "two")
+    t.slow = true
+    pause(mut d, mut t)
+    assert writes(t) == 1 && !d.kept()
+    type_all(mut d, " three")
+    // The answer is about "one\ntwo". The page is left alone.
+    t.slow = false
+    computer(mut d, mut t)
+    assert d.box.text == "one\ntwo three" && t.note("Work/Boat") == "one\ntwo" && !d.kept()
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "one\ntwo three" && d.kept() && writes(t) == 2
+    let hand = t.asked[t.asked.len() - 1]
+    assert erle.said(hand, "was") == .Some("one\ntwo")
+}
+
+test "a desk that is killed is started again, and is handed once more what it had not answered" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "two")
+    t.slow = true
+    pause(mut d, mut t)
+    // It wrote it down, and was killed before it could say so.
+    assert t.note("Work/Boat") == "one\ntwo" && t.starts == 1
+    d.desk_gone()
+    t.slow = false
+    second(mut d, mut t)
+    assert t.starts == 2 && writes(t) == 2 && d.kept()
+    assert erle.said(t.asked[1], "once") == erle.said(t.asked[t.asked.len() - 2], "once")
+    assert t.note("Work/Boat") == "one\ntwo" && d.box.text == "one\ntwo"
+}
+
+test "WrittenIsKept: a window that is killed takes only what was typed since the last pause" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "two")
+    pause(mut d, mut t)
+    type_all(mut d, " and a half")
+    // Killed: nothing more is heard of it. The next window shows what the desk has.
+    let next = desk()
+    next.open_note("Work/Boat", "w2")
+    computer(mut next, mut t)
+    assert next.box.text == "one\ntwo" && next.kept()
+    next.box.go(next.box.text.len(), false)
+    type_all(mut next, "\nthree")
+    pause(mut next, mut t)
+    assert t.note("Work/Boat") == "one\ntwo\nthree"
+    assert erle.said(t.asked[t.asked.len() - 1], "once") != erle.said(t.asked[1], "once")
+}
+
+test "the window that is closed hands what is on the page, pause or not" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "two")
+    assert !d.kept()
+    d.hand_last()
+    computer(mut d, mut t)
+    assert d.kept() && t.note("Work/Boat") == "one\ntwo"
+}
+
+test "a note that is not there yet is begun by writing in it" {
+    let t = Toy {}
+    let d = open_note(mut t)
+    assert d.box.text == "" && d.kept()
+    type_all(mut d, "first")
+    pause(mut d, mut t)
+    assert t.note("Work/Boat") == "first" && d.kept()
+}
+
+test "B6: only what is about the note goes to the desk with words in it, and the editor's own things get none of the note" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "gooseberry jam")
+    pause(mut d, mut t)
+    second(mut d, mut t)
+    for line in t.asked {
+        let about = erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_)
+        assert about || !line.contains("gooseberry")
+    }
+    // The editor keeps its own copy of the text only while the window is open: `main` keeps nothing under these names in a file.
+    for key in t.kept.keys() { if (t.kept.get(key) ?? "").contains("gooseberry") { assert !is_setting(key) } }
+}
+
+test "Ctrl+S hands the note at once" {
+    let t = Toy.with("Work/Boat", "one\n")
+    let d = open_note(mut t)
+    type_all(mut d, "two")
+    d.did(.Key { key: .Char { ch: 115 }, mods: ui.Mods { cmd: true }, to: 0 }, 0.0)
+    computer(mut d, mut t)
+    assert t.note("Work/Boat") == "one\ntwo" && d.kept()
+}

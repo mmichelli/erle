@@ -1,0 +1,554 @@
+/// `erle-note Boat` opens one note of Erle's in Penpal's editor. The window has no folder, no key and no connection: it asks
+/// Erle's desk, a program of its own, a line at a time. What is asked and when is decided in `../erle`; here it is carried.
+namespace window
+
+const MS: u64 = 1000 * 1000
+const MOST: u64 = 64 * 1024 * 1024
+
+/// What a program says, and nothing when it can't be run or says no.
+fn ask(program: str, args: [str], ms: u64 = 2000) -> Vec<u8> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.stderr = .Null
+    std.sys.timeout(mut cmd, ms * MS)
+    let out = std.sys.run_bytes(cmd, MOST) catch { std.sys.IoError { .. } => return [] }
+    if out.status is .Code { code: 0 } { out.stdout } else { [] }
+}
+
+fn words(bytes: Vec<u8>) -> str { std.text.from_utf8(bytes) catch { std.Malformed { .. } => "" } }
+
+/// Where things are: beside the program, unless the environment says otherwise.
+///   ERLE_NOTE_SHARE    the folder with rules.txt, the fonts and the model
+///   ERLE_NOTE_CHECKER  the checker, a program of its own
+///   ERLE_NOTE_STATE    where it is kept how the page looks, and the words somebody taught it
+///   ERLE_NOTE_DESK     Erle's desk, the program that has the notes
+fn Places.now() -> Places needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?.replace("\\", "/")
+    let own = std.sys.home_dir() ?? "."
+    let part = program.split("/")
+    let home = if part.len() > 2 { std.text.join(part[0..part.len() - 2].to_vec(), "/") } else { "." }
+    Places {
+        share: std.os.env("ERLE_NOTE_SHARE") ?? "$home/share/erle-note"
+        checker: std.os.env("ERLE_NOTE_CHECKER") ?? "$home/bin/erle-note-checker"
+        texts: std.os.env("ERLE_NOTE_STATE") ?? "$own/.local/share/erle/note"
+        desk: std.os.env("ERLE_NOTE_DESK") ?? "$home/bin/erle-desk"
+    }
+}
+
+struct Places { share: str, checker: str, texts: str, desk: str }
+
+/// Erle's desk: a program of its own. What it says comes a line at a time, and what it is told waits here until it takes it,
+/// so that a desk that is slow or hangs never holds up a key.
+struct Wire {
+    child: std.sys.IoChild
+    got: std.bytes.Bytes
+    out: std.bytes.Bytes
+}
+
+fn start_desk(at: Places) -> Option<Wire> needs { std.sys.Process } {
+    let cmd = std.sys.command(at.desk)
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return .None }
+    .Some(Wire { child: move child, got: std.bytes.Bytes.new(), out: std.bytes.Bytes.new() })
+}
+
+/// The whole lines in what has come, and how much of it they were.
+pub fn lines_in(got: [u8]) -> (Vec<str>, u64) {
+    let out = Vec.new<str>()
+    let (from, at) = (0u64, 0u64)
+    while at < got.len {
+        if got[at] == 10 {
+            if at > from { out.push(std.text.from_utf8_lossy(got[from..at])) }
+            from = at + 1
+        }
+        at += 1
+    }
+    (move out, from)
+}
+
+/// What the desk has said since last time. Nothing is waited for. Without an answer it is gone.
+fn Wire.listen(mut w: Wire) -> Option<Vec<str>> {
+    loop {
+        let n = w.child.read_stdout_within(mut w.got, 0) catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { break } else { return .None } }
+        if n == 0 { return .None }
+    }
+    let (all, used) = lines_in(w.got.view_of())
+    if used > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(w.got.view_of()[used..w.got.len()])
+        w.got = move rest
+    }
+    .Some(move all)
+}
+
+/// As much as the desk takes now of what it is to be told. False when it is gone.
+fn Wire.tell(mut w: Wire) -> bool {
+    let at: u64 = 0
+    while at < w.out.len() {
+        let n = w.child.write_some(w.out.view_of()[at..w.out.len()]) catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { break } else { return false } }
+        if n == 0 { break }
+        at += n
+    }
+    if at > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(w.out.view_of()[at..w.out.len()])
+        w.out = move rest
+    }
+    true
+}
+
+fn hang_up(move wire: Option<Wire>) needs { std.sys.Process } {
+    match move wire {
+        .Some(w) => {
+            let Wire { child, .. } = w
+            std.sys.IoChild.abort(move child)
+        }
+        .None => {}
+    }
+}
+
+/// The checker: a program of its own beside this one, so that writing never waits for it.
+struct Ear {
+    child: std.sys.IoChild
+    got: std.bytes.Bytes
+}
+
+fn start_checker(at: Places) -> Option<Ear> needs { std.sys.Process } {
+    let cmd = std.sys.command(at.checker)
+    std.sys.arg(mut cmd, at.share)
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return .None }
+    .Some(Ear { child: move child, got: std.bytes.Bytes.new() })
+}
+
+/// The first whole message in what has come, and how much of it that was. Each is its length, a new line, and the text.
+pub fn message(got: [u8]) -> Option<(str, u64)> {
+    let (i, long) = (0u64, 0u64)
+    while i < got.len && got[i] != 10 {
+        if got[i] < 48 || got[i] > 57 { return .None }
+        long = long * 10 + (got[i] - 48).to_u64()
+        i += 1
+    }
+    if i >= got.len || got.len < i + 1 + long { return .None }
+    .Some((std.text.from_utf8_lossy(got[i + 1..i + 1 + long]), i + 1 + long))
+}
+
+/// Something else than a message has come: what follows can't be understood either.
+pub fn is_broken(got: [u8]) -> bool {
+    for b in got {
+        if b == 10 { return false }
+        if b < 48 || b > 57 { return true }
+    }
+    false
+}
+
+/// How often a checker that is gone is started again. A text that stops it every time must not do so for ever.
+const TRIES: u64 = 3
+/// Longer than this without a word, while it was asked something, and the checker hangs. A very long line on an old computer takes minutes.
+const HANGS: u64 = 5 * 60 * 1000 * MS
+
+/// What the checker has said since last time. Nothing is waited for. Without an answer it is gone.
+fn Ear.listen(mut e: Ear) -> Option<Vec<str>> {
+    loop {
+        let n = e.child.read_stdout_within(mut e.got, 0) catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { break } else { return .None } }
+        if n == 0 { return .None }
+    }
+    let out = Vec.new<str>()
+    let at: u64 = 0
+    while message(e.got.view_of()[at..e.got.len()]) is .Some(one) {
+        let (text, long) = one
+        out.push(text)
+        at += long
+    }
+    if at > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(e.got.view_of()[at..e.got.len()])
+        e.got = move rest
+    }
+    if is_broken(e.got.view_of()) { return .None }
+    .Some(move out)
+}
+
+/// The checker has nothing to finish: it is stopped where it is.
+fn stop(move ear: Option<Ear>) needs { std.sys.Process } {
+    match move ear {
+        .Some(e) => {
+            let Ear { child, .. } = e
+            std.sys.IoChild.abort(move child)
+        }
+        .None => {}
+    }
+}
+
+/// What the editor keeps for itself. Only how the page looks and the words somebody taught it are files.
+/// The text is kept nowhere but in the note: a second copy could be older than the note one day.
+struct Shelf { folder: str, held: Map<str, str> }
+
+fn is_setting(key: str) -> bool { key == "write.words" || key == "write.look" || key == "write.kept" }
+
+fn Shelf.get(s: Shelf, key: str) -> str needs { std.sys.Fs } {
+    if !is_setting(key) { return s.held.get(key) ?? "" }
+    std.sys.Fs.read_text("${s.folder}/$key") catch { _ => "" }
+}
+
+fn Shelf.set(mut s: Shelf, key: str, value: str) needs { std.sys.Fs } {
+    if !is_setting(key) {
+        let _ = s.held.insert(key.clone(), value.clone())
+        return
+    }
+    std.sys.Fs.write_atomic("${s.folder}/$key", std.bytes.of_str(value).view_of()) catch { std.sys.IoError { .. } => {} }
+}
+
+fn prefers_dark() -> bool needs { std.sys.Process } {
+    if std.os.windows() {
+        let said = words(ask("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme"]))
+        return said.trim().ends_with("0x0")
+    }
+    words(ask("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"])).contains("dark")
+}
+
+fn on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let was = field_now(d)
+    let to_text = ui.key("page").child("paper")
+    // A button does not take the keys from where somebody writes: a field, if one is open, and else the text.
+    let button = msg is .Begin || msg is .Tell(_) || msg is .Named || msg is .Press(_, _)
+    let replaced = msg is .Tell(.Replace) || msg is .Tell(.ReplaceAll) || msg is .Tell(.Replacing)
+    match move msg {
+        .Begin | .Wake => {}
+        .Leave => d.leaving = true
+        .Tell(it) => { let _ = d.tell(it, web.Event.empty()) }
+        .Did { act, top } => d.did(act, top)
+        .Side(top) => {
+            d.side_top = top
+            d.seek_side = false
+        }
+        .Wrote(field, change) => d.wrote(field, change)
+        .Press(key, mods) => d.press(key, mods, d.box.caret)
+        .Named => { let _ = d.tell(.Renamed, web.Event.text(web.EVENT_INPUT, d.field.value.clone())) }
+    }
+    let now = field_now(d)
+    if button || now != was { cmds.focus(match now { .Some(field) => key_of(if replaced { .With } else { field }), .None => to_text }) }
+}
+
+/// The program is told to end, or the window is closed: the desk gets what is on the page, and is given a moment to answer.
+/// A desk that is killed in the middle has written it down or has not, and never a half.
+fn last_hand(mut d: Desk, mut wire: Wire, ms: u64) needs { std.sys.Clock, std.sys.Stdio } {
+    d.hand_last()
+    let until = std.sys.Clock.now() + ms * MS
+    loop {
+        for one in std.mem.replace(mut d.todo, []) {
+            if one is .Line(line) {
+                wire.out.push_bytes(std.bytes.of_str(line).view_of())
+                wire.out.push_bytes(std.bytes.of_str("\n").view_of())
+            }
+        }
+        if d.kept() || !wire.tell() { break }
+        let .Some(all) = wire.listen() else { break }
+        for line in all { d.desk_said(line) }
+        if d.kept() || std.sys.Clock.now() >= until { break }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    if !d.kept() { std.sys.Stdio.eprintln("Erle's desk did not answer: what was typed since the last pause may not be in the note.") }
+}
+
+/// Shows the window until it is closed, or until the program is told to end.
+fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env, std.sys.Stdio, ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
+    let rules = std.sys.Fs.read_text("${at.share}/rules.txt") catch { _ => "" }
+    let shelf = Shelf { folder: at.texts.clone(), held: Map.new() }
+    let d = Desk.open(rules)
+    d.dark = prefers_dark()
+    d.begin()
+    // A name that no other window has or had: every hand to the desk is named after it.
+    d.open_note(note, "${std.os.current_pid()}-${std.sys.Clock.wall().ns / 1000000}")
+    let title = "${name_in(note)} – Erle"
+    let wire = Option<Wire>.None
+    // The desk has not taken all it was told.
+    let unsent = false
+    // The desk could not be started, and that was said.
+    let missed = false
+    let ear = start_checker(at)
+    if ear is .None { d.port("help", "failed") }
+    // The checker still has something to say: it is getting ready, or it was asked something.
+    let waits = true
+    // Questions about words that are right. Each gets one answer.
+    let owed: u64 = 0
+    let ready = false
+    // How often it was started again, and when it last said something or had nothing to say.
+    let (again, heard) = (0u64, 0u64)
+    let (timer, due) = (0u32, 0u64)
+    // When the desk was last asked for news.
+    let looked = 0u64
+    // The window was asked to close, and stays until the desk has what is on the page. Asked once more it goes.
+    let (going, asked_again) = (false, false)
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.font(PLAIN, "${at.share}/inter-regular.ttf")
+    r.font(HEAVY, "${at.share}/inter-semibold.ttf")
+    let begun = false
+    loop {
+        let listens = (waits || owed > 0) && ear is .Some(_)
+        // The desk owes an answer, or has not taken all it was told.
+        let talks = d.seam.waits() || unsent
+        let more = r.next(mut d, { s, mut sh =>
+            let looks = ui.app.WindowSpec.standard(1160.0, 800.0)
+            // The system draws the top of the window, light or dark as the rest of it.
+            looks.theme = if is_dark(s) { .Dark } else { .Light }
+            sh.window_with(ui.app.MAIN, title, looks)
+            sh.on_close(.Leave)
+            if due > 0 { sh.at("pause", due, .Wake) }
+            sh.every("desk", std.time.seconds(1), .Wake)
+            if talks { sh.every("line", std.time.millis(15), .Wake) }
+            if listens { sh.every("ear", std.time.millis(15), .Wake) }
+        }, draw, on)
+        if !more { break }
+        if r.open_error_count() > 0 && r.window_handle(ui.app.MAIN) == 0 {
+            std.sys.Stdio.eprintln("Erle can't open a window here.")
+            break
+        }
+        if !begun {
+            begun = true
+            let _ = r.send(mut d, ui.app.MAIN, .Begin, on)
+        }
+        // Logging out ends the program without closing its window first. The note is written on the way out.
+        let end = std.sys.Signals.try_recv(told) catch { std.sys.IoError { .. } => Option<std.sys.Signal>.None }
+        if end is .Some(_) { break }
+        let changed = false
+        // What the desk has said. A desk that is gone is started again within a second.
+        let lines = match move wire {
+            .Some(w) => {
+                let all = w.listen()
+                wire = .Some(move w)
+                move all
+            }
+            .None => {
+                wire = .None
+                Option<Vec<str>>.Some([])
+            }
+        }
+        match lines {
+            .Some(all) => for line in all {
+                d.desk_said(line)
+                changed = true
+            }
+            .None => {
+                hang_up(move wire)
+                wire = .None
+                d.desk_gone()
+                changed = true
+            }
+        }
+        // The phone and the service write the same note. Once a second the desk is asked how it reads now.
+        if r.now_ns() - looked >= 1000 * MS {
+            looked = r.now_ns()
+            d.second()
+        }
+        if due > 0 && r.now_ns() >= due {
+            due = 0
+            d.hear(.Timeout(timer))
+            changed = true
+        }
+        // The window is asked to close: the desk gets what is on the page first.
+        if d.leaving {
+            d.leaving = false
+            asked_again = going
+            going = true
+            d.hand_last()
+        }
+        // What the checker says can open a field too.
+        let (panel, field) = (d.editor.panel, field_now(d))
+        if !listens || heard == 0 { heard = r.now_ns() }
+        if listens {
+            let said = match move ear {
+                .Some(e) => {
+                    let all = e.listen()
+                    ear = .Some(move e)
+                    move all
+                }
+                .None => {
+                    ear = .None
+                    Option<Vec<str>>.None
+                }
+            }
+            let gone = match said {
+                .Some(all) => {
+                    if !all.is_empty() { heard = r.now_ns() }
+                    r.now_ns() - heard > HANGS
+                }
+                .None => true
+            }
+            match said {
+                .Some(all) => for one in all {
+                    let (what, text) = after_line(one)
+                    if what == "found" { waits = false }
+                    if owed > 0 && (what == "others" || what == "turned" || what == "passives") { owed -= 1 }
+                    if what == "help" && (text == "all" || text == "part") {
+                        ready = true
+                        waits = false
+                    }
+                    d.port(what, text)
+                    changed = true
+                }
+                .None => {}
+            }
+            if gone {
+                stop(move ear)
+                again += 1
+                ear = if again <= TRIES { start_checker(at) } else { Option<Ear>.None }
+                owed = 0
+                ready = false
+                waits = true
+                heard = r.now_ns()
+                d.port("help", if ear is .None { "failed" } else { "coming" })
+                changed = true
+            }
+        }
+        while !d.todo.is_empty() {
+            let todo = std.mem.replace(mut d.todo, [])
+            changed = true
+            for one in todo {
+                match one {
+                    .Get { id, key } => d.hear(.Storage(id, shelf.get(key)))
+                    .Set { key, value } => {
+                        shelf.set(key, value)
+                        // The editor keeps its text after a pause, and then the desk gets it.
+                        if key.starts_with("write.text.") { d.pause_note() }
+                    }
+                    .Wait { id, ms } => {
+                        timer = id
+                        due = r.now_ns() + ms * MS
+                    }
+                    .Ask(text) => {
+                        let (what, _rest) = after_line(text)
+                        if what == "others" || what == "turn" || what == "passive" { owed += 1 } else if what != "names" { waits = true }
+                        // Where it can't be sent the checker is gone, and that is heard when it is listened to.
+                        match move ear {
+                            .Some(e) => {
+                                e.child.write_all(std.bytes.of_str("${text.len()}\n$text").view_of()) catch { std.sys.IoError { .. } => {} }
+                                ear = .Some(move e)
+                            }
+                            .None => ear = .None
+                        }
+                    }
+                    .Copy(text) => { let _ = ui.engine.host_clipboard_write(r.window_handle(ui.app.MAIN), text) }
+                    .Paste => d.pasted(ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) ?? "")
+                    .Give(_) => {}
+                    .Close => d.leaving = true
+                    .Line(line) => match move wire {
+                        .Some(w) => {
+                            w.out.push_bytes(std.bytes.of_str(line).view_of())
+                            w.out.push_bytes(std.bytes.of_str("\n").view_of())
+                            wire = .Some(move w)
+                        }
+                        .None => wire = .None
+                    }
+                    .Start => {
+                        hang_up(move wire)
+                        wire = start_desk(at)
+                        if wire is .Some(_) { d.desk_started() } else if !missed {
+                            // Said once. It is tried again every second, and what is written stays on the page meanwhile.
+                            missed = true
+                            d.says(NO_DESK)
+                        }
+                    }
+                }
+            }
+            d.settle_note()
+        }
+        // The desk takes what it can of what it is told. The rest waits, and no key waits for it.
+        let there = match move wire {
+            .Some(w) => {
+                let ok = w.tell()
+                unsent = !w.out.is_empty()
+                wire = .Some(move w)
+                ok
+            }
+            .None => {
+                wire = .None
+                unsent = false
+                true
+            }
+        }
+        if !there {
+            hang_up(move wire)
+            wire = .None
+            d.desk_gone()
+        }
+        // The desk has it, and the window may go. Until then it stays and says so. Who closes it once more means it.
+        if going {
+            if d.kept() || asked_again { r.request_quit() } else if d.editor.says != KEEPING {
+                d.says(KEEPING)
+                changed = true
+            }
+        }
+        // A file came, a question about one, or a card with a field: the keys go where they belong now.
+        if d.editor.panel != panel || field_now(d) != field { let _ = r.send(mut d, ui.app.MAIN, .Begin, on) }
+        for need in needs_art(d) {
+            let scale = match r.window(ui.app.MAIN) { .Some(info) => info.scale, .None => 1.0 }
+            let wide = std.num.max<u64>(16, (need.size * scale).round().to_u64())
+            let high = std.num.max<u64>(16, (need.high * scale).round().to_u64())
+            let points = points_of(need.svg, wide, high)
+            let image = ui.ImageId.none()
+            if !points.is_empty() { let _ = r.with_window(ui.app.MAIN, { mut sh => image = sh.upload_image(points.view_of(), wide, high) }) }
+            d.art.push(Art { name: need.name.clone(), image })
+            changed = true
+        }
+        if !ready { waits = true }
+        if changed { r.invalidate_all() }
+    }
+    stop(move ear)
+    d.leave()
+    for one in std.mem.replace(mut d.todo, []) { if one is .Set { key, value } { shelf.set(key, value) } }
+    match move wire {
+        .Some(w) => {
+            if !d.kept() { last_hand(mut d, mut w, 3000) }
+            hang_up(.Some(move w))
+        }
+        .None => {}
+    }
+}
+
+const NO_DESK: str = "Erle is not running here. What you write stays on the page until it is."
+const KEEPING: str = "Erle has not got all of the note yet. Close once more to leave without it."
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        try {
+            let at = Places.now()?
+            std.sys.Fs.make_dir_all(at.texts)?
+            let args = std.os.args()
+            if args.len() == 0 {
+                std.sys.Stdio.eprintln("erle-note NOTE: opens that note")
+                return 2
+            }
+            let note = if args[0].ends_with(".md") { args[0][0..args[0].len() - 3].clone() } else { args[0].clone() }
+            // Before anything else begins, so that every part of the program leaves these to us.
+            let told = std.sys.Signals.open([.Term, .Hup, .Int])?
+            show(at, note, told)
+            std.sys.Signals.close(move told)?
+            0
+        } catch { _ => 1 }
+    }
+}
+
+test "messages come in parts, and only whole ones count" {
+    let got = std.bytes.of_str("10\nhelp\nrules8\nhelp\na")
+    let .Some(one) = message(got.view_of()) else { fail std.Malformed { at: 0 } }
+    let (text, long) = one
+    assert text == "help\nrules" && long == 13
+    assert message(got.view_of()[13..got.len()]) is .None
+    assert message(std.bytes.of_str("1").view_of()) is .None
+}
+
+test "what is no message is known at once" {
+    assert is_broken(std.bytes.of_str("panic\n").view_of()) && is_broken(std.bytes.of_str("12x").view_of())
+    assert !is_broken(std.bytes.of_str("12\nhelp").view_of()) && !is_broken(std.bytes.of_str("12").view_of()) && !is_broken(std.bytes.of_str("").view_of())
+}
+
+test "what the desk says comes in parts, and only whole lines count" {
+    let got = std.bytes.of_str("{\"id\": 1}\n\n{\"id\": 2, \"text\": \"Blåbær\"}\n{\"id\"")
+    let (all, used) = lines_in(got.view_of())
+    assert all.len() == 2 && all[0] == "{\"id\": 1}" && all[1] == "{\"id\": 2, \"text\": \"Blåbær\"}"
+    assert std.text.from_utf8_lossy(got.view_of()[used..got.len()]) == "{\"id\""
+    let (none, zero) = lines_in(std.bytes.of_str("{\"id").view_of())
+    assert none.is_empty() && zero == 0
+}

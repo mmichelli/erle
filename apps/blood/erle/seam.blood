@@ -1,0 +1,381 @@
+/// The window's end of the seam (`docs/blood.md`): what it asks the desk, and what it does with the answers.
+/// Nothing here reaches the computer. It is told what happened, with the page as it reads then, and gives orders.
+///
+/// The rule for the note is `spec/Window.tla`'s, and its actions have the same names here: Hand, Take, Show.
+/// The window never puts two texts together. That is the desk's work, and the service's.
+namespace erle
+
+/// What the window is to do.
+@derive(Eq) pub enum Order {
+    /// A line for the desk.
+    Line(str)
+    /// The page reads so now.
+    Page(str)
+    /// Somebody pressed an offer: it takes the place of what stands from `start` to `end`, counted as Penpal's editor counts.
+    Put { start: u64, end: u64, new: str }
+    /// One short line for whoever writes.
+    Tell(str)
+    /// The desk is stopped, if it is there, and started again.
+    Start
+    /// What the desk had kept under a name, or nothing.
+    Kept { key: str, value: Option<u64> }
+}
+
+/// What the desk was handed and has not answered yet.
+@derive(Eq, Hash) pub struct Handed { id: u64, was: str, now: str, once: str }
+
+/// Speaking into the page: not, listening, or waiting for what was heard. Each with the number of its question.
+@derive(Copy, Eq, Hash) pub enum Ear { Off, On(u64), Ending(u64) }
+
+/// What the AI editor offers for some words. Nothing of it is in the text until an offer is pressed.
+@derive(Eq, Hash) pub struct Advice { start: u64, end: u64, was: str, sort: str, why: str, offers: Vec<str> }
+
+/// What of Erle's is open: the notes, the question for the AI editor, or the card of one thing it offers.
+@derive(Copy, Eq, Hash) pub enum Open { None, Notes, Ask, Advice(u64) }
+
+@derive(Eq, Hash) pub struct Seam {
+    /// The note, and a name no other window ever had: it is part of the name of everything that is handed.
+    name: str
+    seed: str
+    /// What the desk last told it, or what it last handed.
+    seen: str = ""
+    handed: Option<Handed> = .None
+    /// No key since the last pause.
+    still: bool = false
+    /// The question how the note reads now, while it is out.
+    reading: u64 = 0
+    /// A desk is there to be asked.
+    there: bool = false
+    /// Seconds without an answer, and how many of them it takes before the desk is started again.
+    waited: u64 = 0
+    hangs: u64 = 20
+    next: u64 = 0
+    hands: u64 = 0
+    /// The desk keeps something that the service has not got yet.
+    later: bool = false
+    ear: Ear = .Off
+    /// How loud, from 0 to 100, while it listens.
+    level: u64 = 0
+    /// The AI editor: the number of the question that is out, the text it was asked about, and what it offers.
+    asking: u64 = 0
+    about: str = ""
+    advice: Vec<Advice> = []
+    /// The text that what is offered lies on.
+    on: str = ""
+    /// What it said when it had nothing to offer.
+    nothing: str = ""
+    open: Open = .None
+    /// The kept things that were asked for, by the number of the question.
+    wanted: Vec<Wanted> = []
+}
+
+@derive(Eq, Hash) pub struct Wanted { id: u64, key: str }
+
+const NOT_KEPT: str = "It could not be kept. It is tried again."
+const NOT_HEARD: str = "Not heard yet. It is kept, and comes into the note when Erle can hear it."
+const STOPPED: str = "It stopped listening."
+const NO_DESK: str = "Erle is not running."
+
+pub fn Seam.open(name: str, seed: str) -> Seam { Seam { name: name.clone(), seed: seed.clone() } }
+
+fn Seam.number(mut s: Seam) -> u64 {
+    s.next += 1
+    s.next
+}
+
+fn write_line(name: str, h: Handed) -> str { "{\"id\": ${h.id}, \"write\": ${q(name)}, \"was\": ${q(h.was)}, \"now\": ${q(h.now)}, \"once\": ${q(h.once)}}" }
+
+/// Hand: the desk is told how the text read, and how it reads. One at a time, and only what it has not got.
+fn Seam.hand(mut s: Seam, page: str, mut out: Vec<Order>) {
+    if !s.there || s.handed is .Some(_) || page == s.seen { return }
+    s.hands += 1
+    let h = Handed { id: s.number(), was: s.seen.clone(), now: page.clone(), once: "typed-${s.seed}-${s.hands}" }
+    out.push(.Line(write_line(s.name, h)))
+    s.handed = .Some(move h)
+    s.waited = 0
+}
+
+/// Asks how the note reads now.
+fn Seam.read(mut s: Seam, mut out: Vec<Order>) {
+    s.reading = s.number()
+    out.push(.Line("{\"id\": ${s.reading}, \"read\": ${q(s.name)}}"))
+}
+
+/// The page gets the desk's text.
+fn Seam.page_is(mut s: Seam, page: str, text: str, mut out: Vec<Order>) {
+    if text != page {
+        out.push(.Page(text.clone()))
+        s.follow(text)
+    }
+    s.seen = text.clone()
+}
+
+/// Show: the note as it stands is shown, but only when nothing is unhanded. Else the answer to the next hand brings it.
+fn Seam.news(mut s: Seam, a: Answer, page: str, mut out: Vec<Order>) {
+    let .Some(text) = a.text else { return }
+    if s.handed is .None && page == s.seen { s.page_is(page, text, mut out) }
+}
+
+/// A key: the page reads otherwise. It waits for nothing.
+pub fn Seam.typed(mut s: Seam, page: str) {
+    s.still = false
+    s.follow(page)
+}
+
+/// Nobody has written for a moment.
+pub fn Seam.paused(mut s: Seam, page: str) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    s.still = true
+    s.hand(page, mut out)
+    move out
+}
+
+/// A second has gone by.
+pub fn Seam.tick(mut s: Seam, page: str) -> Vec<Order> {
+    if !s.there { return [Order.Start] }
+    if s.handed is .Some(_) || s.reading != 0 {
+        s.waited += 1
+        if s.waited < s.hangs { return [] }
+        let out = s.lost()
+        out.push(.Start)
+        return out
+    }
+    let out = Vec.new<Order>()
+    // What the desk refused is handed again.
+    if s.still { s.hand(page, mut out) }
+    if s.handed is .None && page == s.seen { s.read(mut out) }
+    move out
+}
+
+/// Take: the desk has done what it was handed. If nothing was typed meanwhile the page reads as its answer does. If
+/// something was, the page is left alone, and what was handed is what was seen.
+fn Seam.answered(mut s: Seam, a: Answer, page: str, mut out: Vec<Order>) {
+    let .Some(h) = std.mem.replace(mut s.handed, .None) else { return }
+    s.waited = 0
+    let .Some(text) = a.text else {
+        out.push(.Tell(if a.say.is_empty() { NOT_KEPT } else { a.say.clone() }))
+        return
+    }
+    if page == h.now {
+        s.page_is(page, text, mut out)
+        return
+    }
+    s.seen = h.now.clone()
+    if s.still { s.hand(page, mut out) }
+}
+
+/// A line from the desk. Every question has a number, and an answer with another number is nobody's.
+pub fn Seam.heard(mut s: Seam, line: str, page: str) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    let a = answer_of(line)
+    if a.id == 0 { return out }
+    let mine = match s.handed {
+        .Some(h) => h.id == a.id
+        .None => false
+    }
+    if mine {
+        s.answered(a, page, mut out)
+    } else if a.id == s.reading {
+        s.reading = 0
+        s.waited = 0
+        s.later = a.later || a.away
+        s.news(a, page, mut out)
+    } else if s.ear == .On(a.id) {
+        if a.error {
+            s.ear = .Off
+            s.level = 0
+            out.push(.Tell(a.say.clone()))
+        } else if a.level is .Some(loud) { s.level = loud }
+    } else if s.ear == .Ending(a.id) {
+        s.ear = .Off
+        s.level = 0
+        if a.error { out.push(.Tell(a.say.clone())) } else if a.later {
+            s.later = true
+            out.push(.Tell(NOT_HEARD))
+        } else { s.news(a, page, mut out) }
+    } else if a.id == s.asking {
+        s.asking = 0
+        s.offered(a, page, mut out)
+    } else {
+        for i in 0..s.wanted.len() {
+            if s.wanted[i].id == a.id {
+                out.push(.Kept { key: s.wanted[i].key.clone(), value: a.value })
+                let _ = s.wanted.remove(i) catch { _ => break }
+                break
+            }
+        }
+    }
+    move out
+}
+
+/// The desk is gone: killed, or it could not be started. What it was handed stays, to be handed again.
+pub fn Seam.lost(mut s: Seam) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    s.there = false
+    s.reading = 0
+    s.waited = 0
+    s.asking = 0
+    s.wanted = []
+    if s.ear != .Off {
+        s.ear = .Off
+        s.level = 0
+        out.push(.Tell(STOPPED))
+    }
+    move out
+}
+
+/// A desk is there, just started. What the last one had not answered is handed again under the same name, so that a
+/// desk that did write it down does not do it twice.
+pub fn Seam.started(mut s: Seam, page: str) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    s.there = true
+    s.waited = 0
+    match std.mem.replace(mut s.handed, .None) {
+        .Some(h) => {
+            let again = Handed { id: s.number(), was: h.was.clone(), now: h.now.clone(), once: h.once.clone() }
+            out.push(.Line(write_line(s.name, again)))
+            s.handed = .Some(move again)
+        }
+        .None => if s.still { s.hand(page, mut out) }
+    }
+    if s.handed is .None && page == s.seen { s.read(mut out) }
+    move out
+}
+
+/// An answer is on its way, or is wanted: the window listens more often than once a second.
+pub fn Seam.waits(s: Seam) -> bool { s.there && (s.handed is .Some(_) || s.reading != 0 || s.ear != .Off || s.asking != 0 || !s.wanted.is_empty()) }
+
+/// The window is about to close: what was typed is handed now, pause or not.
+pub fn Seam.leaving(mut s: Seam, page: str) -> Vec<Order> { s.paused(page) }
+
+/// The desk has all that is on the page.
+pub fn Seam.kept(s: Seam, page: str) -> bool { s.handed is .None && page == s.seen }
+
+// Speaking into the page.
+
+/// The key for speaking: it begins, with the paragraph the caret is in, or it ends. What was said comes back in the
+/// note and never by itself: a window that put the words in too would have them twice.
+pub fn Seam.speak(mut s: Seam, page: str, caret: u64) -> Vec<Order> {
+    let out = Vec.new<Order>()
+    match s.ear {
+        .Off => {
+            if !s.there { return [Order.Tell(NO_DESK)] }
+            // The desk gets what was typed first, so that it has the paragraph.
+            s.hand(page, mut out)
+            let id = s.number()
+            s.ear = .On(id)
+            out.push(.Line("{\"id\": $id, \"hear\": \"start\", \"name\": ${q(s.name)}, \"near\": ${q(paragraph_at(page, caret))}}"))
+        }
+        .On(_) => {
+            let id = s.number()
+            s.ear = .Ending(id)
+            out.push(.Line("{\"id\": $id, \"hear\": \"stop\"}"))
+        }
+        .Ending(_) => {}
+    }
+    s.level = 0
+    move out
+}
+
+// The AI editor. It only offers.
+
+/// The AI editor is asked about the marked words. `marks` are places as Penpal's editor counts them, and `want` is what whoever writes said they want.
+pub fn Seam.ask(mut s: Seam, page: str, marks: Vec<(u64, u64)>, want: str) -> Vec<Order> {
+    if !s.there { return [Order.Tell(NO_DESK)] }
+    let places = Vec.new<str>()
+    for m in marks {
+        let (start, end) = m
+        places.push("{\"start\": $start, \"end\": $end}")
+    }
+    s.asking = s.number()
+    s.about = page.clone()
+    s.advice = []
+    s.nothing = ""
+    s.close_card()
+    [Order.Line("{\"id\": ${s.asking}, \"ask\": ${q(page)}, \"marks\": [${std.text.join(places, ", ")}], \"note\": ${q(want)}}")]
+}
+
+/// Its answer. One about an older text is dropped: the places in it are places in that text.
+fn Seam.offered(mut s: Seam, a: Answer, page: str, mut out: Vec<Order>) {
+    if page != s.about { return }
+    if a.none || a.error {
+        s.nothing = a.say.clone()
+        out.push(.Tell(a.say.clone()))
+        return
+    }
+    let long = mix.units(page)
+    for one in a.advice {
+        if one.start >= one.end || one.end > long { continue }
+        s.advice.push(Advice { start: one.start, end: one.end, was: mix.cut(page, one.start, one.end), sort: one.sort.clone(), why: one.why.clone(), offers: one.offers.clone() })
+    }
+    s.on = page.clone()
+}
+
+/// The text is another one. What is offered stays on its words, and goes when somebody wrote in them.
+fn Seam.follow(mut s: Seam, page: str) {
+    if s.advice.is_empty() || page == s.on { return }
+    let (a, z, put) = changed_part(s.on, page)
+    let (from, to, long) = (mix.units(s.on[0..a]), mix.units(s.on[0..z]), mix.units(put))
+    let left = Vec.new<Advice>()
+    for one in s.advice {
+        let moved = if one.end <= from { one.start } else if one.start >= to { one.start - (to - from) + long } else { continue }
+        let end = moved + (one.end - one.start)
+        if end <= mix.units(page) && mix.cut(page, moved, end) == one.was { left.push(Advice { start: moved, end, was: one.was.clone(), sort: one.sort.clone(), why: one.why.clone(), offers: one.offers.clone() }) }
+    }
+    s.advice = move left
+    s.on = page.clone()
+    s.close_card()
+}
+
+/// The card of something that is no longer offered closes.
+fn Seam.close_card(mut s: Seam) { if s.open is .Advice(_) { s.open = .None } }
+
+/// A press on one of the offers. This is the only way anything of the AI editor gets into the text.
+pub fn Seam.take(mut s: Seam, n: u64, offer: u64, page: str) -> Vec<Order> {
+    if page != s.on || n >= s.advice.len() || offer >= s.advice[n].offers.len() { return [] }
+    let one = s.advice.remove(n) catch { _ => return [] }
+    s.close_card()
+    [Order.Put { start: one.start, end: one.end, new: one.offers[offer].clone() }]
+}
+
+// What is kept.
+
+/// Text size and the like. Only a number can be kept, so no word of a note ever is.
+pub fn Seam.keep(mut s: Seam, key: str, value: u64) -> Vec<Order> {
+    if !s.there { return [] }
+    [Order.Line("{\"id\": ${s.number()}, \"keep\": ${q(key)}, \"value\": $value}")]
+}
+
+pub fn Seam.ask_kept(mut s: Seam, key: str) -> Vec<Order> {
+    if !s.there { return [] }
+    let id = s.number()
+    s.wanted.push(Wanted { id, key: key.clone() })
+    [Order.Line("{\"id\": $id, \"kept\": ${q(key)}}")]
+}
+
+// One thing open at a time.
+
+/// Penpal's editor has a panel or a card open.
+pub fn brain_open(e: mix.Editor) -> bool { e.panel != .None || e.open_line != mix.NONE || e.others.line != mix.NONE || e.doer.line != mix.NONE }
+
+/// Opens one of Erle's own. What Penpal's editor had open is closed first: a list with a card in it takes two.
+pub fn Seam.show(mut s: Seam, what: Open, mut e: mix.Editor, mut cmds: web.Cmds<mix.EditorMsg>) {
+    for _ in 0..3 { if brain_open(e) { let _ = mix.editor_on(mut e, .Close, web.Event.empty(), mut cmds) } }
+    s.open = match what {
+        .Advice(n) => if n < s.advice.len() { what } else { .None }
+        _ => what
+    }
+}
+
+/// After anything Penpal's editor was told: if it opened something, Erle's own is closed.
+pub fn Seam.settle(mut s: Seam, e: mix.Editor) { if brain_open(e) { s.open = .None } }
+
+/// Escape. True when it closed something of Erle's, and then the text has the keys again.
+pub fn Seam.escape(mut s: Seam) -> bool {
+    if s.open == .None { return false }
+    s.open = .None
+    true
+}
+
+/// A field of Erle's has the keys, and not the text.
+pub fn Seam.in_field(s: Seam) -> bool { s.open == .Notes || s.open == .Ask }

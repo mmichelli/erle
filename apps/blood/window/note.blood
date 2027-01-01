@@ -1,0 +1,127 @@
+/// The note in the window. The desk has it, and the window only asks: `erle/seam.blood` decides what is asked and what is
+/// done with the answers, and here its orders are obeyed. Nothing in this file reaches the computer either.
+namespace window
+
+/// How a note ends its lines, and whether it begins with the mark that Windows puts first. Both are kept as they were.
+@derive(Copy, Eq) pub struct Ends { crlf: bool = false, mark: bool = false }
+
+const MARK: str = "\u{feff}"
+
+/// A note as the editor has it: a line ends in one way.
+pub fn plain(raw: str) -> (str, Ends) {
+    let mark = raw.starts_with(MARK)
+    let text = if mark { raw[MARK.len()..raw.len()].clone() } else { raw.clone() }
+    (text.replace("\r\n", "\n").replace("\r", "\n"), Ends { crlf: text.contains("\r\n"), mark })
+}
+
+pub fn as_file(text: str, ends: Ends) -> str {
+    let lines = if ends.crlf { text.replace("\n", "\r\n") } else { text.clone() }
+    if ends.mark { "$MARK$lines" } else { lines }
+}
+
+/// Says what happened. There is nothing to undo about it.
+fn Desk.says(mut d: Desk, what: str) {
+    d.editor.back = .None
+    d.port("says", what)
+}
+
+/// The page as the desk is told it: the note, with the line ends it came with. A note that is on its way to the page counts
+/// as being there, or a page that is still empty would be handed as what somebody wrote.
+pub fn Desk.page(d: Desk) -> str { if d.opening { d.coming.clone() } else { as_file(d.box.text, d.ends) } }
+
+/// This window is for the note with this name. `seed` is a name that no other window ever had.
+pub fn Desk.open_note(mut d: Desk, name: str, seed: str) {
+    d.seam = erle.Seam.open(name, seed)
+    d.todo.push(.Start)
+}
+
+fn Desk.orders(mut d: Desk, move all: Vec<erle.Order>) {
+    for one in all {
+        match one {
+            .Line(line) => d.todo.push(.Line(line.clone()))
+            .Page(text) => d.page_is(text)
+            .Put { start, end, new } => {
+                d.box.put(d.byte(start), d.byte(end), new, false)
+                d.typed()
+            }
+            .Tell(what) => d.says(what)
+            .Start => d.todo.push(.Start)
+            // Nothing is kept at the desk yet: how the page looks is still in a file of the window's own.
+            .Kept { .. } => {}
+        }
+    }
+}
+
+/// The desk's text comes on the page. The first time it is a text for the brain to open, with nothing to undo. After that
+/// only what differs is put in, so that the caret stays with the words it was in, and Undo takes it back.
+fn Desk.page_is(mut d: Desk, raw: str) {
+    let (text, ends) = plain(raw)
+    d.ends = ends
+    let first = !d.shown && d.box.text.is_empty()
+    d.shown = true
+    if !first {
+        d.follow_note(text)
+        return
+    }
+    if text.is_empty() { return }
+    d.opening = true
+    d.coming = raw.clone()
+    d.editor.panel = .None
+    d.port("opened", "${name_in(d.seam.name)}\n$text")
+}
+
+/// The brain was given the note and has done all it was going to. If it did not put the note on the page, it is put there now.
+pub fn Desk.settle_note(mut d: Desk) {
+    if !d.opening || !d.todo.is_empty() { return }
+    d.opening = false
+    let (text, _ends) = plain(d.coming)
+    d.coming = ""
+    if d.box.text != text { d.follow_note(text) }
+}
+
+fn Desk.follow_note(mut d: Desk, text: str) {
+    let (a, z, new) = erle.changed_part(d.box.text, text)
+    let (caret, from) = (d.box.caret, d.box.from)
+    d.box.put(a, z, new, false)
+    d.box.choose(erle.place_after(from, a, z, new.len()), erle.place_after(caret, a, z, new.len()))
+    d.typed()
+    d.follow = false
+}
+
+/// The last part of a note's name: "Work/Plan" is "Plan".
+pub fn name_in(name: str) -> str {
+    let part = name.split("/")
+    part[part.len() - 1].clone()
+}
+
+/// Nobody has written for a moment: the desk gets what was typed.
+pub fn Desk.pause_note(mut d: Desk) { d.orders(d.seam.paused(d.page())) }
+
+/// A second has gone by: is there news, and is the desk still there?
+pub fn Desk.second(mut d: Desk) { d.orders(d.seam.tick(d.page())) }
+
+/// A line from the desk.
+pub fn Desk.desk_said(mut d: Desk, line: str) { d.orders(d.seam.heard(line, d.page())) }
+
+/// The desk is gone. It is started again within a second, and what it had not answered is handed once more.
+pub fn Desk.desk_gone(mut d: Desk) { d.orders(d.seam.lost()) }
+
+pub fn Desk.desk_started(mut d: Desk) { d.orders(d.seam.started(d.page())) }
+
+/// The window is asked to close: the desk gets what was typed now, pause or not.
+pub fn Desk.hand_last(mut d: Desk) { d.orders(d.seam.leaving(d.page())) }
+
+/// The desk has all that is on the page.
+pub fn Desk.kept(d: Desk) -> bool { d.seam.kept(d.page()) }
+
+test "a note keeps its line ends and its first mark" {
+    let (text, ends) = plain("\u{feff}One\r\nTwo\r\n")
+    assert text == "One\nTwo\n" && ends.crlf && ends.mark
+    assert as_file("One\nTwo\nThree", ends) == "\u{feff}One\r\nTwo\r\nThree"
+    let (same, unix) = plain("One\nTwo")
+    assert same == "One\nTwo" && !unix.crlf && !unix.mark && as_file(same, unix) == "One\nTwo"
+}
+
+test "a note in a folder is shown by its own name" {
+    assert name_in("Work/Blåbær og rømme") == "Blåbær og rømme" && name_in("Plan") == "Plan"
+}
