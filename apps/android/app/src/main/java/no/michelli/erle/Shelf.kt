@@ -132,7 +132,7 @@ object Shelf {
     private fun voices(c: Context) = held(c).all()
 
     /** The phone turns into words what the laptop is not there for. They stand in the document as if typed. */
-    private fun hearHere(c: Context) = held(c).here({ Ears.able(c) }, { Reach.near(Config.host(c)) }, { Ears.hear(c, it) }) { voice, words ->
+    private fun hearHere(c: Context) = held(c).here({ Ears.able(c) }, { Desk.near(c) }, { Ears.hear(c, it) }) { voice, words ->
         synchronized(came) { came[voice.name] = words }
         tell()
     }
@@ -171,8 +171,8 @@ object Shelf {
 
     // ── the list ────────────────────────────────────────────────────────────
 
-    /** Whether there are documents at all: the laptop has told of its folder, and still has one. */
-    fun has(c: Context) = !bare && File(c.filesDir, "docs.json").exists()
+    /** Whether there are documents at all: the laptop has told of its folder, and still has one. Without a laptop, those made here. */
+    fun has(c: Context) = if (Config.ready(c)) !bare && File(c.filesDir, "docs.json").exists() else waits(c).isNotEmpty()
 
     /**
      * A new page. It is made on the laptop when something stands on it. One of that name that was
@@ -260,7 +260,7 @@ object Shelf {
     /** Send what waits, then look at what has changed there. [open] is read if it did. */
     fun send(c: Context, open: String? = null) {
         val app = c.applicationContext
-        if (!Config.ready(app)) return
+        if (!Config.ready(app)) return alone(app)
         Later.wanted(app, left(app))
         line.execute {
             val failed = try { sendAll(app) ?: look(app, open) } catch (e: Exception) { "Couldn’t save it on this phone" }
@@ -269,6 +269,16 @@ object Shelf {
             tell()
         }
         Asks.go(app) { Later.wanted(app, left(app)) }
+    }
+
+    /** There is no laptop. What was said is heard here, and what could not be is kept until there is one. */
+    private fun alone(c: Context) {
+        if (voices(c).isEmpty()) return
+        line.execute {
+            try { hearHere(c) } catch (e: Exception) { }
+            trouble = Desk.ALONE.takeIf { voices(c).isNotEmpty() }
+            tell()
+        }
     }
 
     /** The same, for [Later], which has to be told when it is over. True if nothing is left. */

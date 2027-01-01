@@ -26,6 +26,12 @@ android {
         keyPassword = System.getenv("ERLE_KEYSTORE_PASSWORD")
     }
     buildTypes {
+        // With -Pbeside it is an app of its own, which stands beside the real one and shares nothing with it: to try on a phone in use.
+        if (project.hasProperty("beside")) debug {
+            applicationIdSuffix = ".beside"
+            resValue("string", "app_name", "Erle Try")
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")

@@ -73,7 +73,8 @@ class Home : AppCompatActivity() {
         setContentView(screen())
         onBackPressedDispatcher.addCallback(this, out)
         if (b != null) return
-        if (!Config.ready(this)) startActivity(Intent(this, Setup::class.java))
+        // The first time. Who writes here without a laptop is not asked for one each time.
+        if (!Config.ready(this) && !(Config.hears(this) && Shelf.has(this))) startActivity(Intent(this, Setup::class.java))
         else Shelf.last(this)?.takeIf { Shelf.has(this) && Shelf.sheet(this, it) != null }?.let { startActivity(Page.of(this, it)) }
     }
 
@@ -398,7 +399,7 @@ class Home : AppCompatActivity() {
 
     private fun press() {
         when {
-            !Config.ready(this) -> startActivity(Intent(this, Setup::class.java))
+            !Config.hears(this) -> startActivity(Intent(this, Setup::class.java))
             !Mic.allowed(this) -> Mic.ask(this)
             else -> Recorder.toggle(this)
         }

@@ -92,7 +92,7 @@ class Keyboard : InputMethodService() {
         startActivity(Intent(this, Setup::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun listen() {
-        if (!Config.ready(this)) {
+        if (!Config.hears(this)) {
             setup()
             return
         }

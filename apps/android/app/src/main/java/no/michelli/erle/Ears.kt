@@ -94,6 +94,9 @@ object Ears {
         return can ?: Can(false)
     }
 
+    /** Whether the phone has something that listens, whatever language it knows. Asked before anything is said, so it takes no time. */
+    fun there(c: Context) = takes && try { SpeechRecognizer.isOnDeviceRecognitionAvailable(c) } catch (e: Exception) { false }
+
     /** Someone has begun to talk: by the end of it, it is known who can listen. */
     fun warm(c: Context) { if (takes && can == null) look(c) }
 

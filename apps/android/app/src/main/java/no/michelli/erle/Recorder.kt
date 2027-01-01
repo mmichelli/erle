@@ -80,7 +80,7 @@ class Recorder : Service() {
             private set
 
         /** Whether a press can record at all. If not, the setup screen is where to go. */
-        fun ready(c: Context) = Config.ready(c) && Mic.allowed(c)
+        fun ready(c: Context) = Config.hears(c) && Mic.allowed(c)
 
         /** The document this is said into, after the words [near], or [about]. */
         data class Into(val name: String, val near: String, val about: Boolean = false)

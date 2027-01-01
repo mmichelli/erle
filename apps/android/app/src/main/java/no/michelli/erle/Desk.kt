@@ -31,16 +31,22 @@ object Desk {
 
     private const val TOO_LONG = 413
 
+    /** There is no laptop, and the phone could not do it. */
+    const val ALONE = "Connect to your laptop first"
+
     /** For a field on this phone: the words come back, and nothing is typed on the laptop. */
     fun heard(c: Context, voice: ByteArray?): Heard {
-        if (voice == null || voice.size < ENOUGH || !Config.ready(c)) return send(c, "/transcribe", voice)
+        if (voice == null || voice.size < ENOUGH) return send(c, "/transcribe", voice)
         return hearing(c.applicationContext).hear(voice)
     }
+
+    /** Whether the laptop answers. Without one there is nobody to wait for. */
+    fun near(c: Context, fresh: Boolean = false) = Config.ready(c) && Reach.near(Config.host(c), fresh)
 
     /** One for all of the app: it knows what the phone could not do a moment ago. */
     private var hearing: Hearing? = null
     @Synchronized private fun hearing(c: Context) = hearing ?: Hearing(
-        { Ears.able(c) }, { Reach.near(Config.host(c), it) }, { send(c, "/transcribe", it) }, { Ears.hear(c, it) }, SystemClock::elapsedRealtime,
+        { Ears.able(c) }, { near(c, it) }, { send(c, "/transcribe", it) }, { Ears.hear(c, it) }, SystemClock::elapsedRealtime,
     ).also { hearing = it }
 
     /** For the laptop: typed into whatever window has focus there. */
@@ -86,7 +92,7 @@ object Desk {
     }
 
     private fun send(c: Context, path: String, voice: ByteArray?): Heard {
-        if (!Config.ready(c)) return Heard.Trouble("Connect to your laptop first")
+        if (!Config.ready(c)) return Heard.Trouble(ALONE, reached = false, sent = false)
         if (voice == null) return Heard.Trouble("Couldn’t record anything")
         if (voice.size < ENOUGH) return Heard.Silence("That was too short")
         return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT), typed = path == "/say")

@@ -32,7 +32,11 @@ object Config {
     fun editor(c: Context) = prefs(c).getBoolean("editor", false)
     fun saveEditor(c: Context, on: Boolean) = prefs(c).edit().putBoolean("editor", on).apply()
 
+    /** Whether there is a laptop. */
     fun ready(c: Context) = host(c).isNotEmpty() && key(c).isNotEmpty()
+
+    /** Whether somebody can listen: the laptop, or the phone itself. */
+    fun hears(c: Context) = ready(c) || Ears.there(c)
 
     /** Whether the floating button is wanted. On once Android allows it, until it is hidden. */
     fun floating(c: Context) = prefs(c).getBoolean("floating", true)
