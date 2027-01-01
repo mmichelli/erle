@@ -129,6 +129,35 @@ Still open, found while building the Blood side:
   of five, on a machine at load 18 just after a build, had three keys over 50 ms. To be measured
   again on a quiet machine before it is called green.
 
+Found while building the page for the phone (`apps/blood/web`, `Lines.kt`; tried on an emulator with
+Android 15, no laptop set up):
+
+- The phone is not a desk that keeps nothing. It has its own copy of every note it has read, so
+  that a note opens with the laptop out of reach. `read` then answers with that copy and no
+  `later`, where `spec/desk-lines.txt` has `{"away": true}`; only a note it never read is `away`.
+- A note's text on the phone is the note without its properties, which no page there shows. The
+  file's `read` is the whole note, and has no case with properties in it.
+- The empty lines at the end of a page are the page's own: the shelf keeps a note's ending as the
+  note has it. `Lines.kt` answers `write` and `read` with the page's ending, or Enter at the end of
+  a note would be taken away again at the next pause. The file does not say what a desk may do to
+  the end of a text.
+- "Gets into the note by itself" is Android's work on a phone (`Later`), or the next `read`. The
+  test does what Android would.
+- A sentence to show is the phone's own where the laptop was not reached ("Erle isn't running on
+  this computer" is wrong on a phone), and its apostrophes are curly. The codes are the same.
+- `notes`, `find`, `new` and `back` are not answered: the list is the app's own screen, the phone
+  has no templates and no way back a version.
+- Lines that are missing: the writer's own dictionary and what was chosen to be left alone
+  (Penpal keeps both in the browser; here they last as long as the page), and the list of changes.
+  `keep` takes a number in the seam (`Seam.keep`) where the file also keeps a word.
+- `read` every second is one small request to the laptop (`/docs` with the state it last saw) and
+  nothing on the phone's disk. While the page is not in front it asks nobody.
+- The places in `check`, `turn` and `others` count letters, and Penpal's editor counts as
+  JavaScript does. `checking.blood` turns one into the other, and has a test with an emoji.
+- Measured on the emulator, which draws without a graphics card: a note of 35,000 letters was on
+  the page 0.4 to 0.6 s after it was opened (1.6 s just after the app was killed); a key in it was
+  handled in 3 to 7 ms (at worst 86, the first one) and on the screen within two frames.
+
 What it does not promise: anything on the Mac, and a note that two people change in the same words
 at the same moment. There the service keeps both, one after the other, and a person chooses.
 
@@ -167,5 +196,7 @@ and the old editor goes when every row of its system is green.
 
 `spec/check.sh` checks `spec/Window.tla` with the others, and `spec/mutants.py` breaks it.
 `scripts/blood.sh test` runs the rest: Penpal's promises on the brain, Erle's promises, the lines
-against the service, and the window. `scripts/blood.sh speed` measures B4. It is part of what
+against the service, the window, and the page for the phone. `scripts/blood.sh page` builds that
+page, and the Android build puts it in the app; `LinesTest` there holds the Kotlin side to
+`spec/desk-lines.txt`. `scripts/blood.sh speed` measures B4. It is part of what
 GitHub runs for every change.

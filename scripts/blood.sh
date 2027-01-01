@@ -7,6 +7,7 @@
 #   scripts/blood.sh speed    B4: every key a frame within 50 ms, in a note of 20,000 letters, with a desk that is slow, hangs
 #                             and is killed
 #   scripts/blood.sh build    only builds ~/.cache/erle-blood-target/bin/erle-note
+#   scripts/blood.sh page     builds the page for the phone, apps/blood/web/out/index.html, which Gradle puts in the app
 # Nothing is fetched. BLOOD, KIT and WGPU say where Blood 0.0.25, its kit and wgpu-native are (see apps/blood/build.sh);
 # PENPAL a built Penpal, for the checker and the fonts. Without sway and wtype the real window is left out, and it says so:
 # ERLE_BLOOD_WINDOW=must makes that a failure.
@@ -25,6 +26,7 @@ hidden() {
 
 case "${1:-}" in
     build) "$here/build.sh" ;;
+    page) shift; "$here/web/build.sh" "$@" ;;
     test)
         shift
         bad=0
@@ -34,6 +36,11 @@ case "${1:-}" in
             lines="$(mktemp -d "${TMPDIR:-/tmp}/erle-lines.XXXXXX")"
             python3 "$here/try/stand-in-lines.py" "$here/../../spec/desk-lines.txt" "$lines" || bad=1
             rm -rf "$lines"
+        fi
+        if [ $# = 0 ]; then
+            echo "== the page for the phone"
+            "$here/web/build.sh" test page || bad=1
+            "$here/web/build.sh" test site || bad=1
         fi
         if [ $# = 0 ] && hidden; then
             "$here/build.sh" > /dev/null

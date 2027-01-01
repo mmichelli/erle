@@ -9,28 +9,32 @@ The rows were read out of the code of the GTK editor (`crates/gtk`) and the Kotl
 
 State: **no** not started, **try** works in the try and has no test, **green** its test passes.
 
+The phone has its page in Blood now, beside the one in Kotlin (`apps/blood/web`, `Blood.kt`, `Lines.kt`):
+it opens in the app built with `-Pbeside`, and in the real one when "New page" is on. Where a row
+below says "phone", that is the state of that page. A row without it is not started there.
+
 ## Both
 
 | | What | Test | State |
 |---|---|---|---|
-| 1 | A note opens from the folder, and what is typed is written back through the desk | `WrittenIsKept` | green at the desk (`crates/desk/tests`); the window still writes the file itself |
-| 2 | What was written elsewhere comes on the page, around the caret | `NobodyOverwritten` | try |
+| 1 | A note opens from the folder, and what is typed is written back through the desk | `WrittenIsKept`; phone: `LinesTest`, `page_tests.blood` | green at the desk (`crates/desk/tests`); the window still writes the file itself. Phone: green (`LinesTest` "what was typed", "the same once sent twice", "the service away", "kept while the service is away, the desk is killed…"; `page_tests` "what is typed is handed to the desk after a pause") |
+| 2 | What was written elsewhere comes on the page, around the caret | `NobodyOverwritten`; phone: `LinesTest`, `page_tests.blood` | try. Phone: green for the text (`LinesTest` "a note that changed elsewhere between read and write"; `page_tests` "what was written elsewhere comes into the text box as if it was typed…"); that the caret stays with its words was not looked at on a phone |
 | 3 | Speaking into the note at the caret, kept until the service has heard it | `SaidIsKept`, `HeardOnce`, `SaidWhereAsked` | no |
-| 4 | The laptop out of reach: what is not sent yet, and that it says so | `InTheEnd` | no |
-| 5 | Marks, their reasons, "Which one?" with the drawings and meanings, the cause of a mistake, who did it, other words | Penpal's promises 2, 3, 4, 7 | green in Penpal; to run here |
-| 6 | Fix all, one Undo | Penpal's promises 5, 6 | green in Penpal; to run here |
-| 7 | What was found, as a list by kind | | try |
-| 8 | Changes, and taking each back | Penpal's promise 8 | green in Penpal; to run here |
-| 9 | Find and replace, Replace all one Undo | Penpal's promise 5 | green in Penpal; to run here |
-| 10 | Text size, spacing, light and dark | | try; dark only at the start on Linux |
+| 4 | The laptop out of reach: what is not sent yet, and that it says so | `InTheEnd`; phone: `LinesTest` | no. Phone: kept and sent later is green (`LinesTest` "the service away", "a note that was read opens with the laptop out of reach"); nothing on the page says that it waits |
+| 5 | Marks, their reasons, "Which one?" with the drawings and meanings, the cause of a mistake, who did it, other words | Penpal's promises 2, 3, 4, 7; phone: `checking.blood`, `LinesTest` | green in Penpal; to run here. Phone: the promises run on Erle's copy (`apps/blood/web/build.sh test mix`), and the checker is the phone's own, asked in lines: green (`checking.blood`, four tests; `LinesTest` "checking is what erle-phone answers"; `site.blood` for the drawings). The cause of a mistake (`lit`) and Erle's own cards in a `check` answer are not shown: Penpal's page draws its own |
+| 6 | Fix all, one Undo | Penpal's promises 5, 6 | green in Penpal; to run here. Phone: the promises run on Erle's copy; seen on the emulator, five fixed and one Undo |
+| 7 | What was found, as a list by kind | | try. Phone: try |
+| 8 | Changes, and taking each back | Penpal's promise 8 | green in Penpal; to run here. Phone: the promise runs on Erle's copy; the list lasts as long as the page is open, and no line keeps it |
+| 9 | Find and replace, Replace all one Undo | Penpal's promise 5 | green in Penpal; to run here. Phone: the promise runs on Erle's copy; not looked at on a phone |
+| 10 | Text size, spacing, light and dark | phone: `LinesTest`, `page_tests.blood` | try; dark only at the start on Linux. Phone: green for what is kept (`LinesTest` "text size and the like…"; `page_tests` "how the page looks is kept at the desk…"); light and dark are P6 |
 | 11 | Read aloud | | no |
-| 12 | Your dictionary, and names and spellings from `names.txt` | | no |
+| 12 | Your dictionary, and names and spellings from `names.txt` | | no. Phone: try. The laptop's style sheet and the page's own words are both given to the checker (`LinesTest`, the `names` line), but the page's own words last only while it is open: no line keeps them |
 | 13 | Worth remembering | | no |
 | 14 | Markdown shown as it will look: headings, bold, lists, links | | no |
 | 15 | Headings: the overview, going to one, moving a section | | no |
 | 16 | Asking the AI editor about marked words, typed or spoken; answers one at a time; Again | `B5` | no |
 | 17 | Who wrote what (`Whose.tla`): a part by the editor or by the writer | | no |
-| 18 | Undo and Redo with the words that were put in; opening at a searched word | | try |
+| 18 | Undo and Redo with the words that were put in; opening at a searched word | | try. Phone: Undo try; a note found by its words opens at the top, not at the word |
 
 ## The laptop (GTK today)
 
@@ -50,12 +54,21 @@ State: **no** not started, **try** works in the try and has no test, **green** i
 
 | | What | Test | State |
 |---|---|---|---|
-| P1 | The page gets its text from the shelf and gives every change back; merged with the laptop's; the note deleted there; saved on leaving | `desk-lines.txt`, answered by Kotlin | no |
-| P2 | Speaking at the caret with the phone's own speech when the laptop is away | | no |
-| P3 | The pencil: strokes tied to the text, with a stylus or a finger; the request written or spoken | | no |
-| P4 | Two fingers for the overview; the scroll handle | | no |
-| P5 | The keyboard and Back; the floating button hidden on the page | `B7` | no |
-| P6 | Light and dark follow the phone without losing Undo | | no (the Kotlin page loses it today) |
+| P1 | The page gets its text from the shelf and gives every change back; merged with the laptop's; the note deleted there; saved on leaving | `desk-lines.txt`, answered by Kotlin: `LinesTest`. `page_tests.blood` | green but for one part. `LinesTest` tries 12 of the file's 21 cases, and names the 9 it does not with why (lines that no page on the phone asks: the list, find, a new note, speaking, back a version). Saved on leaving: `page_tests` "Back closes what is open first, and then the page, which hands over what was typed". Typed with the keys on the screen, killed and opened again on the emulator: there. **Not green:** the note deleted on the laptop closes the page (`Blood.kt`), with no test |
+| P2 | Speaking at the caret with the phone's own speech when the laptop is away | | no. `Lines.kt` answers `hear` with the recorder, untried: the page has no button for it, and a microphone is not in a unit test. Out of scope for now |
+| P3 | The pencil: strokes tied to the text, with a stylus or a finger; the request written or spoken | | no: out of scope for now. Only the page in Kotlin has it |
+| P4 | Two fingers for the overview; the scroll handle | | no: out of scope for now. Only the page in Kotlin has it |
+| P5 | The keyboard and Back; the floating button hidden on the page | `B7`; `page_tests.blood` | Back: green (`page_tests` "Back closes what is open first…"; on the emulator the keyboard goes first, then the card, then the page). The page stays above the keyboard: seen, no test. The floating button is told to hide as on the Kotlin page, and was not looked at |
+| P6 | Light and dark follow the phone without losing Undo | | try: on the emulator the page turned dark with "5 changes, Undo" still up, and Undo took them back. No test (the Kotlin page loses it today) |
+
+What the phone's page does not have at all yet, besides the rows above that say no: Penpal's own
+list of texts, its files and printing are closed there (the button for texts leads back to Erle's
+notes), a note's properties are not shown (as on the Kotlin page), and what was chosen to be left
+alone ("Keep") lasts only while the page is open.
+
+Out of scope for the page in Blood for now, and unchanged: the pencil, two fingers for the
+overview, speaking with the phone's own speech beyond what `hear` needs, the floating button, the
+keyboard and the widget.
 
 ## Stays as it is
 
