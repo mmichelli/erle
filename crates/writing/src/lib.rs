@@ -249,6 +249,10 @@ fn a_cheque(text: &str, found: &Found) -> bool {
 
 /// What went wrong in the letters, when it is clear which word was meant.
 fn because(text: &str, found: &mut Found) {
+    // Harper: "This word's canonical spelling is all-caps."
+    if found.why.contains("canonical spelling") {
+        found.why = "Capital letters".into();
+    }
     if let Some(cause) = cause::of(text, found).filter(|_| found.why == "Spelling") {
         found.why = cause.why;
     }
@@ -434,5 +438,11 @@ mod tests {
         assert!(a_scrap("We ran.\nbad wether\nWe ran home now.", 8));
         assert!(!a_scrap("It bad.", 3));
         assert!(!a_scrap("We went to shop", 11));
+    }
+
+    #[test]
+    fn a_reason_is_short() {
+        let found = found_in("The tv is on.");
+        assert!(found.iter().any(|f| f.offers == ["TV"] && f.why == "Capital letters"), "{found:?}");
     }
 }

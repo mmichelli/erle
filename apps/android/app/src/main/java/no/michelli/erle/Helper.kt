@@ -19,6 +19,10 @@ object Helper {
     /** What may be wrong in [text], or null if the helper cannot be asked. [spelled] is the style sheet. */
     fun check(c: Context, text: String, spelled: String) = answer(c, JSONObject().put("check", text), spelled)
 
+    /** What the phone [heard], with names as the writer spells them and without "um". As it was heard if that cannot be done. */
+    fun said(c: Context, heard: String, spelled: String, english: Boolean): String =
+        answer(c, JSONObject().put("said", heard).put("english", english), spelled)?.let { Json.field(it, "text") } ?: heard
+
     /** Its answer to one line of JSON, as the top of `crates/phone/src/main.rs` has them. */
     @Synchronized fun answer(c: Context, line: JSONObject, spelled: String): String? {
         // Android may have ended it since the last time. Once more, and then not.

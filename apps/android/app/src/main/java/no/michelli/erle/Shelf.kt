@@ -122,20 +122,48 @@ object Shelf {
 
     // ── what was said ───────────────────────────────────────────────────────
 
-    private fun voices(c: Context) = dir(c, "said").listFiles { f -> f.name.endsWith(".ogg") }.orEmpty().sortedBy { it.name }
+    private var held: Held? = null
+
+    @Synchronized private fun held(c: Context) = held?.takeIf { it.dir == File(c.filesDir, "said") } ?: Held(dir(c, "said"), { sheet(c, it)?.page ?: "" }, { name, was, now ->
+        typed(c, name, was, now)
+        settle(c)
+    }, ::put, SystemClock::elapsedRealtime).also { held = it }
+
+    private fun voices(c: Context) = held(c).all()
+
+    /** The phone turns into words what the laptop is not there for. They stand in the document as if typed. */
+    private fun hearHere(c: Context) = held(c).here({ Ears.able(c) }, { Reach.near(Config.host(c)) }, { Ears.hear(c, it) }) { voice, words ->
+        synchronized(came) { came[voice.name] = words }
+        tell()
+    }
+
+    private val came = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 20
+    }
+
+    /** What the phone made of this recording, once it was tried. Null if it still waits, or went to the laptop. */
+    fun hereNow(c: Context, voice: File): String? {
+        line.submit { }.get()
+        return synchronized(came) { came.remove(voice.name) }
+    }
 
     /** How many things said into this document are still only here. */
     fun unheard(c: Context, name: String) = voices(c).count { json(beside(it))?.optString("name") == name }
 
     private fun beside(voice: File) = File(voice.path.removeSuffix(".ogg") + ".json")
 
+    private var latest = 0L
+    /** A name for each, in the order they were said. */
+    @Synchronized private fun moment() = maxOf(System.currentTimeMillis(), latest + 1).also { latest = it }
+
     /** Something was said into a document, after the words [near]. On the disk when this returns. */
-    fun say(c: Context, name: String, near: String, voice: ByteArray) {
-        val file = File(dir(c, "said"), "%015d.ogg".format(System.currentTimeMillis()))
+    fun say(c: Context, name: String, near: String, voice: ByteArray): File {
+        val file = File(dir(c, "said"), "%015d.ogg".format(moment()))
         put(beside(file), JSONObject().put("name", name).put("near", near).put("once", UUID.randomUUID().toString()).toString().toByteArray())
         put(file, voice)
         send(c)
         tell()
+        return file
     }
 
     /** What was said for a place that is gone, or could not be listened to yet: into the day's document. */
@@ -292,12 +320,18 @@ object Shelf {
 
     private fun left(c: Context) = waits(c).isNotEmpty() || voices(c).isNotEmpty() || Asks.waits(c)
 
-    /** Everything that waits, oldest first. Why it stopped, or null if it did not. */
+    /** What was said is words first if the laptop is away, and also when it went away in the middle. */
     private fun sendAll(c: Context): String? {
+        hearHere(c)
+        return sendWaiting(c)?.also { hearHere(c) }
+    }
+
+    /** Everything that waits, oldest first. Why it stopped, or null if it did not. */
+    private fun sendWaiting(c: Context): String? {
         // A recording the laptop could not read is not sent every time the page looks.
         val resting = SystemClock.elapsedRealtime() < rest
         var trouble = if (resting) unread else null
-        val sends = waits(c).map { { sent(c, it) } } + if (resting) emptyList() else voices(c).map { { said(c, it) } }
+        val sends = waits(c).map { { sent(c, it) } } + if (resting) emptyList() else held(c).toSend().map { { said(c, it) } }
         for (send in sends) {
             val failed = send() as? Laptop.Reply.Failed ?: continue
             if (!failed.reached) return failed.why
@@ -352,12 +386,14 @@ object Shelf {
         }
         if (there !is Laptop.Reply.Body) return there
         val blocks = JSONObject(there.text).getJSONArray("blocks")
-        val near = Regex("^(#{1,6} +|)").replace(about.optString("near"), "")
+        val near = Held.bare(about.optString("near"))
         val after = (0 until blocks.length()).map { blocks.getJSONObject(it) }.lastOrNull { near.isNotEmpty() && near in it.getString("text") }?.getInt("id")
         val into = "/doc/say?name=${URLEncoder.encode(name, "UTF-8")}&once=${about.getString("once")}" + (after?.let { "&after=$it" } ?: "")
         // If the answer is lost, only this tells later which part it became.
         if (!about.has("were")) put(beside(voice), about.put("were", blocks).toString().toByteArray())
-        var reply = ask(c, into, voice.readBytes(), "application/octet-stream")
+        val host = Config.host(c)
+        val gone = { Ears.able(c) && !Reach.near(host, fresh = true) }
+        var reply = held(c).send(voice) { unless(gone, 3000, Laptop.Reply.Failed(Hearing.GONE.why, reached = false)) { ask(c, into, voice.readBytes(), "application/octet-stream") } }
         val already = reply is Laptop.Reply.Body && JSONObject(reply.text).optBoolean("already")
         if (already) reply = ask(c, "/doc", JSONObject().put("name", name))
         val nothing = reply is Laptop.Reply.Failed && reply.error == "nothing said"
@@ -374,11 +410,7 @@ object Shelf {
     private fun follow(c: Context, voice: File, about: JSONObject, before: JSONArray, now: JSONArray) {
         val were = (0 until before.length()).mapTo(HashSet()) { before.getJSONObject(it).getInt("id") }
         val new = (0 until now.length()).map { now.getJSONObject(it) }.lastOrNull { it.getInt("id") !in were }?.getString("text")?.trimEnd()?.substringAfterLast('\n') ?: return
-        for (next in voices(c)) {
-            if (next == voice) continue
-            val told = json(beside(next)) ?: continue
-            if (told.optString("name") == about.optString("name") && told.optString("near") == about.optString("near")) put(beside(next), told.put("near", new).toString().toByteArray())
-        }
+        held(c).follow(voice, about, new)
     }
 
     private fun read(c: Context, name: String, answer: String) {
@@ -459,7 +491,7 @@ object Shelf {
     }
 
     /** How the writer spells names, from the note that says so. */
-    private fun spelled(c: Context) = c.getSharedPreferences("erle", Context.MODE_PRIVATE).getString("spelled", "")!!
+    fun spelled(c: Context) = c.getSharedPreferences("erle", Context.MODE_PRIVATE).getString("spelled", "")!!
 
     private fun spelled(c: Context, note: String) {
         if (note == spelled(c)) return

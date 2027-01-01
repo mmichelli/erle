@@ -36,7 +36,7 @@ class Recorder : Service() {
      * The send being waited for, or null. A cancelled one can still answer, and by then there may
      * be another: an answer that is not to this one is nobody's.
      */
-    private var sending: Any? = null
+    @Volatile private var sending: Any? = null
     private var lock: PowerManager.WakeLock? = null
     private val ui = Handler(Looper.getMainLooper())
     private val enough = Runnable { cut("Stopped after 5 minutes") }
@@ -119,6 +119,8 @@ class Recorder : Service() {
         }
     }
 
+    private val ears = { if (state == State.SENDING) channel().notify(WORKING, notice(getString(if (Ears.busy) R.string.here else R.string.sending))) }
+
     override fun onBind(p: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
@@ -171,6 +173,7 @@ class Recorder : Service() {
             return
         }
         mic = m
+        Ears.told += ears
         become(State.LISTENING)
         ui.post(pulse)
         ui.postDelayed(enough, LONGEST)
@@ -211,17 +214,21 @@ class Recorder : Service() {
             // Nothing is typed on somebody else's laptop. The words are here, to be pasted.
             val guest = Config.guest(this)
             val heard = if (guest) Desk.heard(this, voice) else Desk.typed(this, voice)
+            // Not tried again: what is typed there could be typed twice. It goes into today's note,
+            // where the phone turns it into words if it can, while this service keeps it awake.
+            val keep = voice?.takeIf { !guest && heard is Heard.Trouble && (heard.unheard || !heard.reached) && sending === mine }
+            val words = keep?.let { Shelf.hereNow(this, Shelf.today(this, it)) }
             ui.post {
                 if (sending !== mine) return@post      // cancelled, or given up on
                 if (guest && heard is Heard.Words) getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Erle", heard.text))
                 done(when (heard) {
                     is Heard.Words -> heard.text
                     is Heard.Silence -> heard.why
-                    // Not tried again: what is typed there could be typed twice.
-                    is Heard.Trouble -> if (!guest && voice != null && (heard.unheard || !heard.sent)) {
-                        Shelf.today(this, voice)
-                        "${heard.why}. It’s kept for today’s note"
-                    } else heard.why
+                    is Heard.Trouble -> when {
+                        words != null -> "In today’s note: $words"
+                        keep != null -> "${heard.why}. It’s kept for today’s note"
+                        else -> heard.why
+                    }
                 })
             }
         }.start()
@@ -262,6 +269,7 @@ class Recorder : Service() {
      * here, which runs on the way out however the way out was arrived at.
      */
     override fun onDestroy() {
+        Ears.told -= ears
         ui.removeCallbacks(enough)
         sending = null
         try { lock?.takeIf { it.isHeld }?.release() } catch (e: Exception) { }
