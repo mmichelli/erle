@@ -28,10 +28,65 @@ struct Found: Decodable, Equatable {
     let kind: String
     let why: String
     let offers: [String]
+    /// The letters of the first offer that the reason is about.
+    var lit: [Int]?
+    /// What each offer means, and last what was written means. An older service sends neither.
+    var cards: [Card?]?
 
     func moved(_ by: Int) -> Found {
-        Found(start: start + by, end: end + by, kind: kind, why: why, offers: offers)
+        Found(start: start + by, end: end + by, kind: kind, why: why, offers: offers, lit: lit, cards: cards)
     }
+}
+
+/// What a word means, for a word that is easy to mix up. The drawing is an SVG, or nothing.
+struct Card: Decodable, Equatable {
+    let meaning: String
+    let example: String
+    let drawing: String
+}
+
+/// A sentence that could say who did it. It is no mistake.
+struct Passive: Decodable, Equatable {
+    /// Somebody who may have done it, and the sentence as it would read.
+    struct Who: Decodable, Equatable {
+        let name: String
+        let text: String
+    }
+    let start: Int
+    let end: Int
+    /// The words that say it was done: from, to.
+    let at: [Int]
+    let asks: String
+    let who: [Who]
+}
+
+/// What the checker says of a part.
+struct Checked: Decodable {
+    var found: [Found] = []
+    var passives: [Passive]?
+}
+
+/// A sentence turned round: where it stood, and how it reads now.
+struct Turned: Decodable, Equatable {
+    let start: Int
+    let end: Int
+    let text: String
+}
+
+/// One thing a word can mean, and what could stand for it then.
+struct Sense: Decodable, Equatable {
+    let says: String
+    let offers: [String]
+}
+
+/// A pattern that several words follow, with the letters it is about.
+struct Lesson: Decodable, Equatable {
+    struct Word: Decodable, Equatable {
+        let word: String
+        let lit: [Int]
+    }
+    let name: String
+    let words: [Word]
 }
 
 /// One suggestion of the editor's, about one part. Places are counted in the part.
@@ -116,10 +171,29 @@ struct Service {
     }
 
     /// Spelling and grammar in these words, by rules, on this Mac. Nothing found if it cannot be asked.
-    func check(_ text: String) async -> [Found] {
-        struct Checked: Decodable { let found: [Found] }
-        guard let answer = try? await ask("/check", recording: Data(text.utf8)) else { return [] }
-        return (try? JSONDecoder().decode(Checked.self, from: answer))?.found ?? []
+    func check(_ text: String) async -> Checked {
+        guard let answer = try? await ask("/check", recording: Data(text.utf8)) else { return Checked() }
+        return (try? JSONDecoder().decode(Checked.self, from: answer)) ?? Checked()
+    }
+
+    /// The sentence at this place with `who` as the one who did it. Nothing if it can't be turned round.
+    func turn(_ text: String, at: Int, who: String) async throws -> Turned? {
+        let answer = try await ask("/turn", ["text": text, "at": at, "who": who])
+        return try? JSONDecoder().decode(Turned.self, from: answer)
+    }
+
+    /// Other words for one that is right, by what it can mean.
+    func others(_ text: String, _ word: Place) async -> [Sense] {
+        struct Others: Decodable { let senses: [Sense] }
+        guard let answer = try? await ask("/others", ["text": text, "start": word.start, "end": word.end]) else { return [] }
+        return (try? JSONDecoder().decode(Others.self, from: answer))?.senses ?? []
+    }
+
+    /// The patterns that more than one of these follows: pairs of what was written and what it is now.
+    func learnt(_ pairs: [[String]]) async -> [Lesson] {
+        struct Learnt: Decodable { let lessons: [Lesson] }
+        guard let answer = try? await ask("/learnt", ["pairs": pairs]) else { return [] }
+        return (try? JSONDecoder().decode(Learnt.self, from: answer))?.lessons ?? []
     }
 
     /// What went wrong, in words for the writer. A service of before 0.1.2 sends only the code.

@@ -22,6 +22,12 @@ pub enum Act {
     Cut,
     Undo,
     Redo,
+    /// Other words for the one the cursor is in.
+    Others,
+    /// Who did what the sentence says was done.
+    Who,
+    /// What is worth remembering of the words that were put right.
+    Learnt,
     Accept,
     Dismiss,
     Files,
@@ -104,6 +110,9 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Cut, "Paragraph: Cut", ["Ctrl+Shift+k", "d d", "Ctrl+Shift+BackSpace"], false),
     action(Act::Undo, "Undo", ["Ctrl+z", "u", "Ctrl+/"], false),
     action(Act::Redo, "Redo", ["Ctrl+Shift+z", "Ctrl+r", "Ctrl+?"], false),
+    action(Act::Others, "Word: Other words", ["Shift+F7", "z o | Shift+F7", "Ctrl+c w | Shift+F7"], false),
+    action(Act::Who, "Sentence: Say who did it", ["Ctrl+Shift+y", "g w", "Ctrl+c Ctrl+w"], false),
+    action(Act::Learnt, "Document: Worth remembering", ["", "", ""], false),
     action(Act::Accept, "Suggestion: Accept", ["Ctrl+.", "z =", "Alt+$"], false),
     action(Act::Dismiss, "Suggestion: Dismiss", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
@@ -206,7 +215,7 @@ pub fn hear(habit: Habit, so_far: &mut Vec<String>, pressed: String, writing: Wr
     so_far.push(pressed);
     // While words are being written a bare key is a letter. Only keys held with Ctrl or Alt run,
     // and those that write nothing.
-    let held = |way: &[&str]| way.first().is_some_and(|p| p.starts_with("Ctrl+") || p.starts_with("Alt+") || p.ends_with("F3") || p.ends_with("F9"));
+    let held = |way: &[&str]| way.first().is_some_and(|p| p.starts_with("Ctrl+") || p.starts_with("Alt+") || p.ends_with("F3") || p.ends_with("F7") || p.ends_with("F9"));
     let fits = |(a, way): &(&Action, Vec<&str>)| (writing == Writing::Nothing || (held(way) && (a.anywhere || writing == Writing::Page))) && way.len() >= so_far.len() && way.iter().zip(so_far.iter()).all(|(want, got)| want == got);
     let mut begun = ACTIONS.iter().flat_map(|a| a.ways(habit).map(move |way| (a, way))).filter(fits).peekable();
     if begun.peek().is_none() {
@@ -270,7 +279,7 @@ mod tests {
 
     #[test]
     fn every_action_that_changes_something_has_keys_in_every_habit() {
-        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::Whose | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
+        for a in ACTIONS.iter().filter(|a| !matches!(a.act, Act::Folder | Act::Whose | Act::Learnt | Act::NewKind | Act::KeysVsCode | Act::KeysVim | Act::KeysEmacs)) {
             for habit in [Habit::VsCode, Habit::Vim, Habit::Emacs] {
                 // The arrows go from line to line without being asked for.
                 let arrows = habit == Habit::VsCode && matches!(a.act, Act::Next | Act::Previous);
@@ -281,7 +290,7 @@ mod tests {
 
     #[test]
     fn what_a_button_says_finds_what_it_does() {
-        for (says, act) in [("speak", Act::Speak), ("order", Act::Order), ("suggest", Act::Editor), ("files", Act::Files)] {
+        for (says, act) in [("speak", Act::Speak), ("order", Act::Order), ("suggest", Act::Editor), ("files", Act::Files), ("other words", Act::Others)] {
             assert!(matching(says, true).iter().any(|a| a.act == act), "{says}");
         }
     }

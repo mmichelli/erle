@@ -21,6 +21,11 @@ pub struct Offer {
     pub kind: Kind,
     /// What kind of slip it is, if the checker found it.
     pub slip: Option<Slip>,
+    /// The checker knows that the first offer was meant.
+    pub sure: bool,
+    /// For a word that can be right, the words it stands between. It is right there and not
+    /// everywhere, so that is what is remembered when it is kept.
+    pub around: String,
     /// It answers what the writer asked.
     pub asked: bool,
     /// Where the words would go to, if it is that and not other words.
@@ -28,6 +33,12 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// What is remembered when the writer keeps what the checker found: the word, or a word that
+    /// can be right where it stands.
+    fn kept(&self) -> &str {
+        if self.slip == Some(Slip::Doubt) { &self.around } else { &self.was }
+    }
+
     /// The same offer, wherever on the page it stands now.
     pub fn same(&self, other: &Self) -> bool {
         let what = |o: &Self| (o.kind, o.asked, o.to.is_some());
@@ -46,6 +57,13 @@ pub enum From {
 
 pub fn long(text: &str) -> usize {
     text.chars().count()
+}
+
+/// The words from `start` to `end` with the one before them and the one after.
+pub fn around(text: &str, start: usize, end: usize) -> String {
+    let (before, after) = (cut(text, 0, start), cut(text, end, usize::MAX));
+    let (last, next) = (before.split_whitespace().last(), after.split_whitespace().next());
+    format!("{} {} {}", last.unwrap_or_default(), cut(text, start, end), next.unwrap_or_default())
 }
 
 fn cut(text: &str, from: usize, to: usize) -> String {
@@ -109,7 +127,7 @@ impl Edit {
             Some(Goes::Before(lines)) => Some(page.line(lines)?),
         };
         let s = &self.found;
-        Some(Offer { start: at + s.start, end: at + s.end, was: self.was(), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited, slip: None, asked: self.asked, to })
+        Some(Offer { start: at + s.start, end: at + s.end, was: self.was(), why: s.why.clone(), offers: s.offers.clone(), kind: Kind::Edited, slip: None, sure: false, around: String::new(), asked: self.asked, to })
     }
 }
 
@@ -180,8 +198,8 @@ impl Offering {
     }
 
     /// Whether the writer said to keep these words.
-    pub fn mine(&self, words: &str) -> bool {
-        self.mine.contains(words)
+    pub fn mine(&self, found: &Offer) -> bool {
+        self.mine.contains(found.kept())
     }
 
     /// Whether something was written that the editor has not read.
@@ -233,7 +251,7 @@ impl Offering {
     pub fn keep(&mut self) {
         let Some((offer, _)) = self.shown.take() else { return };
         if offer.kind != Kind::Edited {
-            self.mine.insert(offer.was);
+            self.mine.insert(offer.kept().to_string());
         } else if offer.to.is_some() {
             self.editing.retain(|e| !(e.to.is_some() && e.was() == offer.was));
         } else {
@@ -275,7 +293,7 @@ impl Offering {
         let part = |place: usize| page.parts.iter().find(|(at, text)| (*at..=at + long(text)).contains(&place));
         let within = |place: usize| part(place).map(|(_, text)| text.clone()).unwrap_or_default();
         let edits: Vec<Offer> = self.editing.iter().filter_map(|e| e.stands(page)).collect();
-        let found: Vec<Offer> = found.iter().filter(|o| !self.mine.contains(&o.was)).cloned().collect();
+        let found: Vec<Offer> = found.iter().filter(|o| !self.mine(o)).cloned().collect();
         if let Some((old, of)) = &self.shown {
             let again = edits.iter().chain(&found).filter(|o| o.same(old) && within(o.start) == *of);
             if let Some(same) = again.min_by_key(|o| o.start.abs_diff(old.start)).cloned() {
@@ -318,7 +336,27 @@ mod tests {
     }
 
     fn found(start: usize, was: &str) -> Offer {
-        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, slip: Some(Slip::Spelling), asked: false, to: None }
+        Offer { start, end: start + long(was), was: was.into(), why: "Spelling".into(), offers: vec!["x".into()], kind: Kind::Hand, slip: Some(Slip::Spelling), sure: true, around: String::new(), asked: false, to: None }
+    }
+
+    /// A word that can be right, where it stands in `text`.
+    fn doubt(text: &str, at: usize, start: usize, was: &str) -> Offer {
+        let end = start + long(was);
+        Offer { slip: Some(Slip::Doubt), sure: false, around: around(text, start, end), ..found(at + start, was) }
+    }
+
+    #[test]
+    fn a_word_kept_in_one_place_is_still_asked_about_in_another() {
+        let text = "Put it over their now. We saw their over there.";
+        let parts = [(0, text.to_string())];
+        let all = [12, 30].map(|start| doubt(text, 0, start, "their"));
+        let mut o = Offering::default();
+        assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0).unwrap().start, 12);
+        o.keep();
+        assert_eq!((o.mine(&all[0]), o.mine(&all[1])), (true, false));
+        assert_eq!(o.settle(&Page::new(text, &parts), &all, From::After(17), 0).unwrap().start, 30);
+        o.keep();
+        assert_eq!(o.settle(&Page::new(text, &parts), &all, From::Cursor, 0), None);
     }
 
     #[test]
@@ -427,7 +465,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn whatever_happens_what_is_offered_keeps_what_the_spec_promises() {
-        const WORDS: [&str; 6] = ["lira", "teh", "utilise", "fell", "recieve", "again"];
+        const WORDS: [&str; 7] = ["lira", "teh", "utilise", "fell", "recieve", "again", "their"];
         for seed in 0..1500 {
             let mut dice = Dice(seed);
             let mut texts: Vec<String> = (0..3).map(|n| format!("Part {n} teh utilise end.")).collect();
@@ -442,6 +480,7 @@ mod tests {
             let mut looked: HashSet<String> = HashSet::new();
             let mut flight: Option<Vec<String>> = None;
             let mut down: HashSet<(String, Vec<String>, bool)> = HashSet::new();
+            let mut sure_here: HashSet<String> = HashSet::new();
             let mut sent: HashSet<String> = texts.iter().cloned().collect();
             o.open(&laid(&texts));
             let mut shown: Option<Offer> = None;
@@ -453,7 +492,7 @@ mod tests {
                         // Types in a part.
                         let p = dice.roll(3);
                         fresh += 1;
-                        texts[p] = format!("Part {p} {} {fresh} {}.", WORDS[dice.roll(6)], WORDS[dice.roll(6)]);
+                        texts[p] = format!("Part {p} {} {fresh} {}.", WORDS[dice.roll(7)], WORDS[dice.roll(7)]);
                         cursor = laid(&texts)[p].0 + 5;
                         (from, _) = (From::Cursor, o.go());
                     }
@@ -463,7 +502,11 @@ mod tests {
                     }
                     3 => if let Some(now) = &shown {
                         o.keep();
-                        down.insert((now.was.clone(), now.offers.clone(), now.kind == Kind::Edited));
+                        if now.slip == Some(Slip::Doubt) {
+                            sure_here.insert(now.around.clone());
+                        } else {
+                            down.insert((now.was.clone(), now.offers.clone(), now.kind == Kind::Edited));
+                        }
                         from = From::After(now.end);
                     },
                     4 => if let Some(now) = &shown {
@@ -527,7 +570,8 @@ mod tests {
                 }
                 let parts = laid(&texts);
                 let slips: Vec<Offer> = parts.iter().filter(|(_, t)| looked.contains(t)).flat_map(|(at, t)| {
-                    ["teh", "recieve"].iter().filter_map(move |w| t.find(w).map(|i| found(at + long(&t[..i]), w)))
+                    let slips = ["teh", "recieve"].iter().filter_map(move |w| t.find(w).map(|i| found(at + long(&t[..i]), w)));
+                    slips.chain(t.find("their").map(|i| doubt(t, *at, long(&t[..i]), "their")))
                 }).collect();
                 let now = o.settle(&Page::new(&texts.join("\n\n"), &parts), &slips, from, cursor);
                 assert!(now.as_ref().is_some_and(|n| n.asked) || !o.editing.iter().any(|e| e.asked), "AnswersFirst");
@@ -537,6 +581,7 @@ mod tests {
                     assert_eq!(cut(&page, now.start, now.end), now.was, "OnlyWhatStands, {at}");
                     let turned = down.iter().any(|(was, offers, edited)| *was == now.was && (!edited || *offers == now.offers) && *edited == (now.kind == Kind::Edited));
                     assert!(!turned || now.to.is_some(), "TurnedDown, {at}");
+                    assert!(now.slip != Some(Slip::Doubt) || !sure_here.contains(&now.around), "TurnedDown where it stands, {at}");
                     assert!(model || now.kind != Kind::Edited, "NothingOfItsStays, {at}");
                 }
                 if !writer && shown.is_some() {

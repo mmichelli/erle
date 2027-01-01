@@ -793,7 +793,7 @@ pub(crate) fn layers(mut file: &[u8], wide: usize, places: usize, stay_small: bo
             return Err(format!("{LAYERS}: a weight of another size"));
         }
         let number = (small.len() as i64).to_le_bytes().to_vec();
-        small.push((t.name.clone(), sides, std::mem::replace(&mut t.raw_data, number.into())));
+        small.push((t.name.clone(), sides, std::mem::replace(&mut t.raw_data, number)));
         t.dims = vec![1];
         t.data_type = DataType::Int64 as i32;
     }
@@ -852,7 +852,7 @@ fn kept_small(model: &mut TypedModel, name: &str, sides: Vec<usize>, fours: &[u8
     // The file has a row for each input and a column for each output.
     let (inputs, outputs) = (sides[0], sides[1]);
     let summed = op.axes.iter_all_axes().find(|axis| axis.inputs[slot][..] == [0usize] && axis.outputs[0].is_empty()).context("its rows are not summed")?.repr;
-    let four = |n: usize| if n % 2 == 0 { fours[n / 2] & 15 } else { fours[n / 2] >> 4 };
+    let four = |n: usize| if n.is_multiple_of(2) { fours[n / 2] & 15 } else { fours[n / 2] >> 4 };
     // A browser has nothing quick for weights like these.
     if cfg!(target_family = "wasm") && last_for_last(op, 1 - slot, summed) {
         let whole = Whole::new(inputs, scale, |i, o| four(i * outputs + o)).context("not in sixteens")?;

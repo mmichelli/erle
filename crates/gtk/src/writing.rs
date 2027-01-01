@@ -1,7 +1,8 @@
 //! Writing in the open document: it is on the page as it stands in the folder, what is typed is
 //! written down on its own, and what is written elsewhere is brought in around the cursor.
 use super::*;
-use crate::offering::{long, Edit, Page};
+use crate::offering::{around, long, Edit, Page};
+use crate::page::Mark;
 use erle_core::answer;
 use erle_core::{merge, words};
 use erle_vault::Written;
@@ -11,9 +12,7 @@ use std::time::{Duration, Instant};
 /// How long after the last key: the words are checked, and the note is written down.
 const CHECKED: u64 = 150;
 const WRITTEN: u64 = 500;
-/// Checking a long document: how long at a time before the window gets its turn, and how often
-/// what was found so far is shown.
-const TURN: Duration = Duration::from_millis(6);
+/// How often what was found so far is shown while a long document is checked.
 const SHOWN: Duration = Duration::from_millis(400);
 /// How long to wait before asking for a model that was not there.
 const ASK_AGAIN: Duration = Duration::from_secs(20);
@@ -145,6 +144,7 @@ impl Ui {
         let body = open.around(&note);
         self.sheet.open(body);
         if other {
+            self.forget_cards();
             self.offering.borrow_mut().open(&parts(body));
         }
         self.note.replace(open);
@@ -171,6 +171,7 @@ impl Ui {
 
     /// The writer typed something.
     pub fn typed(self: &Rc<Self>) {
+        self.shut();
         self.typing.set(true);
         self.looks(From::Cursor);
         self.soon();
@@ -199,13 +200,14 @@ impl Ui {
 
     /// The cursor went somewhere else.
     pub fn moved(self: &Rc<Self>) {
+        self.shut();
         self.typing.set(false);
         self.looks(From::Cursor);
         self.soon();
     }
 
     /// The writer is somewhere else, and what is there is offered first.
-    fn looks(&self, from: From) {
+    pub fn looks(&self, from: From) {
         self.next.set(from);
         self.offering.borrow_mut().go();
     }
@@ -459,19 +461,33 @@ impl Ui {
         let mut waiting = VecDeque::new();
         {
             let mut checked = self.checked.borrow_mut();
+            let (mut again, mut carried) = (self.again.borrow_mut(), self.carried.borrow_mut());
             let there: HashSet<&str> = parts.iter().map(|(_, text)| text.as_str()).collect();
+            // One part was changed: what was found in it stands until it has been checked again.
+            let gone: Vec<&String> = checked.keys().filter(|text| !there.contains(text.as_str())).collect();
+            let new: Vec<&&str> = there.iter().filter(|text| !checked.contains_key(**text)).collect();
+            if let ([old], [new]) = (gone[..].as_ref(), new[..].as_ref()) {
+                let (found, new) = (checking::carried(old, new, &checked[*old]), new.to_string());
+                let read = self.answering.get() && (carried.contains(*old) || self.typed.borrow().contains(*old)) && !self.typist_away();
+                if read { carried.insert(new.clone()) } else { again.insert(new.clone()) };
+                checked.insert(new, found);
+            }
+            for all in [&mut again, &mut carried] {
+                all.retain(|text| there.contains(text.as_str()));
+            }
             checked.retain(|text, _| there.contains(text.as_str()));
             // From the cursor on, and then what is above it.
             let here = parts.iter().position(|(at, text)| at + long(text) >= cursor).unwrap_or(0);
-            waiting.extend(parts[here..].iter().chain(&parts[..here]).map(|(_, text)| text).filter(|text| !checked.contains_key(*text)).cloned());
+            waiting.extend(parts[here..].iter().chain(&parts[..here]).map(|(_, text)| text).filter(|text| !checked.contains_key(*text) || again.contains(*text)).cloned());
             for (at, text) in &parts {
                 let Some(found) = checked.get(text) else { continue };
                 let offering = self.offering.borrow();
                 let found: Vec<Offer> = found.iter().map(|f| Offer {
-                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, slip: Some(f.kind), asked: false, to: None,
+                    start: at + f.start, end: at + f.end, was: view::about(text, f), why: f.why.clone(), offers: once(&f.offers), kind: Kind::Hand, slip: Some(f.kind), sure: f.sure,
+                    around: if f.kind == Slip::Doubt { around(text, f.start, f.end) } else { String::new() }, asked: false, to: None,
                 })
                 // The word being typed is not finished yet.
-                .filter(|o| !offering.mine(&o.was) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
+                .filter(|o| !offering.mine(o) && !(self.typing.get() && o.end == cursor) && self.sheet.read(o.start, o.end)
                     && !(self.sheet.opens_item(o.start) && o.offers.iter().any(|offer| offer.to_lowercase() == o.was.to_lowercase()))).collect();
                 let spans: Vec<_> = found.iter().filter_map(|o| Some((o.start, o.end, o.slip?))).collect();
                 self.sheet.found(*at, at + long(text), &spans);
@@ -480,8 +496,11 @@ impl Ui {
         }
         self.findings.replace(all);
         self.footer();
+        self.found_next();
         let more = !waiting.is_empty();
         self.unchecked.replace(waiting);
+        self.dots();
+        self.wordy();
         if !more {
             self.typist();
         } else if !self.at_it.replace(true) {
@@ -489,11 +508,24 @@ impl Ui {
         }
     }
 
+    /// Whether anything on the page is still being read.
+    pub fn reading_on(&self) -> bool {
+        self.typist.get() || self.at_it.get()
+    }
+
+    /// Whether the service's model was not there a moment ago.
+    fn typist_away(&self) -> bool {
+        self.no_typist.get().is_some_and(|at| at.elapsed() < ASK_AGAIN)
+    }
+
     /// The dictionary answers at once, by how a word looks. The model in the service knows better
     /// which word was meant, so it is asked next, one part at a time.
     fn typist(self: &Rc<Self>) {
-        if self.typist.get() || self.no_typist.get().is_some_and(|at| at.elapsed() < ASK_AGAIN) {
+        if self.typist.get() {
             return;
+        }
+        if self.typist_away() {
+            return self.all_read();
         }
         let next = {
             let (checked, mut typed) = (self.checked.borrow(), self.typed.borrow_mut());
@@ -501,36 +533,46 @@ impl Ui {
             let next = self.sheet.prose().into_iter().map(|(_, text)| text).find(|text| !text.trim().is_empty() && checked.contains_key(text) && !typed.contains(text));
             next
         };
-        let Some(text) = next else { return };
-        let Some(service) = service() else { return };
+        let Some((text, service)) = next.zip(service()) else { return self.all_read() };
         self.typist.set(true);
         let on = self.clone();
         glib::spawn_future_local(async move {
             let words = text.clone();
             let found = gtk::gio::spawn_blocking(move || service.check(&words)).await.ok().flatten();
             on.typist.set(false);
-            let Some(found) = found else { return on.no_typist.set(Some(Instant::now())) };
+            let Some(found) = found else {
+                on.no_typist.set(Some(Instant::now()));
+                // What waited for it is the dictionary's now.
+                on.again.borrow_mut().extend(on.carried.take());
+                return on.check();
+            };
             // Gone from the page while it was read, or the names have changed: then it is not wanted.
             if let Some(was) = on.checked.borrow_mut().get_mut(&text) {
                 *was = found;
+                on.carried.borrow_mut().remove(&text);
                 on.typed.borrow_mut().insert(text);
             }
             on.check();
         });
     }
 
-    /// Check what waits, a little at a time. `shown` is when the page last showed what was found.
+    /// Check what waits, one part after the other. `shown` is when the page last showed what was
+    /// found.
     fn check_on(self: &Rc<Self>, shown: Instant) {
         let on = self.clone();
-        glib::idle_add_local_once(move || {
-            let began = Instant::now();
-            while began.elapsed() < TURN {
+        glib::spawn_future_local(async move {
+            while shown.elapsed() < SHOWN {
                 let Some(text) = on.unchecked.borrow_mut().pop_front() else { break };
-                let found = on.checker.borrow_mut().check(&text, &on.table.borrow(), None).0;
-                on.checked.borrow_mut().insert(text, found);
-            }
-            if !on.unchecked.borrow().is_empty() && shown.elapsed() < SHOWN {
-                return on.check_on(shown);
+                if on.checked.borrow().contains_key(&text) && !on.again.borrow().contains(&text) {
+                    continue; // it was with the checker when this was asked
+                }
+                let names = on.table.borrow().clone();
+                let found = on.checker.check(text.clone(), names.clone()).await;
+                // The names have changed since: it is asked once more.
+                if std::sync::Arc::ptr_eq(&names, &on.table.borrow()) {
+                    on.again.borrow_mut().remove(&text);
+                    on.checked.borrow_mut().insert(text, found.unwrap_or_default());
+                }
             }
             on.at_it.set(false);
             on.check();
@@ -542,9 +584,11 @@ impl Ui {
         let Some(sheet) = self.vault.borrow().as_ref().map(|v| v.root.join("Style sheet.md")) else { return };
         let changed = std::fs::metadata(&sheet).and_then(|m| m.modified()).ok();
         if self.named_at.replace(Some((sheet.clone(), changed))) != Some((sheet.clone(), changed)) {
-            self.table.replace(Table::load(&sheet));
+            self.table.replace(Table::load(&sheet).into());
             self.checked.borrow_mut().clear();
             self.unchecked.borrow_mut().clear();
+            self.again.borrow_mut().clear();
+            self.carried.borrow_mut().clear();
             self.typed.borrow_mut().clear();
         }
     }
@@ -567,32 +611,46 @@ impl Ui {
     pub fn footer(self: &Rc<Self>) {
         let text = self.sheet.text();
         let now = self.offering.borrow_mut().settle(&Page::new(&text, &parts(&text)), &self.findings.borrow(), self.next.get(), self.sheet.cursor());
-        self.sheet.offered(now.as_ref().map(|o| (o.start, o.end)), now.as_ref().and_then(|o| o.slip));
+        let (card, changed) = self.card_about(&text, now.as_ref());
+        let about = card.or_else(|| now.as_ref().map(|o| ((o.start, o.end), o.slip.map_or(Mark::Editor, Mark::Slip))));
+        self.sheet.offered(about.map(|(words, _)| words), about.map_or(Mark::Editor, |(_, mark)| mark));
         let was = self.offered.replace(now.clone());
         self.sheet.goes(now.as_ref().and_then(|o| o.to));
         // The line is where the writer says what they want, until that is sent.
-        if self.asking.borrow().is_some() || was.is_none() && now.is_none() || was.zip(now.as_ref()).is_some_and(|(a, b)| a.same(b)) {
+        if self.asking.borrow().is_some() || !changed && (was.is_none() && now.is_none() || was.zip(now.as_ref()).is_some_and(|(a, b)| a.same(b))) {
             return;
         }
         self.bare();
+        if self.draw_card() {
+            return;
+        }
         let Some(now) = now else { return };
         self.foot.set_visible(true);
-        let about = label(if now.kind == Kind::Edited && !now.why.is_empty() { &now.why } else { &now.was }, "meta");
+        let about = label(if now.why.is_empty() { &now.was } else { &now.why }, "meta");
         about.set_wrap(false);
         about.set_selectable(false);
         about.set_ellipsize(gtk::pango::EllipsizeMode::End);
         about.set_max_width_chars(48);
-        about.set_tooltip_text(Some(&now.why));
+        about.set_tooltip_text(Some(&now.was));
         self.foot.append(&about);
         if now.to.is_some() {
             let on = self.clone();
             self.press("Move it", move || on.take(""));
         }
-        for offer in now.offers.iter().take(3) {
+        let lit = cards::lit(&now);
+        for (at, offer) in now.offers.iter().take(cards::MOST).enumerate() {
             let (on, taken) = (self.clone(), offer.clone());
-            self.press(if offer.is_empty() { "Remove" } else { offer }, move || on.take(&taken));
+            self.answer(cards::lettered(if offer.is_empty() { "Remove" } else { offer }, if at == 0 { &lit } else { &[] }), move || on.take(&taken));
+        }
+        if self.has_meanings(&now) {
+            let on = self.clone();
+            self.press("Meanings", move || on.show_meanings());
         }
         let on = self.clone();
+        if now.slip == Some(Slip::Doubt) {
+            // Nothing is wrong, so there is nothing to dismiss.
+            return self.press("Keep", move || on.keep());
+        }
         self.answer(gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text("Dismiss").build(), move || on.keep());
     }
 
@@ -609,7 +667,7 @@ impl Ui {
     }
 
     /// The writer takes an offer.
-    fn take(self: &Rc<Self>, offer: &str) {
+    pub fn take(self: &Rc<Self>, offer: &str) {
         let Some(now) = self.standing() else { return };
         let next = now.start + long(offer);
         if now.asked {
@@ -641,12 +699,13 @@ impl Ui {
         } else {
             self.offering.borrow_mut().take(offer);
             self.sheet.swap(now.start, now.end, offer);
+            self.was_put_right(&now, offer);
         }
         self.on_to(next);
     }
 
     /// The writer keeps the words as they are.
-    fn keep(self: &Rc<Self>) {
+    pub fn keep(self: &Rc<Self>) {
         let Some(now) = self.standing() else { return };
         self.offering.borrow_mut().keep();
         self.on_to(now.end);
@@ -662,18 +721,17 @@ impl Ui {
 
     /// The next thing to answer, after `place`, in view.
     fn on_to(self: &Rc<Self>, place: usize) {
-        self.next.set(From::After(place));
-        // Only the part just changed is new, and one part takes no time.
-        let parts = self.sheet.prose();
-        if let Some((_, text)) = parts.iter().find(|(at, text)| (*at..=at + long(text)).contains(&place)) {
-            let new = !self.checked.borrow().contains_key(text);
-            if new {
-                let found = self.checker.borrow_mut().check(text, &self.table.borrow());
-                self.checked.borrow_mut().insert(text.clone(), found);
-            }
-        }
-        self.check();
+        self.after(place);
+        self.go_on();
         self.in_view();
+    }
+
+    /// Look at the page again, where it was just changed at `place`.
+    pub fn after(self: &Rc<Self>, place: usize) {
+        self.next.set(From::After(place));
+        self.answering.set(true);
+        self.check();
+        self.answering.set(false);
     }
 
     /// Bring what is offered into view.
@@ -735,6 +793,7 @@ impl Ui {
         if self.open.borrow().is_none() {
             return;
         }
+        self.shut();
         let text = self.sheet.text();
         let marks: Vec<(usize, usize)> = self.sheet.selected().into_iter().collect();
         let field = gtk::Entry::builder().width_chars(44).has_frame(false).build();
