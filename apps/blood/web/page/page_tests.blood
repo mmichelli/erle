@@ -67,6 +67,13 @@ fn World.write(mut w: World, text: str) {
 
 fn World.pause(mut w: World) { w.hear(.Timeout(w.clock)) }
 
+/// The last thing that was handed to the desk.
+fn World.wrote(w: World) -> str {
+    let out = ""
+    for line in w.lines { if line.contains("\"write\"") { out = line.clone() } }
+    move out
+}
+
 fn World.last(w: World) -> str { if w.lines.is_empty() { "" } else { w.lines[w.lines.len() - 1].clone() } }
 
 /// A page for the note "Plan", which the desk says reads so.
@@ -187,7 +194,7 @@ test "keys pressed before the note came are in it, and the desk gets them" {
     for line in w.lines { assert !line.contains("\"write\"") }
     w.port("desk", "{\"id\": 1, \"name\": \"Plan\", \"text\": \"One.\\n\", \"stamp\": 1}")
     assert w.page.editor.text.contains("One.") && w.page.editor.text.contains("Hi ")
-    assert w.last().contains("\"write\": \"Plan\"") && w.last().contains("\"was\": \"One.\\n\"") && w.last().contains("Hi ")
+    assert w.wrote() == "{\"id\": 7, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\n\\nHi \", \"once\": \"typed-seed-1\"}"
 }
 
 test "a note that is not there yet is an empty page, begun by writing in it" {
@@ -201,5 +208,5 @@ test "a note that is not there yet is an empty page, begun by writing in it" {
     assert w.page.begun && w.page.editor.text.is_empty()
     w.write("First words")
     w.pause()
-    assert w.last() == "{\"id\": 7, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
+    assert w.wrote() == "{\"id\": 7, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
 }
