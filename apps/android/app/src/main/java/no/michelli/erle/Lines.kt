@@ -59,6 +59,10 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
                 CHECKING.any(q::has) -> checks.execute { tell(check(q)) }
                 q.has("kept") -> tell(JSONObject().put("value", kept(q.optString("kept"))))
                 q.has("keep") -> tell(keep(q.optString("keep"), q.opt("value")))
+                q.has("words") -> tell(listed("words", Taught.words(c), q.opt("words")))
+                q.has("left") -> tell(listed("left", Taught.left(c), q.opt("left")))
+                q.has("changed") -> tell(changed(q.optString("changed"), q.opt("changes")))
+                q.has("changes") -> tell(if (named(q.optString("changes"))) JSONObject().put("changes", Taught.changes(c, q.optString("changes"))) else badName())
                 q.has("write") -> write(q, tell)
                 q.has("read") -> read(q.optString("read"), tell)
                 q.has("ask") -> editors.execute { tell(editor(q)) }
@@ -126,6 +130,25 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
         return JSONObject()
     }
 
+    // ── what the writer taught ──────────────────────────────────────────────
+
+    private fun badName() = no("name", "That can’t be a note’s name")
+
+    /** One of the writer's lists, asked for, or with one entry more or less. Answered at once, and nobody is asked. */
+    private fun listed(key: String, list: Taught.Kept, how: Any?): JSONObject {
+        val add = (how as? JSONObject)?.opt("add") as? String
+        val drop = (how as? JSONObject)?.opt("drop") as? String
+        val all = if (add != null) list.add(add) else if (drop != null) list.drop(drop) else list.all()
+        return if (all == null) no("not kept", "That can’t be kept") else JSONObject().put(key, JSONArray(all))
+    }
+
+    /** The changes in a note, handed whole. */
+    private fun changed(name: String, all: Any?) = when {
+        !named(name) -> badName()
+        Taught.changed(c, name, all) -> JSONObject()
+        else -> no("not kept", "That can’t be kept")
+    }
+
     // ── the note ────────────────────────────────────────────────────────────
 
     private fun named(name: String) = name.isNotEmpty() && Sheet.named(name) == name
@@ -141,7 +164,7 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
      * was handed over a second time: the same answer, and it says so.
      */
     private fun read(name: String, tell: (JSONObject) -> Unit, already: Boolean = false) {
-        if (!named(name)) return tell(no("name", "That can’t be a note’s name"))
+        if (!named(name)) return tell(badName())
         val answer = { failed: Laptop.Reply.Failed? ->
             val sheet = Shelf.sheet(c, name)
             tell(when {
@@ -153,7 +176,8 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
                 failed == null -> no("not there", "It’s no longer there")
                 !failed.reached -> JSONObject().put("away", true)
                 else -> no(failed.error.ifEmpty { "refused" }, failed.why)
-            })
+            // A note that is gone takes what was changed in it along.
+            }.also { if (it.optString("error") == "not there") Taught.forget(c, name) })
         }
         if (shown) {
             open = name

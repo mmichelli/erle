@@ -178,9 +178,20 @@ Android 15, no laptop set up):
   this computer" is wrong on a phone), and its apostrophes are curly. The codes are the same.
 - `notes`, `find`, `new` and `back` are not answered: the list is the app's own screen, the phone
   has no templates and no way back a version.
-- Lines that are missing: the writer's own dictionary and what was chosen to be left alone
-  (Penpal keeps both in the browser; here they last as long as the page), and the list of changes.
-  `keep` takes a number in the seam (`Seam.keep`) where the file also keeps a word.
+- What the writer taught (`words`, `left`, `changes`, `changed`) is answered by the phone itself
+  (`Taught.kt`), at once and with the laptop out of reach, and kept in the app's own files under
+  `taught`: `words` and `left`, one entry a line, and the changes of each note in a file named
+  after the note without saying its name. No other app reads them, they are in no backup, and
+  nothing of them is a setting or in a log. They outlive the page and the app being killed. A
+  note's changes go when `read` says the note is not there, when the laptop's list says it is
+  gone, and when the phone is set up with another laptop. The two lists are the person's and stay.
+- Known gap: the phone's own words and the laptop's `words.txt` do not meet. Each device keeps
+  its own. The phone gets the laptop's names and spellings, which are in a note (the style sheet),
+  and tells its checker those and its own words. But `words.txt` is the desk's file on the
+  laptop, the service does not read it, and no line in `docs/api.md` carries it. So a word taught
+  on the phone is not known on the laptop, and the other way round. The phone is ready to send
+  its list when such a line is there. None was made up here.
+- `keep` takes a number in the seam (`Seam.keep`) where the file also keeps a word.
 - `read` every second is one small request to the laptop (`/docs` with the state it last saw) and
   nothing on the phone's disk. While the page is not in front it asks nobody.
 - The places in `check`, `turn` and `others` count letters, and Penpal's editor counts as

@@ -453,6 +453,41 @@ class LinesTest {
 
     // ── what the file does not say, and a phone needs ───────────────────────
 
+    @Test fun `what the writer taught is in the phone's own files and in no setting, under no note's name, and only the newest`() {
+        world()
+        put("Work/Plan", "my friend\n")
+        val one = """{"start": 3, "was": "freind", "now": "friend", "own": false}"""
+        assertEquals(0, ask("""{"changed": "Work/Plan", "changes": [$one]}""").length())
+        assertEquals(1, ask("""{"words": {"add": "gooseberry"}}""").getJSONArray("words").length())
+        assertEquals(1, ask("""{"left": {"add": "teh"}}""").getJSONArray("left").length())
+        val files = File(disk, "taught").walkTopDown().filter { it.isFile }.map { it.relativeTo(disk).path }.toList()
+        assertEquals("$files", 3, files.size)
+        assertTrue("$files", files.none { "Plan" in it })
+        val settings = kept.values.joinToString { it.toString() }
+        assertTrue(settings, listOf("gooseberry", "teh", "freind").none { it in settings })
+        // What is no change changes nothing.
+        for (no in listOf("""[{"start": 3, "was": "a", "now": "b"}]""", """[{"start": 3, "was": "a", "now": "b", "own": false, "more": 1}]""",
+            """[{"start": -1, "was": "a", "now": "b", "own": false}]""", """[{"start": 3.5, "was": "a", "now": "b", "own": false}]""", """[$one, "x"]""")) {
+            assertEquals(no, "not kept", ask("""{"changed": "Work/Plan", "changes": $no}""").optString("error"))
+        }
+        assertEquals(1, ask("""{"changes": "Work/Plan"}""").getJSONArray("changes").length())
+        // The newest 200 changes, and the newest 2000 that were left alone.
+        val many = (0 until 250).joinToString(",") { """{"start": $it, "was": "a", "now": "b", "own": false}""" }
+        ask("""{"changed": "Work/Plan", "changes": [$many]}""")
+        ask("""{"changes": "Work/Plan"}""").getJSONArray("changes").let { assertEquals(200 to 50, it.length() to it.getJSONObject(0).getInt("start")) }
+        for (n in 0 until 2001) Taught.left(phone).add("left $n")
+        ask("""{"left": {}}""").getJSONArray("left").let { assertEquals(2000 to "left 1", it.length() to it.getString(0)) }
+        // A word is one word, and not one that begins with a space.
+        for (no in listOf(" led", "tab\tbed", "x".repeat(41))) assertEquals(no, "not kept", ask(JSONObject().put("words", JSONObject().put("add", no)).toString()).optString("error"))
+        // Another laptop has other notes: what was changed in these is gone, and the writer's own lists are the person's.
+        Taught.forgetChanges(phone)
+        assertEquals(0, ask("""{"changes": "Work/Plan"}""").getJSONArray("changes").length())
+        assertEquals(1, ask("""{"words": {}}""").getJSONArray("words").length())
+        // An empty list is no file.
+        ask("""{"words": {"drop": "gooseberry"}}""")
+        assertTrue(!File(disk, "taught/words").exists())
+    }
+
     @Test fun `a note's properties are not on the page, and stay in the note`() {
         world()
         put("Plan", "---\ntags: work\n---\n\nOne.\n")

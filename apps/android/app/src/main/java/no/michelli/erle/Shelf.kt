@@ -331,6 +331,7 @@ object Shelf {
         settle(c)
         synchronized(this) {
             dir(c, "notes").listFiles()?.forEach { it.delete() }
+            Taught.forgetChanges(c)
             File(c.filesDir, "docs.json").delete()
             sheets.clear()
             seen.clear()
@@ -506,7 +507,7 @@ object Shelf {
         if (!told.optBoolean("same")) {
             val changed = told.optJSONObject("changed") ?: JSONObject()
             val now = if (told.has("documents")) HashMap() else HashMap(stamps)
-            told.optJSONArray("gone")?.let { gone -> for (i in 0 until gone.length()) now.remove(gone.getString(i)) }
+            told.optJSONArray("gone")?.let { gone -> for (i in 0 until gone.length()) gone.getString(i).let { now.remove(it); Taught.forget(c, it) } }
             for (name in changed.keys()) now[name] = changed.getLong(name)
             stamps = now
             there = stamps.map { (name, at) -> Entry(name, at) }
