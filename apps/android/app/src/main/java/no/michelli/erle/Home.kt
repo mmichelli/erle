@@ -75,7 +75,7 @@ class Home : AppCompatActivity() {
         if (b != null) return
         // The first time. Who writes here without a laptop is not asked for one each time.
         if (!Config.ready(this) && !Shelf.has(this)) startActivity(Intent(this, Setup::class.java))
-        else Shelf.last(this)?.takeIf { Shelf.has(this) && Shelf.sheet(this, it) != null }?.let { startActivity(Page.of(this, it)) }
+        else Shelf.last(this)?.takeIf { Shelf.has(this) && Shelf.sheet(this, it) != null }?.let { startActivity(Blood.open(this, it)) }
     }
 
     override fun onResume() {
@@ -228,7 +228,7 @@ class Home : AppCompatActivity() {
         fresh.text.clear()
         (fresh.parent as View).requestFocus()       // or the keyboard is up again on the way back
         if (row.new) Shelf.new(this, row.name) else Shelf.fetch(this, row.name)
-        startActivity(Page.of(this, row.name, asked.takeIf { row.line != null }, row.line))
+        startActivity(Blood.open(this, row.name, asked.takeIf { row.line != null }, row.line))
     }
 
     private val adapter = object : BaseAdapter() {

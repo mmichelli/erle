@@ -259,6 +259,16 @@ class Setup : AppCompatActivity() {
             setOnClickListener { press() }
         }
         rows.addView(float, wide())
+        // The page in Blood, while the one in Kotlin is still the one that opens. The app beside the real one always has it.
+        if (Blood.built(this) && !BuildConfig.BESIDE) rows.addView(SwitchCompat(this).apply {
+            text = "New page"
+            textSize = 18f
+            typeface = Look.hand(this@Setup)
+            setTextColor(Look.ink(this@Setup))
+            minHeight = dp(56f)
+            isChecked = Config.newPage(this@Setup)
+            setOnCheckedChangeListener { _, on -> Config.saveNewPage(this@Setup, on) }
+        }, wide())
         next = Look.label(TextView(this), 14f, Look.faint(this)).apply {
             minHeight = dp(48f)
             setOnClickListener { if (sent) appInfo() else turnOn() }

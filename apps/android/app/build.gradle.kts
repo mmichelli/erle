@@ -16,6 +16,8 @@ android {
         targetSdk = 35
         versionCode = major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
         versionName = "$major.$minor.$patch"
+        // Whether it is the app that stands beside the real one: there a note opens on the page in Blood.
+        buildConfigField("boolean", "BESIDE", "${project.hasProperty("beside")}")
     }
     // The key is not in the repository. Without it a release is built and not signed.
     val key = System.getenv("ERLE_KEYSTORE")
@@ -60,7 +62,17 @@ android {
     }
     // The cases that the other apps are tried on as well.
     sourceSets["test"].resources.srcDir("../../../crates/core/tests/cases")
+    // The page in Blood, if it was built: see the task below.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("page"))
 }
+
+// The page written in Blood is built by apps/blood/web/build.sh, which Gradle does not run: it needs Blood.
+// What it made is copied into the app. Without it the app is built all the same, and opens the page in Kotlin.
+val page = tasks.register<Copy>("page") {
+    from("../../blood/web/out") { include("index.html") }
+    into(layout.buildDirectory.dir("page/page"))
+}
+tasks.named("preBuild") { dependsOn(page) }
 
 // No networking library. A POST of some bytes with one header is what
 // HttpURLConnection has always done, and a dependency here would be a

@@ -39,6 +39,10 @@ object Config {
     fun hears(c: Context) = ready(c) || Ears.there(c)
 
     /** Whether the floating button is wanted. On once Android allows it, until it is hidden. */
+    /** Whether a note opens on the page written in Blood ([Blood]) and not on the one in Kotlin ([Page]). */
+    fun newPage(c: Context) = prefs(c).getBoolean("new page", false)
+    fun saveNewPage(c: Context, on: Boolean) = prefs(c).edit().putBoolean("new page", on).apply()
+
     fun floating(c: Context) = prefs(c).getBoolean("floating", true)
     fun saveFloating(c: Context, on: Boolean) = prefs(c).edit().putBoolean("floating", on).apply()
 
