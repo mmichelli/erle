@@ -17,6 +17,7 @@ Norwegian for wagtail, the small bird that walks along the path beside you.
 | What it promises (`spec/`: the service, the document, two places writing in one note, two computers with one folder, whose words they are, what is suggested, what is said while nothing can hear it, several people on one server, updates) | checked, broken on purpose, and tried on the real service |
 | The documents, the checker, the editor, undo, an assistant's tools (`crates/`) | in Rust, here |
 | The laptop app | Linux. Windows: an installer that asks nothing, with the service in it, built and tried on every push (`packaging/windows`), not signed. Mac: `apps/mac`, with the editor, built and tried on every push, not signed |
+| The desk of the one editor to come (`docs/blood.md`) | `crates/desk`: `erle-desk`, which alone has the key. Every line it answers is in `spec/desk-lines.txt`, tried on the real service, and what it promises is tried by killing it |
 | Two computers, one folder | a computer that is not the server follows it, both ways, every note (`docs/api.md`) |
 | The Android app | `apps/android`: the documents, the ring, a keyboard and a floating button. `native.sh` builds the part in Rust, before Gradle |
 

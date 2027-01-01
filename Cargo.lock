@@ -2209,6 +2209,7 @@ version = "0.1.4"
 dependencies = [
  "cpal",
  "erle-core",
+ "erle-desk",
  "erle-vault",
  "erle-writing",
  "gtk4",
@@ -2216,7 +2217,6 @@ dependencies = [
  "pango",
  "serde_json",
  "tempfile",
- "ureq",
 ]
 
 [[package]]
@@ -2227,6 +2227,20 @@ dependencies = [
  "regex",
  "serde_json",
  "subtle",
+]
+
+[[package]]
+name = "erle-desk"
+version = "0.1.4"
+dependencies = [
+ "axum",
+ "erle-core",
+ "erle-phone",
+ "erle-service",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]
