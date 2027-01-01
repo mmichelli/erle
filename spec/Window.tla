@@ -86,13 +86,16 @@ Hand ==
     /\ UNCHANGED <<service, sheet, disk, page, seen, caret, air, asking, voice, world, ghost, ids, cuts, troubles>>
 
 \* The desk does that change to what it has, writes it down, and answers how the text reads now.
-\* The window does the answer to its page, and does not make the page read as the answer does.
+\* If nothing was typed meanwhile, the page reads as the answer does. If something was, the page
+\* is left alone, and what is new elsewhere comes with the answer to the next hand: the window
+\* never has to put two texts together. That is the desk's work, and the service's.
 Take(r) ==
     /\ r \in asked
     /\ LET new == Merge(r.was, r.now, now)
+           still == page = r.now
        IN  /\ now' = new
            /\ disk' = [disk EXCEPT !.now = new]
-           /\ page' = Merge(r.now, new, page) /\ seen' = new /\ asked' = {}
+           /\ page' = (IF still THEN new ELSE page) /\ seen' = (IF still THEN new ELSE r.now) /\ asked' = {}
     /\ UNCHANGED <<service, base, sent, id, caret, air, asking, voice, world, ghost, ids, cuts, troubles>>
 
 \* The note was changed elsewhere, and the window is told. If it has something to hand first, the answer to that brings it.

@@ -184,7 +184,8 @@ UPDATE = [
 WINDOW = [
  ("the desk answers before it has written it down", "           /\\ disk' = [disk EXCEPT !.now = new]\n", "           /\\ disk' = disk\n", {"WrittenIsKept"}),
  ("the desk takes what the window sends over what it has", "LET new == Merge(r.was, r.now, now)", "LET new == r.now", {"NobodyOverwritten"}),
- ("an answer makes the page read as the answer does", "/\\ page' = Merge(r.now, new, page) /\\ seen' = new", "/\\ page' = new /\\ seen' = new", {"WrittenIsKept"}),
+ ("an answer is shown over what was typed meanwhile", "still == page = r.now", "still == TRUE", {"WrittenIsKept"}),
+ ("after an answer the window believes the desk has what was typed meanwhile", "seen' = (IF still THEN new ELSE r.now)", "seen' = (IF still THEN new ELSE page)", {"WrittenIsKept", "InTheEnd"}),
  ("news from elsewhere is shown over what was not handed yet", "Show == asked = {} /\\ page = seen /\\ page # now", "Show == asked = {} /\\ page # now", {"WrittenIsKept"}),
  ("the service writes what it was sent over what is there", "ELSE Merge(r.was, r.now, note)", "ELSE r.now", {"NobodyOverwritten"}),
  ("a change sent twice is done twice", "LET had == r.id \\in done", "LET had == FALSE", {"CutStaysCut", "NobodyOverwritten"}),

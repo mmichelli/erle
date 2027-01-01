@@ -1,0 +1,21 @@
+[package]
+name = "erle-desk"
+description = "The desk of Erle's editor: a helper the window starts, spoken to in lines of JSON. It alone has the key."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erle-core = { path = "../core" }
+erle-phone = { path = "../phone" }
+ureq = { version = "3", default-features = false, features = ["json"] }
+serde_json = "1"
+
+[dev-dependencies]
+erle-service = { path = "../service" }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
+tempfile = "3"

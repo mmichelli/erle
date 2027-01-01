@@ -151,7 +151,7 @@ fn plain_label(text: &str, class: &str) -> gtk::Label {
 }
 
 /// Buttons beside each other, as many to a row as there is room for.
-fn rows(into: &gtk::Box, all: &[gtk::Button], room: i32) {
+pub fn rows(into: &gtk::Box, all: &[gtk::Button], room: i32) {
     let mut left = 0;
     let mut row: Option<gtk::Box> = None;
     for button in all {
@@ -456,12 +456,18 @@ impl Ui {
             return;
         }
         self.typing.set(false);
+        self.rest();
+        // A word that is pressed is asked about, also when the line was closed.
+        let closed = self.hushed.replace(false);
         self.looks(From::Cursor);
         self.check();
         let there = |start: usize, end: usize| (start..=end).contains(&place);
         let now = self.offered.borrow().clone().filter(|o| there(o.start, o.end));
         if let Some(now) = now {
             return self.open_which(now);
+        }
+        if closed {
+            self.hush();
         }
         if self.findings.borrow().iter().all(|o| !there(o.start, o.end)) && self.dotted().iter().any(|(start, end)| there(*start, *end)) {
             self.who_did(place);

@@ -31,8 +31,14 @@ pub fn sentence(code: &str) -> Option<&'static str> {
         "out of reach" => "Couldn't connect",
         "the key is not the server's" => "That key isn't right",
         "the server is an older Erle" => "The other computer needs a newer Erle",
+        // What the desk of the editor says itself.
+        "not kept" => "Couldn't keep that on this computer",
+        "listening" => "Already listening",
+        "not listening" => "Not listening",
+        "no microphone" => "To record, install pipewire, alsa-utils or ffmpeg",
+        "microphone" => "Couldn't open the microphone",
         // An app asked in a way that no app of this version does.
-        "after" | "change" | "length" | "marks" | "name and was" | "now" | "patch" | "text" | "text, marks and note" | "was and now" => "Erle didn't understand that",
+        "after" | "change" | "length" | "marks" | "name and was" | "now" | "once" | "patch" | "text" | "text, marks and note" | "was and now" => "Erle didn't understand that",
         _ => return None,
     })
 }
