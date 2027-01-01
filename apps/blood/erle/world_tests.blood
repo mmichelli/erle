@@ -62,6 +62,8 @@ fn bit(i: u8) -> u8 { 1u8 << i }
     seam: Seam
     page: str = ""
     caret: u64 = 0
+    /// A key since the last pause: the clock for the next one runs. A pause comes once after the last key, and not again.
+    fresh: bool = false
     /// The lines on their way, in the order they were sent.
     to_desk: Vec<str> = []
     to_window: Vec<str> = []
@@ -275,6 +277,7 @@ fn window_hears(mut w: World, fault: Fault) {
     if fault == .Trusts && !handed && unread && said(line, "text") is .Some(text) { w.seam.seen = text.clone() }
     if fault == .Parrot && ends && said(line, "text") is .Some(_) {
         w.page = with(w.page, SAID)
+        w.fresh = true
         w.seam.typed(w.page)
     }
 }
@@ -287,6 +290,7 @@ fn window_killed(mut w: World, fault: Fault) {
     w.seam = window(w.windows)
     w.page = ""
     w.caret = 0
+    w.fresh = false
     w.to_desk = []
     w.to_window = []
     recording_ends(mut w)

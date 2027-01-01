@@ -25,7 +25,8 @@ fn legal(m: Small, w: World, a: Does) -> bool {
         .Type(i) => i < m.typed && w.written & bit(i) == 0
         .CutHere(i) => w.cuts < m.cuts && has(w.page, i)
         .Move => m.speech && paras(w.page).len() > 1
-        .Pause | .Tick => true
+        .Pause => w.fresh
+        .Tick => true
         .Speak => m.speech && w.desk.up && ((w.seam.ear is .Off && !w.spoke) || w.seam.ear is .On(_))
         .DeskTakes => w.desk.up && !w.to_desk.is_empty()
         .WindowHears => !w.to_window.is_empty()
@@ -50,6 +51,7 @@ fn happens(m: Small, mut w: World, a: Does) {
             w.page = with(w.page, i)
             w.caret = w.page.len()
             w.written = w.written | bit(i)
+            w.fresh = true
             w.seam.typed(w.page)
         }
         .CutHere(i) => {
@@ -58,10 +60,14 @@ fn happens(m: Small, mut w: World, a: Does) {
             w.page = move new
             w.cut = w.cut | bit(i)
             w.cuts += 1
+            w.fresh = true
             w.seam.typed(w.page)
         }
         .Move => move_on(mut w)
-        .Pause => if f != .NoHand { obey(mut w, w.seam.paused(w.page), f) }
+        .Pause => {
+            w.fresh = false
+            if f != .NoHand { obey(mut w, w.seam.paused(w.page), f) }
+        }
         .Tick => if f != .NoNews { obey(mut w, w.seam.tick(w.page), f) }
         .Speak => speak(mut w, f)
         .DeskTakes => {
