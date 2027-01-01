@@ -164,6 +164,8 @@ row:selected .small {{ color: inherit; }}
 .foot {{ min-height: {BUTTON}px; }}
 .floatbar {{ background: {sheet}; border-radius: {PILL}px; padding: {JOINED}px; box-shadow: 0 6px 24px rgba(0,0,0,0.16), 0 0 0 1px {line}; }}
 .floatbar.foot {{ padding: {JOINED}px {JOINED}px {JOINED}px {APART}px; }}
+.floatbar.two {{ padding: {JOINED}px {INSIDE}px {INSIDE}px {INSIDE}px; border-radius: {ROUND}px; }}
+.floatbar.two .offer {{ padding: {button}px {INSIDE}px; }}
 .floatbar button {{ {press} min-height: {BUTTON}px; padding: 0 {APART}px; border-radius: {PILL}px; background: none; }}
 .floatbar button:hover {{ background: {line}; }}
 .floatbar button.on {{ background: {ink}; color: {sheet}; }}

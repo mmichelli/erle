@@ -28,6 +28,8 @@ pub enum Act {
     Who,
     /// What is worth remembering of the words that were put right.
     Learnt,
+    /// Put right everything that is sure.
+    FixAll,
     Accept,
     Dismiss,
     Files,
@@ -113,8 +115,9 @@ pub const ACTIONS: &[Action] = &[
     action(Act::Others, "Word: Other words", ["Shift+F7", "z o | Shift+F7", "Ctrl+c w | Shift+F7"], false),
     action(Act::Who, "Sentence: Say who did it", ["Ctrl+Shift+y", "g w", "Ctrl+c Ctrl+w"], false),
     action(Act::Learnt, "Document: Worth remembering", ["", "", ""], false),
+    action(Act::FixAll, "Document: Fix all", ["Ctrl+Alt+.", "g =", "Ctrl+c Ctrl+f"], false),
     action(Act::Accept, "Suggestion: Accept", ["Ctrl+.", "z =", "Alt+$"], false),
-    action(Act::Dismiss, "Suggestion: Dismiss", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
+    action(Act::Dismiss, "Suggestion: Keep what I wrote", ["Ctrl+Shift+. | Ctrl+> | Ctrl+:", "z g", "Ctrl+c Ctrl+k"], false),
     action(Act::NewDocument, "New document", ["Ctrl+n", "Ctrl+n", "Ctrl+x Ctrl+n"], false),
     action(Act::NewKind, "New template", ["", "", ""], false),
     action(Act::Whose, "Document: Count who wrote what", ["", "", ""], true),
@@ -290,7 +293,7 @@ mod tests {
 
     #[test]
     fn what_a_button_says_finds_what_it_does() {
-        for (says, act) in [("speak", Act::Speak), ("order", Act::Order), ("suggest", Act::Editor), ("files", Act::Files), ("other words", Act::Others)] {
+        for (says, act) in [("speak", Act::Speak), ("order", Act::Order), ("suggest", Act::Editor), ("files", Act::Files), ("other words", Act::Others), ("fix all", Act::FixAll)] {
             assert!(matching(says, true).iter().any(|a| a.act == act), "{says}");
         }
     }
