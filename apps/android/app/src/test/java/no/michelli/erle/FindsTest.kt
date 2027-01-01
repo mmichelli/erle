@@ -49,6 +49,14 @@ class FindsTest {
         assertEquals(finds, Finds.still("teh cat adn", "teh cat adn dog", finds.take(1)) + finds[1])
     }
 
+    @Test fun `what is asked about between two that were put right is still there`() {
+        val text = "Runing to the there shop becuase"
+        val (one, doubt, two) = Triple(Find(0, 6, "Runing", listOf("Running"), sure = true), Find(14, 19, "there", listOf("their")), Find(25, 32, "becuase", listOf("because"), sure = true))
+        val fixed = Finds.fixed(text, listOf(one, doubt, two))
+        assertEquals("Running to the there shop because", fixed.text)
+        assertEquals(listOf(doubt.copy(start = 15, end = 20)), Finds.after(text, fixed.words, listOf(one, doubt, two)))
+    }
+
     @Test fun `a paragraph stays where it is when the place it would go to is gone`() {
         val text = "One.\n\nTwo.\n\nThree."
         val find = Find(0, 4, "One.", listOf(), "Why", 12)

@@ -128,6 +128,12 @@ class Page : AppCompatActivity() {
     private val undone = ArrayDeque<Step>()
     private var settled = true
 
+    /** What was done last is a step by itself: what is typed next is another. */
+    private var apart = false
+
+    /** The keyboard is up, or there is one of its own. Without one nobody is writing, wherever the cursor is. */
+    private var keys = false
+
     /** How many things said here are not written out yet. */
     private var unheard = 0
     private var showing = false
@@ -144,6 +150,7 @@ class Page : AppCompatActivity() {
         name = intent.getStringExtra(NAME)!!
         ended = Recorder.told(name)
         find = intent.getStringExtra(FIND).takeIf { b == null }
+        resting = find != null      // it opens where that is, and not at a mistake
         setContentView(screen())
         onBackPressedDispatcher.addCallback(this, out)
         Shelf.opened(this, name)
@@ -337,6 +344,7 @@ class Page : AppCompatActivity() {
             before.clear()
             undone.clear()
             val at = paper.selectionStart
+            resting = resting && find != null
             if (left < unheard) before.addLast(Step(text, at, false))
             put(change)
             // The cursor goes on after what was said at it, so what is said next comes after that.
@@ -397,7 +405,7 @@ class Page : AppCompatActivity() {
     private fun slips() {
         val text = paper.text.toString()
         if (seen) overview.show(text)
-        val cursor = if (paper.hasFocus()) paper.selectionStart else -1
+        val cursor = if (paper.hasFocus() && (keys || !settled)) paper.selectionStart else -1
         val (known, kept) = Shelf.found(text) to Shelf.kept(this, name)
         // A line that was changed is not read yet. What was found in it stands until it is.
         val rows = Marks.rows(text)
@@ -407,7 +415,7 @@ class Page : AppCompatActivity() {
         finds = edits + slips.filterNot { slip -> edits.any { it.start < slip.end && slip.start < it.end } }
         val hidden = seen || ink.on || Recorder.hears(name)
         // Nobody is writing: what the first one is, and why, is shown without a press.
-        if (!hidden && !opened && !resting && cursor < 0 && other == null && lessons.isEmpty() && finds.any { it.wrong }) { opened = true; after = 0 }
+        if (!hidden && !opened && !resting && cursor < 0 && other == null && lessons.isEmpty()) byItself()?.let { opened = true; after = it }
         val next = when {
             hidden -> null
             other != null -> other
@@ -441,6 +449,17 @@ class Page : AppCompatActivity() {
         if (hidden) more = null
         says()
         place()
+    }
+
+    /** Where to begin when the card opens by itself: on the screen. Whoever was writing there is not taken away from it. */
+    private fun byItself(): Int? {
+        val wrong = finds.filter { it.wrong }.ifEmpty { return null }
+        val layout = paper.layout ?: return 0
+        fun line(y: Int) = layout.getLineForVertical(y - paper.totalPaddingTop)
+        val top = layout.getLineStart(line(scroll.scrollY))
+        if (!paper.hasFocus()) return top
+        val end = layout.getLineEnd(line(scroll.scrollY + scroll.height))
+        return top.takeIf { wrong.any { it.start in top until end } }
     }
 
     /** What the card was last made for, and whether it takes the whole width. */
@@ -502,6 +521,7 @@ class Page : AppCompatActivity() {
         if (to != null) paper.setSelection(to.coerceIn(0, paper.length()))
         ours = false
         accepting = false
+        apart = true
         edits = left
         offered = null
         // Sent by itself, before anything is typed: it is the editor's, and the rest is not.
@@ -543,6 +563,9 @@ class Page : AppCompatActivity() {
         hold()
         after = 0
         opened = true
+        // What is left between two that were put right has not gone: the first of it is asked about first.
+        slips = Finds.after(text, all.words, slips)
+        marked = all.text
         becomes(all.text, edits, false)
     }
 
@@ -720,8 +743,9 @@ class Page : AppCompatActivity() {
         if (!accepting) untouched = false
         if (!accepting && !ours) { opened = false; other = null; lessons = emptyList(); wrote = false; turn++ }
         undone.clear()
-        if (settled) { before.addLast(Step(was, at, accepting)); if (before.size > 100) before.removeFirst() }
+        if (settled || apart) { before.addLast(Step(was, at, accepting)); if (before.size > 100) before.removeFirst() }
         settled = false
+        apart = false
         back()
         Shelf.typed(this, name, shown, text, accepting)
         shown = text
@@ -906,7 +930,10 @@ class Page : AppCompatActivity() {
             addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(12f), dp(8f)) })
             // What nothing else takes is a press outside.
             setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN && (offered != null || lessons.isNotEmpty())) shut(); false }
-            Look.clear(this)
+            Look.clear(this) { up ->
+                val now = up || resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY
+                if (now != keys) { keys = now; soon() }
+            }
         }
     }
 }

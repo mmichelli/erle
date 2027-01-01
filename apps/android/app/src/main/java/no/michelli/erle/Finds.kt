@@ -265,6 +265,15 @@ object Finds {
         }.filter { stands(to, it) }
     }
 
+    /** Those of [finds] that still stand when each of [puts] was put in [text], one by one: what stands between two of them stays. */
+    fun after(text: String, puts: List<Put>, finds: List<Find>): List<Find> {
+        var now = text
+        return puts.sortedBy { it.start }.fold(finds) { left, put ->
+            val next = now.replaceRange(put.start, put.start + put.mine.length, put.right)
+            still(now, next, left.filter { it.end <= put.start || it.start >= put.start + put.mine.length }).also { now = next }
+        }
+    }
+
     /** Those of [finds] about [from] that are still about something in [to], however much was written since. */
     fun carried(from: String, to: String, finds: List<Find>): List<Find> {
         val near = still(from, to, finds)
