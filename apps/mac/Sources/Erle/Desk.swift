@@ -153,6 +153,8 @@ final class Desk: ObservableObject {
     /// Counts up when the caret moves.
     private var moves = 0
     private var checking = false, again = false
+    /// Whether what is left is going to be checked again, and how often that was in vain.
+    private var waiting = false, tries = 0
     @Published var reading = false
     /// Which model suggests, and where it is. None, and nothing is suggested or sent.
     @Published var model: String? {
@@ -488,7 +490,8 @@ final class Desk: ObservableObject {
 
     var part: Block? { open?.blocks.first { $0.id == selected } }
 
-    /// Check every part that reads otherwise than when it was last checked.
+    /// Check every part that reads otherwise than when it was last checked, and those the model had
+    /// not read then. What could not be checked is tried again at the next pause, or a little later.
     private func check() async {
         guard !checking else { again = true; return }
         checking = true
@@ -496,12 +499,31 @@ final class Desk: ObservableObject {
         repeat {
             again = false
             guard let service, let doc = open else { return }
-            for block in doc.blocks where !offering.knows(block) {
-                let all = await service.check(block.text)
+            for block in offering.unchecked {
+                let before = offering.unread(block)
+                guard let all = await service.check(block.text) else { break }
                 guard open?.name == doc.name else { break }
-                think { $0.checked(block, all.found, all.passives ?? []) }
+                let typed = all.typed ?? true
+                think { $0.checked(block, all.found, all.passives ?? [], typed: typed) }
+                // The model is still not there, so the others need not be asked about.
+                if before, !typed { break }
             }
         } while again
+        checkLater()
+    }
+
+    /// Check what is left after some seconds, and longer each time it is in vain.
+    private func checkLater() {
+        guard !offering.unchecked.isEmpty else { return tries = 0 }
+        guard !waiting else { return }
+        waiting = true
+        let wait = Offering.pause(tries)
+        tries += 1
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            self?.waiting = false
+            await self?.check()
+        }
     }
 
     /// Whether a part still reads as it did.
@@ -581,8 +603,7 @@ final class Desk: ObservableObject {
         panel = nil
         let name = open?.name
         await flush(leaving: false)
-        guard open?.name == name, stands(block) else { return }
-        let text = Offering.put(new, start, end, in: block.text)
+        guard open?.name == name, stands(block), let text = Offering.put(new, start, end, in: block.text) else { return }
         await change(["rework": ["id": block.id, "text": text, "kind": "by hand"]], was: block.text)
         // Once the field shows it. What is typed meanwhile is left alone.
         try? await Task.sleep(nanoseconds: 100_000_000)
@@ -591,7 +612,7 @@ final class Desk: ObservableObject {
     }
 
     /// The writer chose another word, or a sentence that says who did it.
-    func put(_ word: String, for place: Place, in block: Block) { Task { await put(word, place.start, place.end, in: block) } }
+    func put(_ new: Turned, in block: Block) { Task { await put(new.text, new.start, new.end, in: block) } }
     func put(_ who: Passive.Who, for passive: Passive, in block: Block) { Task { await put(who.text, passive.start, passive.end, in: block) } }
 
     /// The sentence with the name that was typed as the one who did it.

@@ -130,6 +130,9 @@ to reading; it has the keys below and not the rest of Vim's.
 | new document | Ctrl+N | Ctrl+N | C-x C-f |
 | next, previous document | Ctrl+PgDn, Ctrl+PgUp | `gt`, `gT` | C-x &lt;right&gt;, C-x &lt;left&gt; |
 
+On a Mac other words is ⇧⌘R, and the rest are as VS Code's with ⌘ for Ctrl. Selecting a word offers
+them on the line too. "Say who did it" and "Worth remembering" have no keys: they are in the menu and in Actions.
+
 In a field that is not the document only a few keys run: speak, order, the editor and all
 actions. Ctrl+Shift+P opens the bar in every habit, so nobody is locked out. Tests hold that no
 two actions share keys in a habit and none hides behind the start of another.

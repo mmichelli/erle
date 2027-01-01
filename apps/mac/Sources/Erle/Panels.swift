@@ -105,8 +105,8 @@ struct Opened: View {
                     VStack(alignment: .leading, spacing: Sys.joined) {
                         Text(sense.says).font(Sys.aside).foregroundStyle(Sys.soft)
                         HStack(spacing: Sys.apart) {
-                            ForEach(sense.offers, id: \.self) { word in
-                                Button(word) { desk.put(word, for: place, in: block) }.buttonStyle(Plain()).fixedSize().frame(height: Sys.button)
+                            ForEach(Array(sense.offers.enumerated()), id: \.offset) { at, word in
+                                Button(word) { desk.put(sense.put(at, for: place), in: block) }.buttonStyle(Plain()).fixedSize().frame(height: Sys.button)
                             }
                         }
                     }
