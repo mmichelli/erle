@@ -12,7 +12,7 @@ What was changed for Erle is in `window/`:
 - `files.blood`: the note is written after every pause (600 ms), when the window closes, and when the program is
   told to end. What another program wrote comes on the page within a second, and the caret stays where it was.
   Where both wrote, it asks, and until there is an answer nothing is written.
-- `disk.blood`: a note is written whole or not at all (beside it first, then moved in its place), and only if the
+- `disk.blood`: a note is written whole or not at all (beside it first, then moved in its place, with the rights it had), and only if the
   file still reads as it was last seen.
 - `desk.blood`, `look.blood`: Penpal's own list of texts is gone. One window is one note.
 - `note_tests.blood`: the tests of all this.
@@ -33,3 +33,8 @@ The checker, the fonts and the rules are not built here. They are taken from a b
     P=~/code/easy-to-mix-up/app/out/penpal
     ERLE_NOTE_SHARE=$P/share/penpal ERLE_NOTE_CHECKER=$P/bin/penpal-checker \
     ERLE_NOTE_STATE=/tmp/erle-note-state ~/.cache/erle-blood-target/bin/erle-note ~/Notes/Boat.md
+
+## Measuring
+
+`try/key-to-frame.py` reads a `WAYLAND_DEBUG=1` log of the program and says how long each key took to become a
+frame. `try/screen-reader.py` lists what a screen reader can see of the programs on a D-Bus session.

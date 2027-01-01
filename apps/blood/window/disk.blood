@@ -61,9 +61,24 @@ fn write_file(path: str, text: str, was: Option<str>, over: bool) -> Wrote needs
             _ => return .There
         }
     }
-    let bytes = std.bytes.of_str(text)
-    std.sys.Fs.write_durable(at, bytes.view_of(), .Ordered) catch { std.sys.IoError { .. } => return .Failed }
-    .Done
+    // A note that only its owner may read stays that way. 420 is rw-r--r--, and 511 all the rights there are.
+    let rights: u32 = if there { (std.sys.Fs.stat(at) catch { std.sys.IoError { .. } => return .Failed }).mode.to_u32() & 511 } else { 420 }
+    if put_whole(at, std.bytes.of_str(text).view_of(), rights) { .Done } else { .Failed }
+}
+
+/// The text goes beside the file first, is made sure of, and then takes its place in one step.
+fn put_whole(at: str, bytes: [u8], rights: u32) -> bool needs { std.sys.Fs } {
+    let beside = std.sys.AtomicFile.create(at, rights) catch { std.sys.IoError { .. } => return false }
+    let whole = try {
+        beside.write_all(bytes)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !whole {
+        std.sys.AtomicFile.abort(move beside)
+        return false
+    }
+    std.sys.AtomicFile.commit_durable(move beside, .Ordered) catch { std.sys.IoError { .. } => return false }
+    true
 }
 
 /// A file that must not be there yet gets the text. Nothing that is there is written over.
