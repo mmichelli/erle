@@ -13,7 +13,7 @@ State: **no** not started, **try** works in the try and has no test, **green** i
 
 | | What | Test | State |
 |---|---|---|---|
-| 1 | A note opens from the folder, and what is typed is written back through the desk | `WrittenIsKept` | try (the try writes the file itself) |
+| 1 | A note opens from the folder, and what is typed is written back through the desk | `WrittenIsKept` | green at the desk (`crates/desk/tests`); the window still writes the file itself |
 | 2 | What was written elsewhere comes on the page, around the caret | `NobodyOverwritten` | try |
 | 3 | Speaking into the note at the caret, kept until the service has heard it | `SaidIsKept`, `HeardOnce`, `SaidWhereAsked` | no |
 | 4 | The laptop out of reach: what is not sent yet, and that it says so | `InTheEnd` | no |
@@ -37,7 +37,7 @@ State: **no** not started, **try** works in the try and has no test, **green** i
 | | What | Test | State |
 |---|---|---|---|
 | L1 | The folder at the side: notes, folders, find or create | | no |
-| L2 | Templates; the notes that say how Erle behaves, with "Go back a version" | | no |
+| L2 | Templates; the notes that say how Erle behaves, with "Go back a version" | | no: the seam has no lines for these yet |
 | L3 | `erle-app say` from a key: said into whatever window is in front | | try (8 of 8 whole with `wtype`) |
 | L4 | Suggest for the whole note; moving paragraphs; Order mode | | no |
 | L5 | VS Code, Vim and Emacs keys, and the list of actions | | no |

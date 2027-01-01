@@ -56,15 +56,23 @@ against that one file, so they cannot drift apart.
 | Asked | Answer | What it is for |
 |---|---|---|
 | `{"check": text}` `{"turn": …}` `{"others": …}` `{"learnt": …}` | as `erle-phone` answers today | The same checking everywhere |
-| `{"notes": {}}` | `{"notes": [{"name", "changed"}], "templates": […]}` | The list. Asked again, only what changed |
+| `{"notes": {}}` | `{"notes": [{"name", "changed"}], "gone": […], "templates": […]}`, or `{"same": true}` | The list. The desk remembers what it told last, and asked again it tells only what changed. `{"notes": {"all": true}}` gives all of it |
 | `{"find": words}` | `{"found": [{"name", "line"}]}` | Find or create |
-| `{"read": name}` | `{"name", "text", "stamp"}` | One note |
+| `{"read": name}` | `{"name", "text", "stamp"}`. With `"later": true` it is what the desk keeps, while the service is away | One note |
 | `{"new": name, "template"?}` | the note, or `{"taken": true}` | A new one |
-| `{"write": name, "was", "now", "once"}` | `{"text", "stamp"}`: the note as it stands now, which may hold more than `now` | What was typed. Never whole over what somebody else wrote |
+| `{"write": name, "was", "now", "once"}` | `{"text", "stamp"}`: the note as the desk has it now, which may hold more than `now`. It is answered when it is on the desk's disk, before the service is asked, so `stamp` can be null. The same `once` again is taken once, and answered `"already": true` | What was typed. Never whole over what somebody else wrote |
 | `{"hear": "start", "name", "near"}` and `{"hear": "stop"}` | `{"level"}` while it listens; then the note as it stands now, `{"text", "stamp"}`, or `{"later": true}` | Speaking into the page. What was said comes back in the note and never by itself: a window that put the words in too would have them twice |
 | `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked |
-| `{"back": name}` | the note as it was one version ago | Versions |
-| `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words |
+| `{"back": name}` | the note after the service's own undo, which takes back what the AI editor or what was said did, never typing | Undo of what was not typed |
+| `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words: a value of more than 40 letters is refused |
+
+Every question has an `id`, and its answer has the same. Any line can be answered
+`{"error": <which>, "say": <a sentence to show>}`, and `{"away": true}` when the service is needed
+and not there.
+
+Not in the seam yet: going back a version of the notes that say how Erle behaves (the style sheet,
+the editor's brief, the templates; `/note/back`), and those notes themselves. The try's `back` was
+thought to be that, and is not.
 
 The desk talks to the service with the key, as `docs/api.md` says. The window itself has no key,
 opens no connection and writes no file in the notes folder.
@@ -73,7 +81,7 @@ The window never puts two texts together. After a pause it hands the desk how th
 how it reads, and goes on taking keys. If the page still reads as it was handed when the answer
 comes, the page becomes the answer. If something was typed meanwhile, the page is left alone and
 the next pause hands again. Putting two texts together is done once, in Rust, by the desk and the
-service (`merge.rs`). Every question has an `id`, and its answer has the same.
+service (`merge.rs`).
 
 ## What it promises
 
@@ -100,6 +108,14 @@ things, by the same names.
 
 Each promise has a second test that breaks the editor or the world on purpose, and the promise has
 to notice. A promise that cannot be broken by its own test is not tested.
+
+What the desk does that the model in `spec/Window.tla` leaves out, each with a test in
+`crates/desk/tests`: a note that waits for nothing is not on the desk's disk, and after a kill the
+desk knows it by the `was` it is handed; a write the service refuses for good (too big, a bad name)
+is dropped after it was answered for, and the window is told; where the service was away when
+speaking began and the paragraph was changed since, what was said goes last.
+
+Known gap: a desk that is killed while the microphone is open leaves the recorder running.
 
 What it does not promise: anything on the Mac, and a note that two people change in the same words
 at the same moment. There the service keeps both, one after the other, and a person chooses.
