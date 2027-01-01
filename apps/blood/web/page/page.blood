@@ -56,6 +56,17 @@ pub struct Page {
     /// What the page says of who wrote down what was last said, and for how many seconds more.
     wrote: str = ""
     wrote_for: u64 = 0
+    /// The numbers the editor asked for its own words, for what it left alone and for the changes in the note under.
+    words_id: u32 = 0
+    left_id: u32 = 0
+    fixes_id: u32 = 0
+    /// What the app said of a list before the editor had asked.
+    early_words: Option<str> = .None
+    early_left: Option<str> = .None
+    /// The editor has the note. The number it is given the app's list of changes under, and that it has heard it.
+    has_note: bool = false
+    fixes_out: u32 = 0
+    fixes_in: bool = false
     /// What is still to be heard by the editor.
     todo: Vec<web.HostEvent> = []
     /// Orders for the page and lines for the app, in the order they were given.
@@ -117,6 +128,7 @@ pub fn Page.begin(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
 /// The editor asks for something it kept.
 fn Page.get(mut p: Page, id: u32, key: str) {
     if key == "write.look" { p.look_id = id }
+    if p.asks_desk(id, key) { return }
     // The note is the desk's. The editor gets it when the desk has said how it reads.
     if !p.begun && key.starts_with("write.text.") {
         p.wants = id
@@ -147,6 +159,7 @@ fn Page.give(mut p: Page) {
 
 /// The editor keeps something.
 fn Page.set(mut p: Page, key: str, value: str) {
+    if p.tells_desk(key, value) { return }
     p.keep(key, value)
     if key == "write.look" {
         let part = value.split(" ")
@@ -196,7 +209,12 @@ fn Page.checked(mut p: Page, move done: erle.Checked) {
 fn Page.tell(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     let typed = event is .Port(port) && port.event == "typed"
     let opened = p.gave != 0 && event is .Storage(id, _) && id == p.gave
+    let fixes = p.fixes_out != 0 && event is .Storage(id, _) && id == p.fixes_out
     let dirty = mix.editor_hear(mut p.editor, move event, mut cmds)
+    if fixes {
+        p.fixes_out = 0
+        p.fixes_in = true
+    }
     if opened { p.opened() }
     if typed {
         // The text box has said how it reads: nothing is on its way any more. The editor takes what came as typing, and
@@ -218,6 +236,9 @@ fn Page.opened(mut p: Page) {
     if !p.editor.says.is_empty() { p.says("") }
     // The text box lays the note out first, and scrolls to the top: a moment later the word is brought into view.
     if p.go > 0 { p.out.timeout(GO, 80) }
+    // From here on what the editor changes is changed in the note, and it is given what was changed before.
+    p.has_note = true
+    p.want_changes()
     if p.editor.text != note { p.orders(p.seam.paused(p.editor.text)) }
 }
 
@@ -247,6 +268,7 @@ fn Page.orders(mut p: Page, move all: Vec<erle.Order>) {
             .Kept { key, value } => p.looks(key, value)
         }
     }
+    p.learn()
 }
 
 /// The desk's text comes on the page. Only what differs is put in, as if it was typed: the caret stays with its words,
@@ -352,6 +374,8 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
             p.find = find.clone()
             p.find_line = find_line.clone()
             p.seam = erle.Seam.open(name, seed)
+            // What the writer taught the editor is asked of the app first: their own words are to be here before anything is checked.
+            p.orders(p.seam.taught())
             p.orders(p.seam.started(p.text()))
             p.looked = 0
             for key in LOOKS { p.orders(p.seam.ask_kept(key)) }

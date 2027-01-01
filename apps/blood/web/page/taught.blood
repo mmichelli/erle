@@ -1,0 +1,83 @@
+/// What Penpal's editor keeps in the browser, and the app keeps here: the writer's own words, what they left alone, and the
+/// changes in the note. The editor asks for each by a name and writes each down whole; `erle/taught.blood` makes lines of
+/// that, and the app answers them from its own files. Nothing of it is the page's to keep. As in the laptop's window
+/// (`window/kept.blood`).
+namespace page
+
+fn list_of(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for one in text.split("\n") { if !one.is_empty() { out.push(one.clone()) } }
+    move out
+}
+
+/// The editor asks for something that the app keeps. The answer comes when the app has said.
+fn Page.asks_desk(mut p: Page, id: u32, key: str) -> bool {
+    if key == "write.words" {
+        p.words_id = id
+        if std.mem.replace(mut p.early_words, .None) is .Some(text) { p.todo.push(.Storage(id, move text)) }
+    } else if key == "write.kept" {
+        p.left_id = id
+        if std.mem.replace(mut p.early_left, .None) is .Some(text) { p.todo.push(.Storage(id, move text)) }
+    } else if key.starts_with("write.fixes.") {
+        p.fixes_id = id
+        p.want_changes()
+    } else { return false }
+    true
+}
+
+/// The editor has the note, and has asked what was changed in it: the seam is told that it wants the app's list.
+fn Page.want_changes(mut p: Page) {
+    if !p.has_note || p.fixes_id == 0 { return }
+    p.seam.wants_changes()
+    p.learn()
+}
+
+/// The editor writes something down. True when that is the app's to keep.
+fn Page.tells_desk(mut p: Page, key: str, value: str) -> bool {
+    if key == "write.words" {
+        p.orders(p.seam.own(.Words, list_of(value)))
+    } else if key == "write.kept" {
+        p.orders(p.seam.own(.Left, list_of(value)))
+    } else if key.starts_with("write.fixes.") {
+        // What the editor wrote down before it was given the app's list is the empty list of a text just opened, and
+        // would take the app's away.
+        if p.fixes_in && key == "write.fixes.${p.editor.note}" { p.orders(p.seam.changes(value)) }
+    } else { return false }
+    true
+}
+
+/// What the app said of what the writer taught is the editor's to have.
+fn Page.learn(mut p: Page) {
+    for one in p.seam.learnt() {
+        match one {
+            .List { list, all } => p.taught(list, all.clone())
+            .Changes(kept) => if p.fixes_id != 0 {
+                p.fixes_out = p.fixes_id
+                p.todo.push(.Storage(p.fixes_id, kept.clone()))
+            }
+        }
+    }
+}
+
+/// One of the writer's lists, as the app has it.
+fn Page.taught(mut p: Page, list: erle.List, all: Vec<str>) {
+    let text = std.text.join(all, "\n")
+    let id = if list == .Words { p.words_id } else { p.left_id }
+    if id == 0 {
+        if list == .Words { p.early_words = .Some(move text) } else { p.early_left = .Some(move text) }
+        return
+    }
+    p.todo.push(.Storage(id, move text))
+    // The editor tells its checker the writer's own words when the checker's rules come. These came after that.
+    if list == .Words && told_rules(p.editor) { p.checked(p.checking.ask(own_sheet(all), p.editor)) }
+}
+
+/// The checker has its rules, and so has been told the writer's own words already.
+fn told_rules(s: mix.Editor) -> bool { s.help == .Rules || s.help == .On || s.help == .Part || s.help == .Slow || s.help == .Small }
+
+/// The writer's own words as Penpal's editor tells them to its checker.
+fn own_sheet(all: Vec<str>) -> str {
+    let sheet = "names\n"
+    for w in all { sheet.push("$w = $w\n") }
+    move sheet
+}
