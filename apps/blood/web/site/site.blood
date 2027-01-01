@@ -1,0 +1,82 @@
+/// Makes the page from Penpal's parts and Erle's own: `./out/build` in the folder that `build.sh` puts together.
+/// Penpal's `site/site.blood`, without the word finder, and with the words and drawings that Erle has itself.
+namespace site
+
+fn curly(text: str) -> str { text.replace("'", "’") }
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(path)? }
+
+fn base64(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    std.enc.base64_str(bytes.view_of(), .Standard)
+}
+
+struct Page { file: str, name: str, title: str, about: str, style: Vec<str>, hooks: Vec<str>, reach: str, state: str, html: str }
+
+fn write_page(p: Page) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let style = ""
+    for one in p.style { style.push(read("site/$one")?) }
+    style = style.replace("{{inter-400}}", base64("fonts/inter-400.woff2")?).replace("{{inter-600}}", base64("fonts/inter-600.woff2")?)
+        .replace("{{space-grotesk-700}}", base64("fonts/space-grotesk-700.woff2")?)
+    let hooks = ""
+    for one in p.hooks { hooks.push(read("site/$one")?) }
+    let page = read("site/page.html")?
+        .replace("{{title}}", p.title).replace("{{description}}", p.about).replace("{{style}}", style).replace("{{reach}}", p.reach)
+        .replace("{{name}}", p.name).replace("{{state}}", web.SafeHtml.escaped(p.state).into_str())
+        .replace("{{hooks}}", hooks).replace("{{runtime}}", read("vendor/blood-web/blood-dom.min.js")?)
+        .replace("{{wasm}}", base64("out/${p.name}.wasm")?).replace("{{html}}", p.html)
+    std.sys.Fs.write_atomic("out/${p.file}", std.bytes.of_str(page).view_of())?
+    std.sys.Stdio.write_out("${p.file}: ${page.len()} bytes\n")?
+}
+
+/// What the words mean, as the editor is given it: word, meaning, drawing and example with tabs between, and an empty line
+/// between two groups. Erle's own list (`crates/writing/src/meanings.txt`) has the group first, and the drawing last.
+pub fn pictures(meanings: str) -> str {
+    let out = ""
+    let group = ""
+    for line in meanings.split("\n") {
+        let part = line.split("\t")
+        if part.len() < 5 { continue }
+        if !out.is_empty() && part[0] != group { out.push("\n") }
+        group = part[0].clone()
+        let svg = part[4].trim().replace("<svg ", "<svg aria-hidden=\"true\" ")
+        out.push("${curly(part[1])}\t${curly(part[2])}\t$svg\t${curly(part[3])}\n")
+    }
+    out.push("\n")
+    move out
+}
+
+fn build() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let start = "${read("checker/rules.txt")?}\n---\n${pictures(read("meanings.txt")?)}"
+    let w = web.View.new<mix.EditorMsg>()
+    mix.editor_draw(mix.Editor.open(start), mut w)
+    write_page(Page {
+        file: "index.html", name: "page", title: "Erle"
+        about: "A note of Erle's."
+        style: ["base.css", "editor.css", "erle.css"], hooks: ["voice.js", "write.js", "desk.js"]
+        reach: "connect-src data:; img-src data:"
+        state: move start, html: w.render_html(.Resumable)
+    })?
+}
+
+fn stop(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        build() catch {
+            std.sys.IoError { .. } => return stop("cannot read or write a file: run build.sh")
+            std.Malformed { .. } => return stop("a file is not good text")
+        }
+    }
+    0
+}
+
+test "Erle's words and drawings are given to the editor as Penpal's are" {
+    let told = pictures("0\tto\ttowards it\tI'm going to the shop.\t<svg viewBox=\"0 0 52 52\"><path d=\"M4 26h24\"/></svg>\n0\ttwo\tthe number 2\tI have two cats.\t<svg viewBox=\"0 0 52 52\"></svg>\n1\tthere\tin that place\tIt is over there.\t<svg viewBox=\"0 0 52 52\"></svg>\n")
+    let e = mix.Editor.open("\n---\n$told")
+    assert e.pictures.len() == 3 && e.pictures[0].word == "to" && e.pictures[0].example == "I’m going to the shop."
+    assert e.pictures[0].svg.starts_with("<svg aria-hidden=\"true\" viewBox") && e.pictures[0].group == e.pictures[1].group && e.pictures[1].group != e.pictures[2].group
+}

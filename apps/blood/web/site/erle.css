@@ -1,0 +1,22 @@
+/* Erle's colours on Penpal's page: its dark blue, in light and in dark. Every colour here is one of
+   design/tokens.css, and this is the only file that says a colour of Erle's. Nothing else is restyled. */
+:root {
+  --ground: light-dark(#F5F6F3, #12161E);
+  --paper: light-dark(#FFFFFF, #1A2030);
+  --card: light-dark(#FFFFFF, #232B3D);
+  --ink: light-dark(#18233A, #EEF1F6);
+  --soft: light-dark(#5A6577, #A3ADBE);
+  --line: light-dark(#DCE1E6, #2B3446);
+  --edge: light-dark(#858D9B, #6B7382);
+  --rose: light-dark(#2F63B0, #8FB1EA);
+  --spelling: light-dark(#A8201A, #F2705C);
+  --grammar: light-dark(#BC7C00, #F0CB6A);
+  --marks: light-dark(#6B4BB8, #B49AF5);
+  --ask: light-dark(#2F63B0, #8FB1EA);
+}
+/* What is chosen, and the shadow under what floats. */
+[aria-pressed=true], [aria-current=true] { background: light-dark(#D5E0F0, #2C405F) !important; }
+.panel, .find, .help, #toast, #state { box-shadow: 0 10px 32px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
+#near { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
+@media (max-width: 760px) { #checks { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); } }
+#text::selection { background: light-dark(#D5E0F0, #2C405F); }

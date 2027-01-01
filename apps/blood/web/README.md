@@ -1,0 +1,72 @@
+# The page for the phone
+
+Penpal's editor as one web page, with Erle's seam in it. The Android app shows it in a WebView (`apps/android`,
+`Blood.kt`), and answers its lines (`Lines.kt`). It is step 2 of [docs/blood.md](../../../docs/blood.md).
+
+    ./build.sh          makes out/index.html (out/ is not in git; Gradle copies it into the app)
+    ./build.sh test     the tests of mix, erle, page and site
+
+Nothing is fetched. The build needs Blood 0.0.25 and blood-web where Penpal's own build leaves them on a machine
+(`~/.cache/easy-to-mix-up-blood/v/blood`, and the package cache under `~/.cache/blood`): it stops if they are not there.
+
+## What is in it
+
+| | |
+|---|---|
+| `../mix`, `../checker` | Penpal's editor and its rules, unchanged (see [../README.md](../README.md)) |
+| `../erle` | the seam; `checking.blood` turns what the editor asks its checker into Erle's lines and back |
+| `page/` | the two joined for a browser: what the editor would keep in the browser or ask a worker is asked of the app |
+| `site/` | Penpal's page, copied; `desk.js` and `erle.css` are Erle's |
+| `vendor/blood-web/` | blood-web's script for the browser, unchanged, with its licence |
+
+The words with their drawings are Erle's own list, `crates/writing/src/meanings.txt`, and the letters are
+`design/fonts`.
+
+## The bridge
+
+One function out and one in, and what goes through them is a line of `spec/desk-lines.txt`:
+
+    window.erle.line(line)     the page asks
+    window.erleSaid(line)      the app answers, with the same "id"
+
+The app also puts `window.erleNote = [seed, name]` in the page before it loads: the note's name, and a name no
+other page had, for `once`. `{"key": "back"}` said to the page is the phone's Back: it closes what is open, and
+when nothing is, the page hands over what was typed and closes itself (`window.close()`).
+
+The checker is not in the page. `check`, `turn`, `others` and `names` are lines, with numbers from 1000000000 up
+so that their answers are not taken for the seam's. A line of the note is asked about once.
+
+The browser keeps nothing: no storage, no worker, no cache, no request. The note is the desk's.
+
+## Copied from Penpal
+
+From `github.com/mmichelli/easy-to-mix-up`, `app/` at `e47cd5e` (the version [../README.md](../README.md) names):
+
+| File | Changed |
+|---|---|
+| `site/editor.css`, `site/voice.js` | nothing |
+| `vendor/blood-web/*` | nothing |
+| `site/base.css` | Inter is two files in Erle (400 and 600) where Penpal has one |
+| `site/page.html` | Penpal's name, sign, address and colour in the head are out |
+| `site/write.js` | see below |
+| `site/site.blood`, `site/package.blood` | only the editor's page is built, with Erle's words, letters and scripts |
+
+`write.js`, 92 lines differ:
+
+- the lines that register Penpal's offline worker, move an old address, and ask the browser to keep its storage are out;
+- the checker worker, and the fetched list of other words, are out (67 lines): the `engine` hook is one line, `window.erle.line(data)`;
+- `const app = null` where Penpal looks for its own Android app;
+- where the text box is ready it calls `desk()` (in `desk.js`) where Penpal tidied the browser's list of texts.
+
+To take a newer Penpal: copy the files again, make these changes again, run the tests.
+
+## The colours
+
+`site/erle.css` is the only file with a colour of Erle's: the names Penpal's sheet gives its colours, with Erle's
+values, light and dark. `build.sh` stops if a colour there is not in `design/tokens.css`. Nothing else is restyled.
+
+## Not here yet
+
+Said in [spec/parity.md](../../../spec/parity.md). In short: Penpal's own list of texts, files and printing are
+closed (the button for texts goes back to Erle's notes); the writer's own words and what was chosen to be left alone
+last only as long as the page is open; there is no button for speaking or for the AI editor, though the seam has both.

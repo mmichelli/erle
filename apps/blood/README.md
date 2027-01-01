@@ -20,6 +20,9 @@ folder and can be slow.
     only when nothing is unhanded, and hands again to a desk that was killed: the rule is `spec/Window.tla`'s,
     with the same names), speaking at the caret, the AI editor that only offers, what is kept, and one thing
     open at a time.
+  - `checking.blood`: for a screen with no checker of its own. What Penpal's editor asks its checker becomes
+    Erle's lines (`check`, `turn`, `others`, `names`), and the answers become what the editor reads. The phone's
+    page uses it; the window has its checker beside it.
   - `lines.blood`: the lines as they are written and read. `text.blood`: where two texts differ, and the
     paragraph the caret is in.
   - `world_tests.blood`: a small world around the seam, with a desk that is slow, away, answers late or is
@@ -36,6 +39,7 @@ folder and can be slow.
   - `note_tests.blood`: the same promises on the window itself, against a toy desk.
   - `desk.blood`, `look.blood`, `panels.blood`: Penpal's window, without its list of texts and without its
     files. One window is one note.
+- `web/`: the same editor as one web page, for the phone: see [web/README.md](web/README.md).
 - `try/`: what tries the real program. `desk-stand-in.py`, and `stand-in-lines.py`, which holds it to
   `spec/desk-lines.txt` for the lines that need nothing behind the desk; `hidden.sh`, a desktop nobody sees (sway without a
   screen, a home of its own, never the NVIDIA card); `window-test.sh`; `speed.sh`; `key-to-frame.py`, which

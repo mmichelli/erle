@@ -1,0 +1,14 @@
+/// Erle's page for the phone: Penpal's editor as a small program for the browser, with Erle's seam in it. It reaches nothing:
+/// the note, the checking and what is kept are asked of the app, a line at a time.
+Package {
+    name: "page"
+    src: "."
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web", rev: "0cad9e775519704e4b986a0b8c9a15ffa6078bd4", path: "pkg/web" }, caps: [] }
+        Dep { name: "mix", caps: [] }
+        Dep { name: "erle", caps: [] }
+    ]
+    ffi: Ffi { symbols: ["bw_*"] }
+}

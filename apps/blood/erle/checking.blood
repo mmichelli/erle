@@ -1,0 +1,357 @@
+/// The checker, asked in lines. Penpal's editor asks its checker in short texts of its own (`mix/editor.blood`: "rules",
+/// "all", "passive", "turn", "others", "names"), one line of the note at a time, and reads the answers the same way.
+/// Erle has one checker for every screen, asked in lines of JSON (`spec/desk-lines.txt`: `check`, `turn`, `others`,
+/// `names`). This stands between the two. It reaches nothing: it is given what the editor asks and what the desk says.
+///
+/// The desk's checker reads a line once, with all it has, and says in one answer what is wrong and where a sentence could
+/// say who did it. So a line is asked about once, and what was said of it answers the editor's three questions.
+namespace erle
+
+/// The numbers of these questions begin here, so that an answer is never taken for one of the seam's.
+pub const CHECKS: u64 = 1000000000
+
+const PART: str = "\u{1f}"
+const OFFER: str = "\u{1d}"
+const ONE: str = "\u{1e}"
+/// The word can be right: the editor shows those in another way.
+const DOUBT: str = "Are you sure?"
+/// So many lines are remembered. A note has fewer, and what was read long ago is asked again.
+const REMEMBERED: u64 = 2000
+
+/// A sentence that could say who did it: where it is, what to ask, who may have done it, and how it would read with each.
+struct Doing { start: u64, end: u64, asks: str, who: Vec<str>, new: Vec<str> }
+
+/// What the checker said of one line of the note, as the editor reads it.
+struct Read { text: str, found: str, passives: str, doings: Vec<Doing> }
+
+enum About {
+    Names
+    /// A line of the note.
+    Line(str)
+    /// Who did it, as it was typed, and the sentence it is about.
+    Turn { who: str, start: u64, end: u64, asks: str, near: str }
+    /// Other words for this one.
+    Others(str)
+}
+
+/// `waits` is what the editor asked and gets answered when this is.
+struct Question { id: u64, about: About, waits: Vec<str> }
+
+/// Something for the editor to hear: what it is, and what it says.
+@derive(Eq) pub struct Said { what: str, data: str }
+
+/// What comes of one thing asked or answered: lines for the desk, and things for the editor to hear.
+pub struct Checked { lines: Vec<str> = [], says: Vec<Said> = [] }
+
+pub struct Checking {
+    next: u64 = CHECKS
+    out: Vec<Question> = []
+    read: Vec<Read> = []
+}
+
+fn first_line(data: str) -> (str, str) {
+    let at = data.find("\n") catch { _ => return (data.clone(), "") }
+    (data[0..at].clone(), data[at + 1..data.len()].clone())
+}
+
+fn count(text: str) -> u64 { std.num.parse_u64(text) catch { _ => 0 } }
+
+/// How far each letter of a text is from its beginning as the editor counts, where an emoji is two. One more than there
+/// are letters, for the end. The checker counts letters.
+fn places(text: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let (i, far) = (0u64, 0u64)
+    out.push(0)
+    while i < text.len() {
+        let c = std.text.decode_char(text, i)
+        far += if c.c >= 0x10000 { 2 } else { 1 }
+        out.push(far)
+        i += c.len
+    }
+    move out
+}
+
+fn unit(at: Vec<u64>, letter: u64) -> u64 { at[std.num.min(letter, at.len() - 1)] }
+
+/// The letter that stands at a place of the editor's.
+fn letter(at: Vec<u64>, far: u64) -> u64 {
+    for i in 0..at.len() { if at[i] >= far { return i } }
+    at.len() - 1
+}
+
+fn Checked.say(mut c: Checked, what: str, data: str) { c.says.push(Said { what: what.clone(), data: data.clone() }) }
+
+/// One more line for the desk. `words` is what is asked, without its braces.
+fn Checking.line(mut c: Checking, move about: About, words: str, waits: Vec<str>, mut done: Checked) {
+    c.next += 1
+    done.lines.push("{\"id\": ${c.next}, $words}")
+    c.out.push(Question { id: c.next, about: move about, waits: waits.clone() })
+}
+
+fn Checking.known(c: Checking, text: str) -> Option<u64> {
+    for i in 0..c.read.len() { if c.read[i].text == text { return .Some(i) } }
+    .None
+}
+
+/// The line is not read yet. It is asked about once, and what the editor wanted to know waits for that.
+fn Checking.wait(mut c: Checking, text: str, data: str, mut done: Checked) {
+    for i in 0..c.out.len() {
+        if c.out[i].about is .Line(same) && same == text {
+            c.out[i].waits.push(data.clone())
+            return
+        }
+    }
+    c.line(.Line(text.clone()), "\"check\": ${q(text)}", [data.clone()], mut done)
+}
+
+/// The checker is there. Penpal's has two parts that come one after the other; this one is whole at once.
+pub fn Checking.begin(mut c: Checking) -> Checked {
+    let done = Checked {}
+    c.out = []
+    done.say("help", "rules")
+    done.say("help", "all")
+    move done
+}
+
+/// What Penpal's editor asks its checker. `e` is the editor that asks: the card for other words knows where its word stands.
+pub fn Checking.ask(mut c: Checking, data: str, e: mix.Editor) -> Checked {
+    let done = Checked {}
+    c.asked(data, e, mut done)
+    move done
+}
+
+fn Checking.asked(mut c: Checking, data: str, e: mix.Editor, mut done: Checked) {
+    let (what, rest) = first_line(data)
+    match what {
+        "again" => {
+            c.out = []
+            done.say("help", "rules")
+            done.say("help", "all")
+        }
+        // The words somebody taught it. What was found without them is old.
+        "names" => {
+            c.read = []
+            c.line(.Names, "\"names\": ${q(rest)}", [], mut done)
+        }
+        "rules" | "all" => {
+            let (head, text) = first_line(rest)
+            match c.known(text) {
+                .Some(i) => done.say("found", "$head\n${c.read[i].found}")
+                .None => c.wait(text, data, mut done)
+            }
+        }
+        "passive" => {
+            let (head, text) = first_line(rest)
+            match c.known(text) {
+                .Some(i) => done.say("passives", "$head\n${c.read[i].passives}")
+                .None => c.wait(text, data, mut done)
+            }
+        }
+        "turn" => {
+            let (place, more) = first_line(rest)
+            let (who, text) = first_line(more)
+            let .Some(i) = c.known(text) else {
+                c.wait(text, data, mut done)
+                return
+            }
+            let at = count(place)
+            for one in c.read[i].doings {
+                if at < one.start || at > one.end { continue }
+                let near = std.text.join(one.who, ONE)
+                let named = who.trim().clone()
+                // Nobody was written: the likeliest is shown.
+                let n: u64 = 0
+                while n < one.who.len() && !named.is_empty() && one.who[n] != named { n += 1 }
+                if n < one.who.len() {
+                    done.say("turned", "$who\n${turned(one.start, one.end, one.new[n], one.asks, near)}")
+                } else if named.is_empty() {
+                    done.say("turned", "$who\n${turned(one.start, one.end, "", one.asks, near)}")
+                } else {
+                    let letters = places(text)
+                    c.line(.Turn { who: who.clone(), start: one.start, end: one.end, asks: one.asks.clone(), near }, "\"turn\": ${q(text)}, \"at\": ${letter(letters, at)}, \"who\": ${q(named)}", [], mut done)
+                }
+                return
+            }
+            // A sentence that can't be turned round.
+            done.say("turned", "$who\n")
+        }
+        "others" => {
+            let word = rest.clone()
+            let (text, start, end) = (word.clone(), 0u64, places(word).len() - 1)
+            // The card is open: what stands before the word says which form of another one is right.
+            if e.others.line != mix.NONE && mix.small(e.others.was) == word {
+                for line in e.lines {
+                    if line.id != e.others.line { continue }
+                    let letters = places(line.text)
+                    text = line.text.clone()
+                    start = letter(letters, e.others.start)
+                    end = letter(letters, e.others.end)
+                }
+            }
+            c.line(.Others(word), "\"others\": ${q(text)}, \"start\": $start, \"end\": $end", [], mut done)
+        }
+        _ => {}
+    }
+}
+
+/// As Penpal's checker says it: where the sentence is, who it says did it, the new one, what to ask, the words that say it
+/// was done, and who may have done it.
+fn turned(start: u64, end: u64, new: str, asks: str, near: str) -> str { std.text.join(["$start", "$end", "", new.clone(), asks.clone(), "", near.clone()], PART) }
+
+fn texts(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out = Vec.new<str>()
+    if c.opt_field(key)? is .Some(list) {
+        let all = list
+        while all.next_elem()? is .Some(one) { out.push(one.as_str()?) }
+    }
+    move out
+}
+
+/// What the desk says of one line: `{"found": [...], "passives": [...]}`.
+fn read_line(text: str, line: str) -> Read fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(bytes.view_of())
+    let at = places(text)
+    let found = Vec.new<str>()
+    if c.opt_field("found")? is .Some(list) {
+        let all = list
+        while all.next_elem()? is .Some(one) {
+            let why = one.opt_str("why")? ?? ""
+            let kind = if why == DOUBT { "doubt" } else { one.opt_str("kind")? ?? "spelling" }
+            let sure = if one.opt_bool("sure")? ?? false { "sure" } else { "ask" }
+            let (start, end) = (unit(at, one.opt_u64("start")? ?? 0), unit(at, one.opt_u64("end")? ?? 0))
+            found.push(std.text.join(["$start", "$end", kind, sure, why, std.text.join(texts(one, "offers")?, OFFER)], PART))
+        }
+    }
+    let passives = Vec.new<str>()
+    let doings = Vec.new<Doing>()
+    if c.opt_field("passives")? is .Some(list) {
+        let all = list
+        while all.next_elem()? is .Some(one) {
+            let (start, end) = (unit(at, one.opt_u64("start")? ?? 0), unit(at, one.opt_u64("end")? ?? 0))
+            let said = Vec.new<u64>()
+            if one.opt_field("at")? is .Some(pair) {
+                let both = pair
+                while both.next_elem()? is .Some(place) { said.push(unit(at, place.as_u64()?)) }
+            }
+            if said.len() != 2 { continue }
+            passives.push("${said[0]} ${said[1]} $start $end")
+            let doing = Doing { start, end, asks: one.opt_str("asks")? ?? "", who: [], new: [] }
+            if one.opt_field("who")? is .Some(each) {
+                let people = each
+                while people.next_elem()? is .Some(who) {
+                    doing.who.push(who.opt_str("name")? ?? "")
+                    doing.new.push(who.opt_str("text")? ?? "")
+                }
+            }
+            doings.push(move doing)
+        }
+    }
+    Read { text: text.clone(), found: std.text.join(found, ONE), passives: std.text.join(passives, "\n"), doings: move doings }
+}
+
+/// Other words, as Penpal's list has them: a meaning is its kind, the words with commas between, and an example, with | between.
+fn read_others(line: str) -> str fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(bytes.view_of())
+    let senses = Vec.new<str>()
+    if c.opt_field("senses")? is .Some(list) {
+        let all = list
+        while all.next_elem()? is .Some(one) {
+            let offers = texts(one, "offers")?
+            if !offers.is_empty() { senses.push("word|${std.text.join(offers, ",")}|${(one.opt_str("says")? ?? "").replace("|", " ").replace("\t", " ")}") }
+        }
+    }
+    std.text.join(senses, "\t")
+}
+
+/// A line from the desk. One with a number that was not asked under is nobody's.
+pub fn Checking.heard(mut c: Checking, line: str, e: mix.Editor) -> Checked {
+    let done = Checked {}
+    let id = number_in(line, "id")
+    let at: u64 = 0
+    while at < c.out.len() && c.out[at].id != id { at += 1 }
+    if at == c.out.len() { return move done }
+    let asked = c.out.remove(at) catch { _ => return move done }
+    let failed = said(line, "error") is .Some(_)
+    match asked.about {
+        .Names => {}
+        .Line(text) => {
+            let read = read_line(text, line) catch { std.json.Bad { .. } => Read { text: "", found: "", passives: "", doings: [] } }
+            // The checker is gone, or said something that can't be read: the editor says so, and can ask again.
+            if failed || read.text != text {
+                done.say("help", "failed")
+                return move done
+            }
+            if c.read.len() >= REMEMBERED { c.read = [] }
+            c.read.push(move read)
+            for data in asked.waits { c.asked(data, e, mut done) }
+        }
+        .Turn { who, start, end, asks, near } => done.say("turned", "$who\n${turned(start, end, said(line, "text") ?? "", asks, near)}")
+        .Others(word) => {
+            let senses = if failed { "lost" } else { read_others(line) catch { std.json.Bad { .. } => "lost" } }
+            done.say("others", "$word\n$senses")
+        }
+    }
+    move done
+}
+
+/// Nothing is asked that was not answered: the tests wait for that.
+pub fn Checking.idle(c: Checking) -> bool { c.out.is_empty() }
+
+fn heard_all(mut c: Checking, answers: Vec<str>, e: mix.Editor) -> Vec<Said> {
+    let out = Vec.new<Said>()
+    for line in answers { for one in c.heard(line, e).says { out.push(Said { what: one.what.clone(), data: one.data.clone() }) } }
+    move out
+}
+
+test "a line of the note is asked about once, and the answer is for the rules, for all of it and for who did it" {
+    let (c, e) = (Checking {}, mix.Editor.open(""))
+    let first = c.ask("rules\n7 3 rules\nWe hold teh deals", e)
+    assert first.lines == ["{\"id\": ${CHECKS + 1}, \"check\": \"We hold teh deals\"}"] && first.says.is_empty()
+    // Asked again before the answer is there: no second line.
+    assert c.ask("all\n7 3 all\nWe hold teh deals", e).lines.is_empty()
+    let says = heard_all(mut c, ["{\"id\": ${CHECKS + 1}, \"found\": [{\"start\": 8, \"end\": 11, \"kind\": \"spelling\", \"why\": \"Spelling\", \"offers\": [\"the\", \"tea\", \"tech\"], \"sure\": false}], \"passives\": []}"], e)
+    let found = "8\u{1f}11\u{1f}spelling\u{1f}ask\u{1f}Spelling\u{1f}the\u{1d}tea\u{1d}tech"
+    assert says == [Said { what: "found", data: "7 3 rules\n$found" }, Said { what: "found", data: "7 3 all\n$found" }]
+    let again = c.ask("passive\n7 3\nWe hold teh deals", e)
+    assert again.lines.is_empty() && again.says == [Said { what: "passives", data: "7 3\n" }]
+    assert c.idle()
+}
+
+test "places are the editor's, where an emoji is two and the checker counts one" {
+    let (c, e) = (Checking {}, mix.Editor.open(""))
+    let _ = c.ask("rules\n1 1 rules\n🫐 teh blåbær was eaten.", e)
+    let says = heard_all(mut c, ["{\"id\": ${CHECKS + 1}, \"found\": [{\"start\": 2, \"end\": 5, \"kind\": \"grammar\", \"why\": \"Are you sure?\", \"offers\": [\"the\"], \"sure\": true}], \"passives\": [{\"start\": 0, \"end\": 22, \"at\": [13, 21], \"asks\": \"Who ate it?\", \"who\": [{\"name\": \"They\", \"text\": \"They ate it.\"}, {\"name\": \"We\", \"text\": \"We ate it.\"}]}]}"], e)
+    assert says == [Said { what: "found", data: "1 1 rules\n3\u{1f}6\u{1f}doubt\u{1f}sure\u{1f}Are you sure?\u{1f}the" }]
+    assert c.ask("passive\n1 1\n🫐 teh blåbær was eaten.", e).says == [Said { what: "passives", data: "1 1\n14 22 0 23" }]
+    // Who did it: nobody was written and the likeliest is shown, then one of those it names, and for anybody else the desk is asked.
+    assert c.ask("turn\n15\n\n🫐 teh blåbær was eaten.", e).says == [Said { what: "turned", data: "\n0\u{1f}23\u{1f}\u{1f}They ate it.\u{1f}Who ate it?\u{1f}\u{1f}They\u{1e}We" }]
+    assert c.ask("turn\n15\nWe\n🫐 teh blåbær was eaten.", e).says == [Said { what: "turned", data: "We\n0\u{1f}23\u{1f}\u{1f}We ate it.\u{1f}Who ate it?\u{1f}\u{1f}They\u{1e}We" }]
+    let tom = c.ask("turn\n15\nTom\n🫐 teh blåbær was eaten.", e)
+    assert tom.lines == ["{\"id\": ${CHECKS + 2}, \"turn\": \"🫐 teh blåbær was eaten.\", \"at\": 14, \"who\": \"Tom\"}"]
+    assert heard_all(mut c, ["{\"id\": ${CHECKS + 2}, \"start\": 0, \"end\": 22, \"text\": \"Tom ate it.\"}"], e) == [Said { what: "turned", data: "Tom\n0\u{1f}23\u{1f}\u{1f}Tom ate it.\u{1f}Who ate it?\u{1f}\u{1f}They\u{1e}We" }]
+}
+
+test "other words, and the words somebody taught it" {
+    let (c, e) = (Checking {}, mix.Editor.open(""))
+    assert c.ask("others\nable", e).lines == ["{\"id\": ${CHECKS + 1}, \"others\": \"able\", \"start\": 0, \"end\": 4}"]
+    let says = heard_all(mut c, ["{\"id\": ${CHECKS + 1}, \"senses\": [{\"says\": \"able teachers\", \"offers\": [\"capable\", \"competent\"], \"puts\": []}]}"], e)
+    assert says == [Said { what: "others", data: "able\nword|capable,competent|able teachers" }]
+    let _ = c.ask("others\nteh", e)
+    assert heard_all(mut c, ["{\"id\": ${CHECKS + 2}, \"senses\": []}"], e) == [Said { what: "others", data: "teh\n" }]
+    // What was read before a word was taught is read again.
+    let _ = c.ask("rules\n1 1 rules\nI met ingred", e)
+    let _ = heard_all(mut c, ["{\"id\": ${CHECKS + 3}, \"found\": [], \"passives\": []}"], e)
+    assert c.ask("names\ningred = Ingrid\n", e).lines == ["{\"id\": ${CHECKS + 4}, \"names\": \"ingred = Ingrid\\n\"}"]
+    assert c.ask("rules\n1 1 rules\nI met ingred", e).lines.len() == 1
+}
+
+test "a checker that is gone is said to be, and can be asked again" {
+    let (c, e) = (Checking {}, mix.Editor.open(""))
+    let _ = c.ask("rules\n1 1 rules\nOne.", e)
+    assert heard_all(mut c, ["{\"id\": ${CHECKS + 1}, \"error\": \"checker\", \"say\": \"The checker stopped\"}"], e) == [Said { what: "help", data: "failed" }]
+    assert heard_all(mut c, ["{\"id\": ${CHECKS + 1}, \"found\": [], \"passives\": []}", "no line at all", "{\"id\": 3}"], e).is_empty()
+    assert c.ask("again", e).says == [Said { what: "help", data: "rules" }, Said { what: "help", data: "all" }]
+    assert c.ask("rules\n1 1 rules\nOne.", e).lines.len() == 1
+}

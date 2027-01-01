@@ -1,0 +1,174 @@
+/// The page with a text box and an app that are only told and asked here: what the page would do is done by hand.
+namespace page
+
+struct World {
+    page: Page
+    /// The text box.
+    box: str = ""
+    /// Every line the app was given, and the orders for the text box that it did not obey yet.
+    lines: Vec<str> = []
+    orders: Vec<str> = []
+    /// The editor's own clock that runs, and whether the page was told to close.
+    clock: u32 = 0
+    left: bool = false
+    /// Something was to be kept in the browser.
+    stored: bool = false
+}
+
+fn World.obey(mut w: World, cmds: web.Cmds<mix.EditorMsg>) {
+    for one in cmds.host {
+        let data = std.text.from_utf8_lossy(one.payload)
+        let (first, rest) = first_line(data)
+        match one.kind {
+            web.CMD_STORAGE_GET | web.CMD_STORAGE_SET => w.stored = true
+            web.CMD_TIMEOUT => if one.req_id != TICK && one.req_id != BEGIN { w.clock = one.req_id }
+            web.CMD_PORT => if first == "engine" { w.lines.push(rest) } else if first == "text" {
+                let (order, more) = first_line(rest)
+                if order == "leave" { w.left = true }
+                if order == "is" { w.box = first_line(more).1 }
+                if order == "put" { w.orders.push(more) }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn World.hear(mut w: World, move event: web.HostEvent) {
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    let _ = page_hear(mut w.page, move event, mut cmds)
+    w.obey(cmds)
+}
+
+fn World.port(mut w: World, event: str, data: str) { w.hear(.Port(web.PortEvent { id: "text", event: event.clone(), data: data.clone() })) }
+
+fn World.press(mut w: World, msg: mix.EditorMsg) {
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    let _ = page_on(mut w.page, msg, web.Event.empty(), mut cmds)
+    w.obey(cmds)
+}
+
+/// The text box does what it was ordered to, and says how it reads then.
+fn World.put(mut w: World) {
+    for one in std.mem.replace(mut w.orders, []) {
+        let (start, a) = first_line(one)
+        let (end, b) = first_line(a)
+        let (_moves, new) = first_line(b)
+        let (from, to) = (mix.byte_at(w.box, number(start, 0)), mix.byte_at(w.box, number(end, 0)))
+        w.box = "${w.box[0..from]}$new${w.box[to..w.box.len()]}"
+        w.port("typed", "${mix.units(w.box)}\n${w.box}")
+    }
+}
+
+/// Somebody writes, and then stops for a moment.
+fn World.write(mut w: World, text: str) {
+    w.box = text.clone()
+    w.port("typed", "${mix.units(text)}\n$text")
+}
+
+fn World.pause(mut w: World) { w.hear(.Timeout(w.clock)) }
+
+fn World.last(w: World) -> str { if w.lines.is_empty() { "" } else { w.lines[w.lines.len() - 1].clone() } }
+
+/// A page for the note "Plan", which the desk says reads so.
+fn opened(text: str) -> World {
+    let w = World { page: Page.open("") }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    w.page.begin(mut cmds)
+    w.obey(cmds)
+    w.port("note", "seed\nPlan")
+    w.hear(.Timeout(BEGIN))
+    w.port("desk", "{\"id\": 1, \"name\": \"Plan\", \"text\": ${erle.q(text)}, \"stamp\": null}")
+    move w
+}
+
+test "the note is on the page when the desk has said how it reads, and not before" {
+    let w = World { page: Page.open("") }
+    let cmds = web.Cmds.new<mix.EditorMsg>()
+    w.page.begin(mut cmds)
+    w.obey(cmds)
+    w.hear(.Timeout(BEGIN))
+    // The checker is told which words are the writer's own: none yet. Nothing else is asked before the note is known.
+    assert !w.page.begun && w.lines == ["{\"id\": ${erle.CHECKS + 1}, \"names\": \"\"}"]
+    w.port("note", "seed\nWork/Plan")
+    assert w.lines[1] == "{\"id\": 1, \"read\": \"Work/Plan\"}"
+    // The desk is away: it is asked again, and the page waits.
+    w.port("desk", "{\"id\": 1, \"away\": true}")
+    assert !w.page.begun
+    w.hear(.Timeout(TICK))
+    assert w.last() == "{\"id\": 7, \"read\": \"Work/Plan\"}"
+    w.port("desk", "{\"id\": 7, \"name\": \"Work/Plan\", \"text\": \"One.\\n\\nBlåbær 🫐\\n\", \"stamp\": 12}")
+    assert w.page.begun && w.box == "One.\n\nBlåbær 🫐\n" && w.page.editor.text == w.box
+    // Nothing was typed, so nothing is handed back.
+    w.hear(.Timeout(TICK))
+    assert w.last() == "{\"id\": 8, \"read\": \"Work/Plan\"}"
+}
+
+test "what is typed is handed to the desk after a pause, and nothing is kept in the browser" {
+    let w = opened("One.\n")
+    w.write("One.\nTwo")
+    w.pause()
+    assert w.last() == "{\"id\": 7, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\nTwo\", \"once\": \"typed-seed-1\"}"
+    w.port("desk", "{\"id\": 7, \"text\": \"One.\\nTwo\", \"stamp\": null}")
+    assert w.page.seam.kept(w.page.text()) && w.orders.is_empty()
+    assert !w.stored
+}
+
+test "what was written elsewhere comes into the text box as if it was typed, and is not handed back before it is there" {
+    let w = opened("One.\n\nTwo.\n")
+    w.hear(.Timeout(TICK))
+    w.port("desk", "{\"id\": 7, \"name\": \"Plan\", \"text\": \"One.\\n\\nTwo.\\n\\nThree, on the laptop.\\n\", \"stamp\": 3}")
+    assert w.orders == ["11\n11\n11 11 23\n\nThree, on the laptop.\n"]
+    // The text box has not done it yet, and a second goes by.
+    let before = w.lines.len()
+    w.page.seam.still = true
+    w.hear(.Timeout(TICK))
+    for i in before..w.lines.len() { assert !w.lines[i].contains("\"write\"") }
+    w.put()
+    assert w.box == "One.\n\nTwo.\n\nThree, on the laptop.\n" && w.page.editor.text == w.box
+    w.pause()
+    for i in before..w.lines.len() { assert !w.lines[i].contains("\"write\"") }
+}
+
+test "the checker is the app's: a line of the note is asked about in a line, and the marks are the editor's" {
+    let w = opened("We hold teh deals")
+    assert w.last() == "{\"id\": ${erle.CHECKS + 2}, \"check\": \"We hold teh deals\"}"
+    w.port("desk", "{\"id\": ${erle.CHECKS + 2}, \"found\": [{\"start\": 8, \"end\": 11, \"kind\": \"spelling\", \"why\": \"Spelling\", \"offers\": [\"the\", \"tea\", \"tech\"], \"sure\": false}], \"passives\": []}")
+    assert w.page.editor.lines.len() == 1
+    assert w.page.editor.lines[0].found.len() == 1
+    assert w.page.editor.lines[0].found[0].offers[0] == "the"
+    assert w.page.editor.lines[0].read == mix.ALL
+    // The words that are the writer's own were told before anything was checked.
+    assert w.lines.contains("{\"id\": ${erle.CHECKS + 1}, \"names\": \"\"}")
+    w.port("desk", "{\"id\": ${erle.CHECKS + 1}}")
+    assert w.page.checking.idle()
+}
+
+test "Back closes what is open first, and then the page, which hands over what was typed" {
+    let w = opened("One.\n")
+    w.press(.Open(.Look))
+    assert erle.brain_open(w.page.editor)
+    w.port("desk", "{\"key\": \"back\"}")
+    assert !erle.brain_open(w.page.editor) && !w.left
+    w.write("One.\nTwo")
+    w.port("desk", "{\"key\": \"back\"}")
+    assert w.left && w.last().contains("\"write\": \"Plan\"") && w.last().contains("\"now\": \"One.\\nTwo\"")
+}
+
+test "Penpal's own list of texts never opens: its button goes back to Erle's notes" {
+    let w = opened("One.\n")
+    w.press(.Open(.Texts))
+    assert w.left && w.page.editor.panel == .None
+    let again = opened("One.\n")
+    again.press(.NewText)
+    again.press(.Wipe)
+    assert again.page.editor.notes.len() == 1 && again.page.editor.text == "One.\n" && !again.left
+}
+
+test "how the page looks is kept at the desk, a number under each name" {
+    let w = opened("One.\n")
+    assert w.lines[1] == "{\"id\": 2, \"kept\": \"text-size\"}" && w.lines[5] == "{\"id\": 6, \"kept\": \"focus\"}"
+    for id in 2..7 { w.port("desk", "{\"id\": $id, \"value\": ${if id == 2 { "3" } else { "null" }}}") }
+    assert w.page.editor.look.size == 3
+    w.press(.Size(4))
+    assert w.last() == "{\"id\": 7, \"keep\": \"text-size\", \"value\": 4}"
+}

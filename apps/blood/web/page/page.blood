@@ -1,0 +1,324 @@
+/// Penpal's editor on Erle's page. The editor (`mix`) gives the orders it gives Penpal's web page, and here they are sorted:
+/// what is for the text box goes on to the page as it is. Where Penpal's page would keep something in the browser or ask
+/// its checker, Erle's seam (`erle`) and the app are asked, in lines. Nothing here reaches the browser or the phone.
+namespace page
+
+/// The clock for the seam, and the moment after the page was first drawn. The editor's own clocks count up from one.
+const TICK: u32 = 4000000001
+const BEGIN: u32 = 4000000002
+/// How the page looks: what the desk keeps of it, one number under each name, in the order Penpal's editor writes them.
+const LOOKS: Vec<str> = ["text-size", "spacing", "width", "light", "focus"]
+const NOT_HERE: str = "That is not in Erle yet"
+
+struct Kept { key: str, value: str }
+struct Early { id: u32, key: str }
+
+pub struct Page {
+    editor: mix.Editor
+    seam: erle.Seam = erle.Seam.open("", "")
+    checking: erle.Checking = erle.Checking {}
+    /// What Penpal's page keeps in the browser is kept here, and only while the page is open.
+    kept: Vec<Kept> = []
+    /// What the editor asked for before the page was drawn.
+    early: Vec<Early> = []
+    /// The editor has asked for its text under this number, and the note is not here yet.
+    wants: u32 = 0
+    /// How the note read when the desk first said so.
+    note: Option<str> = .None
+    /// The note is on the page.
+    begun: bool = false
+    /// The desk's text is on its way into the text box: the page reads so in a moment.
+    coming: Option<str> = .None
+    /// The number the editor asked for its look under, the look, and how many parts of it the desk has answered for.
+    look_id: u32 = 0
+    look: Vec<u64> = [1, 1, 1, 0, 0]
+    looked: u64 = 0
+    ticking: bool = false
+    /// What is still to be heard by the editor.
+    todo: Vec<web.HostEvent> = []
+    /// Orders for the page and lines for the app, in the order they were given.
+    out: web.Cmds<mix.EditorMsg> = web.Cmds.new<mix.EditorMsg>()
+}
+
+pub fn Page.open(start: str) -> Page { Page { editor: mix.Editor.open(start) } }
+
+fn first_line(data: str) -> (str, str) {
+    let at = data.find("\n") catch { _ => return (data.clone(), "") }
+    (data[0..at].clone(), data[at + 1..data.len()].clone())
+}
+
+fn number(text: str, or: u64) -> u64 { std.num.parse_u64(text) catch { _ => or } }
+
+/// The page as the desk is told it. A text that is on its way into the text box counts as being there, or the text before it
+/// would be handed over as what somebody wrote.
+pub fn Page.text(p: Page) -> str {
+    match p.coming {
+        .Some(text) => text.clone()
+        .None => p.editor.text.clone()
+    }
+}
+
+fn Page.value(p: Page, key: str) -> str {
+    for one in p.kept { if one.key == key { return one.value.clone() } }
+    ""
+}
+
+fn Page.keep(mut p: Page, key: str, value: str) {
+    for i in 0..p.kept.len() {
+        if p.kept[i].key == key {
+            p.kept[i].value = value.clone()
+            return
+        }
+    }
+    p.kept.push(Kept { key: key.clone(), value: value.clone() })
+}
+
+fn Page.port(mut p: Page, event: str, data: str) { p.todo.push(.Port(web.PortEvent { id: "text", event: event.clone(), data: data.clone() })) }
+
+/// Says what happened. There is nothing to undo about it.
+fn Page.says(mut p: Page, what: str) {
+    p.editor.back = .None
+    p.port("says", what)
+}
+
+/// The page is drawn for the first time. It has to stand as it was sent, so what the editor asks for waits a moment.
+pub fn Page.begin(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
+    mix.editor_begin(mut cmds)
+    let all = std.mem.replace(mut cmds.host, [])
+    for one in all {
+        if one.kind == web.CMD_STORAGE_GET {
+            p.early.push(Early { id: one.req_id, key: std.text.from_utf8_lossy(one.payload) })
+        } else { cmds.host.push(web.HostCmd { kind: one.kind, req_id: one.req_id, payload: one.payload.clone(), is_bin: one.is_bin }) }
+    }
+    cmds.timeout(BEGIN, 0)
+}
+
+/// The editor asks for something it kept.
+fn Page.get(mut p: Page, id: u32, key: str) {
+    if key == "write.look" { p.look_id = id }
+    // The note is the desk's. The editor gets it when the desk has said how it reads.
+    if !p.begun && key.starts_with("write.text.") {
+        p.wants = id
+        p.give()
+        return
+    }
+    p.todo.push(.Storage(id, p.value(key)))
+}
+
+/// The editor has asked for the note, and the desk has said how it reads: the page begins.
+fn Page.give(mut p: Page) {
+    if p.begun || p.wants == 0 { return }
+    let .Some(text) = std.mem.replace(mut p.note, .None) else { return }
+    p.begun = true
+    p.keep("write.text.${p.editor.note}", text)
+    p.todo.push(.Storage(p.wants, text))
+    p.wants = 0
+}
+
+/// The editor keeps something.
+fn Page.set(mut p: Page, key: str, value: str) {
+    p.keep(key, value)
+    if key == "write.look" {
+        let part = value.split(" ")
+        for i in 0..LOOKS.len() {
+            if i >= part.len() { break }
+            let now = number(part[i], p.look[i])
+            if now == p.look[i] { continue }
+            p.look[i] = now
+            p.orders(p.seam.keep(LOOKS[i], now))
+        }
+    }
+    // Where Penpal's page keeps the text in the browser, this one hands it to the desk.
+    if p.begun && key == "write.text.${p.editor.note}" { p.orders(p.seam.paused(p.text())) }
+}
+
+/// What Penpal's page does with files, paper and its own list of texts.
+const OTHER_PAGE: Vec<str> = ["file", "print", "pick", "wipe", "install", "give", "gone"]
+fn other_page(order: str) -> bool { OTHER_PAGE.contains(order) }
+
+/// What the editor ordered is sorted: what is kept, what is for the checker, and what is for the text box.
+fn Page.sort(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
+    let all = std.mem.replace(mut cmds.host, [])
+    for one in all {
+        let data = std.text.from_utf8_lossy(one.payload)
+        let (first, rest) = first_line(data)
+        match one.kind {
+            web.CMD_STORAGE_GET => p.get(one.req_id, data)
+            web.CMD_STORAGE_SET => p.set(first, rest)
+            web.CMD_PORT => {
+                if first == "engine" {
+                    p.checked(p.checking.ask(rest, p.editor))
+                } else if first == "text" && other_page(first_line(rest).0) {
+                    p.says(NOT_HERE)
+                } else { p.out.port(first, rest) }
+            }
+            _ => p.out.host.push(web.HostCmd { kind: one.kind, req_id: one.req_id, payload: one.payload.clone(), is_bin: one.is_bin })
+        }
+    }
+}
+
+fn Page.checked(mut p: Page, move done: erle.Checked) {
+    for line in done.lines { p.out.port("engine", line) }
+    for one in done.says { p.port(one.what, one.data) }
+}
+
+/// Tells the editor something, and the seam what came of it.
+fn Page.tell(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    let typed = event is .Port(port) && port.event == "typed"
+    let dirty = mix.editor_hear(mut p.editor, move event, mut cmds)
+    if typed {
+        // The text box has said how it reads: nothing is on its way any more.
+        p.coming = .None
+        p.seam.typed(p.editor.text)
+    }
+    p.seam.settle(p.editor)
+    dirty
+}
+
+/// Everything that is to be heard is heard, and what comes of that too, until nothing is left. Then the page gets its orders.
+fn Page.run(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    let dirty = false
+    for _ in 0..100000 {
+        p.sort(mut cmds)
+        if p.todo.is_empty() { break }
+        let event = p.todo.remove(0) catch { _ => break }
+        if p.tell(move event, mut cmds) { dirty = true }
+    }
+    cmds.host = std.mem.replace(mut p.out.host, [])
+    dirty
+}
+
+/// The seam's orders.
+fn Page.orders(mut p: Page, move all: Vec<erle.Order>) {
+    for one in all {
+        match one {
+            .Line(line) => p.out.port("engine", line)
+            .Page(text) => p.page_is(text)
+            .Put { start, end, new } => p.out.port("text", "put\n$start\n$end\n$start $end ${mix.units(new)}\n$new")
+            .Tell(what) => p.says(what)
+            // The desk is the app itself, and it is there.
+            .Start => p.orders(p.seam.started(p.text()))
+            .Kept { key, value } => p.looks(key, value)
+        }
+    }
+}
+
+/// The desk's text comes on the page. Only what differs is put in, as if it was typed: the caret stays with its words,
+/// and Undo takes it back. The first time is not here: then the editor opens it (`Page.give`).
+fn Page.page_is(mut p: Page, text: str) {
+    let now = p.text()
+    if !p.begun || text == now { return }
+    let (a, z, new) = erle.changed_part(now, text)
+    let (start, end) = (mix.units(now[0..a]), mix.units(now[0..z]))
+    p.out.port("text", "put\n$start\n$end\n$start $end ${mix.units(new)}\n$new")
+    p.coming = .Some(text.clone())
+}
+
+/// One part of how the page looks, as the desk kept it. When it has answered for all of them the editor is told.
+fn Page.looks(mut p: Page, key: str, value: Option<u64>) {
+    for i in 0..LOOKS.len() {
+        if LOOKS[i] != key { continue }
+        if value is .Some(now) { p.look[i] = now }
+        p.looked += 1
+    }
+    if p.looked != LOOKS.len() || p.look_id == 0 { return }
+    let all = Vec.new<str>()
+    for n in p.look { all.push("$n") }
+    p.todo.push(.Storage(p.look_id, std.text.join(all, " ")))
+}
+
+/// A line from the app.
+fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    // The phone's own key for going back closes what is open, the innermost first, and then the page.
+    if erle.said(line, "key") == .Some("back") { return p.back(mut cmds) }
+    if erle.number_in(line, "id") > erle.CHECKS {
+        p.checked(p.checking.heard(line, p.editor))
+        return false
+    }
+    let first = !p.begun && erle.said(line, "name") is .Some(_)
+    let orders = p.seam.heard(line, p.text())
+    if first && erle.said(line, "text") is .Some(text) {
+        p.note = .Some(text)
+        p.give()
+        return false
+    }
+    p.orders(move orders)
+    false
+}
+
+fn Page.back(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    if p.seam.escape() { return true }
+    if erle.brain_open(p.editor) { return mix.editor_on(mut p.editor, .Close, web.Event.empty(), mut cmds) }
+    p.leave()
+    false
+}
+
+/// The page closes. The desk gets what was typed first, pause or not.
+fn Page.leave(mut p: Page) {
+    p.orders(p.seam.leaving(p.text()))
+    p.out.port("text", "leave")
+}
+
+/// Something from the page: the text box, a clock, or a line from the app.
+pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    let dirty = false
+    match event {
+        .Timeout(id) if id == BEGIN => {
+            for one in std.mem.replace(mut p.early, []) { p.get(one.id, one.key) }
+            for one in p.checking.begin().says { p.port(one.what, one.data) }
+        }
+        .Timeout(id) if id == TICK => {
+            p.orders(p.seam.tick(p.text()))
+            p.out.timeout(TICK, 1000)
+        }
+        .Port(port) if port.event == "desk" => dirty = p.desk_said(port.data, mut cmds)
+        // Which note this page is for, and a name that no other page ever had.
+        .Port(port) if port.event == "note" => {
+            let (seed, name) = first_line(port.data)
+            p.seam = erle.Seam.open(name, seed)
+            p.orders(p.seam.started(p.text()))
+            p.looked = 0
+            for key in LOOKS { p.orders(p.seam.ask_kept(key)) }
+            if !p.ticking { p.out.timeout(TICK, 1000) }
+            p.ticking = true
+        }
+        .Visibility(seen) => {
+            p.todo.push(.Visibility(seen))
+            let _ = p.run(mut cmds)
+            // The app goes to the back: the desk gets what was typed now.
+            if !seen {
+                p.orders(p.seam.leaving(p.text()))
+                for one in std.mem.replace(mut p.out.host, []) { cmds.host.push(web.HostCmd { kind: one.kind, req_id: one.req_id, payload: one.payload.clone(), is_bin: one.is_bin }) }
+            }
+            return false
+        }
+        _ => p.todo.push(move event)
+    }
+    let ran = p.run(mut cmds)
+    dirty || ran
+}
+
+/// One page is one note, and the desk has the only copy of it. Penpal's own list of texts is not here: a text in it would
+/// be in no note.
+fn other_texts(msg: mix.EditorMsg) -> bool {
+    match msg {
+        .NewText | .GoTo(_) | .Drop(_) | .Rename(_) | .AskWipe | .Wipe | .Load => true
+        _ => false
+    }
+}
+
+/// Somebody pressed something that the editor drew.
+pub fn page_on(mut p: Page, move msg: mix.EditorMsg, ev: web.Event, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
+    if other_texts(msg) { return false }
+    // The button for Penpal's texts is the way back to Erle's notes.
+    if msg is .Open(panel) && panel == .Texts {
+        p.leave()
+        return p.run(mut cmds)
+    }
+    let dirty = mix.editor_on(mut p.editor, msg, ev, mut cmds)
+    // A key can ask for the list of texts too.
+    if p.editor.panel == .Texts { p.editor.panel = .None }
+    p.seam.settle(p.editor)
+    let ran = p.run(mut cmds)
+    dirty || ran
+}
