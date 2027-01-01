@@ -56,8 +56,9 @@ Princeton University and LICENSEE agrees to preserve same.
 
 ## What words mean, and the drawings
 
-`src/meanings.txt` is from Penpal (https://penpal.michelli.no): the meanings, the examples and most of the drawings have no
-rights reserved (CC0). Many of the drawings use or change icons from **Tabler Icons** (https://tabler.io/icons):
+`src/meanings.txt` is from Penpal (https://penpal.michelli.no): the meanings, the examples and Penpal's own drawings have no
+rights reserved (CC0). 252 of the 453 drawings are, or contain, icons from **Tabler Icons** by Paweł Kuna
+(https://tabler.io/icons):
 
 ```
 MIT License

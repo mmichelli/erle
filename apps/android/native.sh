@@ -30,3 +30,5 @@ if [ ! -d "$TYPING" ]; then
 fi
 mkdir -p apps/android/app/src/main/assets/typing
 cp "$TYPING"/{layers.onnx,table.bin,words.json} apps/android/app/src/main/assets/typing/
+# Whose the models, words and drawings are.
+cp crates/tidy/NOTICE.md apps/android/app/src/main/assets/NOTICE.md; cp crates/writing/NOTICE.md apps/android/app/src/main/assets/NOTICE-words.md

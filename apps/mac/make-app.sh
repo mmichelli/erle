@@ -10,6 +10,8 @@ APP="target/Erle.app/Contents"
 rm -rf "target/Erle.app"; mkdir -p "$APP/MacOS" "$APP/Resources"
 # The headings' font, with the licence it has to travel with.
 cp -R packaging/fonts "$APP/Resources/"
+# Whose the models, words and drawings are.
+cp crates/tidy/NOTICE.md "$APP/Resources/NOTICE.md"; cp crates/writing/NOTICE.md "$APP/Resources/NOTICE-words.md"
 cp apps/mac/.build/release/Erle "$APP/MacOS/Erle"
 cp target/release/erle "$APP/MacOS/erle-service"
 cp target/release/erle-mcp "$APP/MacOS/"
