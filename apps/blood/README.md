@@ -88,8 +88,12 @@ The checker, the fonts and the rules are not built here. They are taken from a b
 
 `try/window-test.sh`: a note is opened and typed in at once, before the desk has answered; the window is killed with SIGKILL in the middle of a word;
 it is opened again while another program writes in the note; the desk is killed with SIGKILL; the program is
-told to end before any pause. After each the folder is read. Then the program's own output, the lines to the
-desk and the editor's own files are searched for the words that were typed.
+told to end before any pause. After each the folder is read. Then the program's own output and the lines to the
+desk are searched for the words that were typed, and the window's home for any file of its own.
+
+`try/window-desk-test.sh` does the same with the real desk and the real service, and more: the service is away
+and back, the note is spoken into (the recogniser of the tests hears one sentence), and the desk is killed while
+the microphone is open.
 
 Every run of `wtype` is a new keyboard to sway, and sway can hand a program the first key of a new keyboard as
 already down, without a press. No program types such a key. So `keys` in `try/hidden.sh` sends a key that
