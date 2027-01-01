@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.View
 import android.widget.RemoteViews
 
@@ -88,7 +89,12 @@ class Widget : AppWidgetProvider() {
                 layout(0, 0, side, side)
             }
             val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-            ring.draw(Canvas(bmp))
+            val canvas = Canvas(bmp)
+            ring.draw(canvas)
+            if (mood == Halo.Mood.WORKING && Ears.busy) {
+                canvas.translate(side / 2f, side / 2f)
+                Ears.sign(canvas, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.ink(c); strokeCap = Paint.Cap.ROUND }, side / 96f)
+            }
             return bmp
         }
 

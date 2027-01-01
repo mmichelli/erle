@@ -50,6 +50,10 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
 
     fun hear(loud: Float) { heard = loud.coerceIn(0f, 1f) }
 
+    private val ears = { since = SystemClock.uptimeMillis(); invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); Ears.told += ears }
+    override fun onDetachedFromWindow() { Ears.told -= ears; super.onDetachedFromWindow() }
+
     private fun dp(n: Float) = n * resources.displayMetrics.density
 
     override fun onDraw(canvas: Canvas) {
@@ -59,6 +63,8 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
         val thick = dp(if (large) 3f else 2f)
         val time = (SystemClock.uptimeMillis() % 1_000_000L) / 1000f
         pen.style = Paint.Style.FILL
+        // The phone is at work with the laptop away: that is not a control out of reach.
+        val mood = if (Ears.busy && mood == Halo.Mood.GONE) Halo.Mood.WORKING else mood
         if (mood == Halo.Mood.LISTENING) {
             level += (heard - level) * .25f
             edge(x, y, r, dp(SWELL) * level, time)
@@ -95,6 +101,14 @@ class Control(c: Context, private val large: Boolean = false) : View(c) {
         val gone = (SystemClock.uptimeMillis() - since) / 1000f
         pen.color = Look.ink(context)
         canvas.drawArc(x - r, y - r, x + r, y + r, if (still) -90f else gone / Working.AROUND * 360 % 360 - 90, Working.ARC, false, pen)
+        if (Ears.busy) {
+            canvas.save()
+            canvas.translate(x, y)
+            Ears.sign(canvas, pen, dp((if (large) 26f else 18f) / 24))
+            canvas.restore()
+            if (!still) postInvalidateOnAnimation()
+            return
+        }
         val microphone = Working.scene(gone, still).microphone
         if (microphone > 0) {
             pen.alpha = (microphone * 255).toInt()

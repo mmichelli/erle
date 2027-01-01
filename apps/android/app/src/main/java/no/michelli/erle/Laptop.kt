@@ -21,7 +21,10 @@ object Laptop {
     sealed class Reply {
         data class Body(val text: String) : Reply()
         /** [sent] is whether all of the question went out. Then it may have been done, even if nothing came back. */
-        data class Failed(val why: String, val reached: Boolean = true, val code: Int = 0, val error: String = "", val sent: Boolean = true) : Reply()
+        data class Failed(val why: String, val reached: Boolean = true, val code: Int = 0, val error: String = "", val sent: Boolean = true) : Reply() {
+            /** Something answers there, and nothing can listen: the recogniser is off, or Erle behind a web server is. */
+            val deaf get() = error == NOT_HEARD || error.isEmpty() && code in 502..503
+        }
     }
 
     /**

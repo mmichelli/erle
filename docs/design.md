@@ -406,6 +406,34 @@ across. That is a real difference in what the product can do, not a detail.
 The iOS app needs a Mac to build. This repository's checks can build and test it on a Mac
 runner; it cannot be built or tried where this design was written.
 
+### Who listens, as built on Android
+
+The laptop when it can be reached, and otherwise the phone's own speech recognition. Nobody is asked
+to choose. `Hearing.kt` chooses, `Ears.kt` is the phone's recogniser, `Held.kt` what was said into
+documents and waits.
+
+- **Only on the phone itself.** Android's other recogniser may send the voice to a company, and is not
+  used. Without the first, or before Android 13, which is when it can be given a recording, what is
+  said waits for the laptop. It is given Erle's recording and never the microphone.
+- **The laptop is looked for while you talk.** Its door is knocked on, for 2.5 seconds at most and with
+  nothing said, so that nobody waits for it afterwards. While its answer is waited for it is looked for
+  again every 3 seconds.
+- **Once.** Into a field the words come from whoever answers first, and a later answer is dropped. Into
+  a document the phone's words stand in the page as if typed, the recording is gone then, and the
+  laptop is never given it: what you change stays changed. If all of a recording went out and no answer
+  came, the laptop may have written it, so it waits for the laptop. What was meant to be typed on the
+  laptop goes into today's note.
+- **All of it or nothing.** If the phone stopped before the end, the recording waits for the laptop.
+- **The language** is the phone's own. With more than one in use, the phone's words are taken only if it
+  says which was spoken (Android 14) and that is the one it listened in. Norwegian is never written
+  down as English words.
+- **What differs from the laptop:** names are spelled from the style sheet, and "um" and "uh" go in
+  English. False starts and words said twice stay, because the model for that is not on the phone.
+  Marks, capitals and figures are the recogniser's.
+
+`Phone.tla` does not have the phone as a listener yet. `HeldTest.kt` tries the same two promises,
+SaidIsKept and HeardOnce, with everything going wrong in random order.
+
 ## Public
 
 The repository is public and under the MIT licence, as Elg is. Nothing personal is in it: test

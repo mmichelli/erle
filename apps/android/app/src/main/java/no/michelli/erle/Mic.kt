@@ -67,6 +67,8 @@ class Mic(private val c: Context, name: String, private val ended: (String) -> U
      */
     fun start(): Boolean {
         Middle.touched()
+        Ears.warm(c)
+        if (Config.ready(c)) Reach.begin(Config.host(c))
         file.delete()
         return try {
             rec = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(c)

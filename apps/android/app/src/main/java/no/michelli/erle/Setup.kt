@@ -27,6 +27,7 @@ class Setup : AppCompatActivity() {
     private lateinit var verdict: TextView
     private lateinit var float: SwitchCompat
     private lateinit var next: TextView
+    private val able by lazy { Able(this) }
 
     /** The latest try. An answer to an earlier one is about an address no longer in the field. */
     private var asked = 0
@@ -60,10 +61,12 @@ class Setup : AppCompatActivity() {
         super.onResume()
         Bubble.asWanted(this)
         if (turningOn) turnOn()
+        able.open()
         draw()
     }
 
     override fun onPause() {
+        able.close()
         save()
         super.onPause()
     }
@@ -261,6 +264,7 @@ class Setup : AppCompatActivity() {
             setOnClickListener { if (sent) appInfo() else turnOn() }
         }
         rows.addView(next, wide())
+        rows.addView(able.view, wide())
 
         return ScrollView(this).apply {
             setBackgroundColor(Look.page(this@Setup))

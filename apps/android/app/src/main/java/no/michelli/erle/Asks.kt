@@ -183,7 +183,7 @@ object Asks {
             val heard = Desk.heard(c, voice.readBytes())
             if (of(c, name).sent != id) return true
             when (heard) {
-                is Heard.Words -> mine { it.copy(note = "${it.note} ${heard.text}".trim()) }
+                is Heard.Words -> { mine { it.copy(note = "${it.note} ${heard.text}".trim()) }; settle() }
                 is Heard.Silence -> {}
                 is Heard.Trouble -> return if (heard.reached) failed(heard.why) else false
             }

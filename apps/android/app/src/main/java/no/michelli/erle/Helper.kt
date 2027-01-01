@@ -15,13 +15,19 @@ object Helper {
     private var names: String? = null
 
     /** What may be wrong in [text], or null if the helper cannot be asked. [spelled] is the style sheet. */
-    @Synchronized fun check(c: Context, text: String, spelled: String): String? {
+    fun check(c: Context, text: String, spelled: String) = asked(c, JSONObject().put("check", text), spelled)
+
+    /** What the phone [heard], with names as the writer spells them and without "um". As it was heard if that cannot be done. */
+    fun said(c: Context, heard: String, spelled: String, english: Boolean): String =
+        asked(c, JSONObject().put("said", heard).put("english", english), spelled)?.let { Json.field(it, "text") } ?: heard
+
+    @Synchronized private fun asked(c: Context, line: JSONObject, spelled: String): String? {
         // Android may have ended it since the last time. Once more, and then not.
         repeat(2) {
             try {
                 val helper = process?.takeIf { it.isAlive } ?: start(c)
                 if (names != spelled) { ask(helper, JSONObject().put("names", spelled)); names = spelled }
-                return ask(helper, JSONObject().put("check", text))
+                return ask(helper, line)
             } catch (e: Exception) {
                 process?.destroy()
                 process = null

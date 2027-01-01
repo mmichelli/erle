@@ -38,7 +38,7 @@ class Tile : TileService() {
             }
             label = getString(when {
                 Recorder.state == Recorder.Companion.State.LISTENING -> R.string.listening
-                Recorder.state == Recorder.Companion.State.SENDING -> R.string.sending
+                Recorder.state == Recorder.Companion.State.SENDING -> if (Ears.busy) R.string.here else R.string.sending
                 hidden != null -> R.string.show_button
                 else -> R.string.app_name
             })

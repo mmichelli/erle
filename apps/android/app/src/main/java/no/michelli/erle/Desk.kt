@@ -10,7 +10,9 @@ sealed class Heard {
     data class Words(val text: String) : Heard()
     data class Silence(val why: String) : Heard()
     /** [reached] is false when nothing answered at the far end, and [sent] when it cannot have the recording either. [unheard] is a recording that is to be kept: it was refused, and may be taken later. */
-    data class Trouble(val why: String, val reached: Boolean = true, val unheard: Boolean = false, val sent: Boolean = true) : Heard()
+    data class Trouble(val why: String, val reached: Boolean = true, val unheard: Boolean = false, val sent: Boolean = true,
+                       /** [deaf]: the laptop is there, and has nothing to listen with. */
+                       val deaf: Boolean = false) : Heard()
 
     /** The laptop is out of reach, and may be back. */
     val away get() = this is Trouble && !reached
@@ -30,10 +32,24 @@ object Desk {
     private const val TOO_LONG = 413
 
     /** For a field on this phone: the words come back, and nothing is typed on the laptop. */
-    fun heard(c: Context, voice: ByteArray?) = send(c, "/transcribe", voice)
+    fun heard(c: Context, voice: ByteArray?): Heard {
+        if (voice == null || voice.size < ENOUGH || !Config.ready(c)) return send(c, "/transcribe", voice)
+        return hearing(c.applicationContext).hear(voice)
+    }
+
+    /** One for all of the app: it knows what the phone could not do a moment ago. */
+    private var hearing: Hearing? = null
+    @Synchronized private fun hearing(c: Context) = hearing ?: Hearing(
+        { Ears.able(c) }, { Reach.near(Config.host(c), it) }, { send(c, "/transcribe", it) }, { Ears.hear(c, it) }, SystemClock::elapsedRealtime,
+    ).also { hearing = it }
 
     /** For the laptop: typed into whatever window has focus there. */
-    fun typed(c: Context, voice: ByteArray?) = send(c, "/say", voice)
+    fun typed(c: Context, voice: ByteArray?): Heard {
+        if (voice == null || voice.size < ENOUGH || !Config.ready(c) || !Ears.able(c)) return send(c, "/say", voice)
+        val host = Config.host(c)
+        if (!Reach.near(host)) return Heard.Trouble("Couldn’t connect to ${Laptop.where(host)}", reached = false, sent = false)
+        return unless({ !Reach.near(host, fresh = true) }, 3000, Hearing.GONE) { send(c, "/say", voice) }
+    }
 
     /** Whether the laptop answers and takes the key, and whose it is. Words that are none are typed nowhere. */
     fun answers(c: Context): Heard {
@@ -83,7 +99,7 @@ object Desk {
      * in a folder of their own.
      */
     fun read(r: Laptop.Reply, typed: Boolean = true): Heard = when (r) {
-        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, if (typed) r.error == Laptop.NOT_HEARD else r.reached && r.code != TOO_LONG, r.sent)
+        is Laptop.Reply.Failed -> Heard.Trouble(r.why, r.reached, if (typed) r.error == Laptop.NOT_HEARD else r.reached && r.code != TOO_LONG, r.sent, r.deaf)
         is Laptop.Reply.Body -> {
             val said = Json.field(r.text, "text")
             when {
