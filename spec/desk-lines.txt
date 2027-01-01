@@ -1,0 +1,287 @@
+# What the desk answers: every line the window can ask, with the exact line that comes back.
+# `docs/blood.md` says what each is for. The desk in Rust (`crates/desk/tests/lines.rs`) and the
+# one in Kotlin are both tried against this one file, so they cannot drift apart.
+#
+# The file is read a line at a time. A line that is empty or begins with # is skipped. Every other
+# line is one word, a space, and the rest:
+#
+#   case <what it shows>    A new world: an empty notes folder, the service running on it, and a
+#                           desk just started that has kept nothing.
+#   note <name> <text>      Somebody else writes that note whole, past the desk: the phone, another
+#                           program. <text> is a JSON string.
+#   gone <name>             Somebody else deletes that note.
+#   world <what>            The world changes. One of:
+#                             service away     nothing answers where the service was
+#                             service back     it answers again
+#                             ears away        nothing can hear a recording
+#                             ears back
+#                             editor away      no AI editor is chosen
+#                             desk again       the desk is killed, with no time to put anything
+#                                              away, and started again
+#   ask <json>              One line to the desk.
+#   answer <json>           The line that comes back for the `ask` before it.
+#   reads <name> <text>     The note reads so in the folder, within ten seconds. Waited for,
+#                           because what was kept is sent when the service is back, not when
+#                           somebody asks. <text> is a JSON string.
+#
+# An answer is compared as JSON: every key has to be there and no other, in any order. "*" stands
+# for any value: a time, a loudness.
+#
+# Which answer is whose: a question may carry an "id", any JSON value. Every line that answers it
+# carries the same "id", and nothing else is added. Answers can come in another order than the
+# questions: a slow answer from the service does not hold up a `check`. Where an `ask` here has
+# no "id", whoever reads this file gives it one, waits for the line with that id, and takes the
+# id off before comparing. Writes, and what is read, made, taken back or said, are answered in
+# the order they were asked.
+#
+# In this world:
+#   - The key is `right`.
+#   - Whatever is recorded, the recogniser hears `the list goes out on friday`. Nothing tidies it.
+#     The microphone is a stand-in too: nothing is recorded.
+#   - The AI editor, whatever it is asked, says one thing: a `query` about the word `thursday`,
+#     "Which day?", offering `Friday`.
+#   - The service writes `2027-01-01 10:00` for the time in its journal.
+
+case checking is what erle-phone answers, and needs no service
+world service away
+ask {"check": "All is well."}
+answer {"found": [], "passives": []}
+ask {"check": "We hold teh deals"}
+answer {"found": [{"start": 8, "end": 11, "kind": "spelling", "why": "*", "offers": ["the"], "sure": true}], "passives": []}
+ask {"names": "ingred = Ingrid"}
+answer {}
+ask {"check": "I met ingred"}
+answer {"found": [{"start": 6, "end": 12, "kind": "yours", "why": "*", "offers": ["Ingrid"], "sure": true}], "passives": []}
+ask {"turn": "The cup was broken.", "at": 4, "who": "Tom"}
+answer {"start": 0, "end": 19, "text": "Tom broke the cup."}
+ask {"others": "I am able.", "start": 5, "end": 9}
+answer {"senses": "*"}
+ask {"learnt": [["runing", "running"], ["stoped", "stopped"]]}
+answer {"lessons": [{"name": "Double the letter", "words": "*"}]}
+
+case an answer carries the id of its question
+ask {"id": "a7", "check": "All is well."}
+answer {"id": "a7", "found": [], "passives": []}
+ask {"id": 12, "kept": "text-size"}
+answer {"id": 12, "value": null}
+
+case the list, and asked again only what changed
+ask {"notes": {}}
+answer {"notes": [], "templates": []}
+ask {"new": "Board paper"}
+answer {"name": "Board paper", "text": "", "stamp": "*"}
+ask {"notes": {}}
+answer {"notes": [{"name": "Board paper", "changed": "*"}], "gone": []}
+ask {"notes": {}}
+answer {"same": true}
+note Work/Plan "One.\n"
+note Templates/Writing/Letter "# Dear\n\n# Yours\n"
+gone Board paper
+ask {"notes": {}}
+answer {"notes": [{"name": "Work/Plan", "changed": "*"}], "gone": ["Board paper"]}
+ask {"notes": {"all": true}}
+answer {"notes": [{"name": "Work/Plan", "changed": "*"}], "templates": ["Letter"]}
+
+case find or create
+note Pricing "The list goes out on Friday.\n"
+note Plan "It rained.\n"
+ask {"find": "list friday"}
+answer {"found": [{"name": "Pricing", "line": "The list goes out on Friday."}]}
+ask {"find": "nothing of the kind"}
+answer {"found": []}
+
+case one note
+note Plan "One.\n\nTwo.\n"
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One.\n\nTwo.\n", "stamp": "*"}
+ask {"read": "Nothing"}
+answer {"error": "not there", "say": "It's no longer there"}
+ask {"read": "../secret"}
+answer {"error": "name", "say": "*"}
+
+case a new one, from a template, in a folder
+note Templates/Writing/Letter "# Dear\n\nAs ever.\n\n# Yours\n"
+ask {"new": "Plan"}
+answer {"name": "Plan", "text": "", "stamp": "*"}
+ask {"new": "Work/To Kari", "template": "Letter"}
+answer {"name": "Work/To Kari", "text": "# Dear\n\n# Yours\n", "stamp": "*"}
+reads Work/To Kari "# Dear\n\n# Yours\n"
+
+case a name that is taken
+note Plan "One.\n"
+ask {"new": "Plan"}
+answer {"taken": true}
+reads Plan "One.\n"
+
+case what was typed
+note Plan "One.\n"
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0001"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+reads Plan "One.\n\nTwo.\n"
+ask {"write": "Nothing/Yet", "was": "", "now": "A note that was not there.\n", "once": "typed-0002"}
+answer {"text": "A note that was not there.\n", "stamp": "*"}
+reads Nothing/Yet "A note that was not there.\n"
+ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "Three.\n", "once": "no"}
+answer {"error": "once", "say": "*"}
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One.\n\nTwo.\n", "stamp": "*"}
+
+case a note that changed elsewhere between read and write
+note Plan "One.\n\nTwo.\n"
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One.\n\nTwo.\n", "stamp": "*"}
+note Plan "One.\n\nTwo.\n\nThree, on the phone.\n"
+ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One, at the desk.\n\nTwo.\n", "once": "typed-0003"}
+answer {"text": "One, at the desk.\n\nTwo.\n", "stamp": "*"}
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One, at the desk.\n\nTwo.\n\nThree, on the phone.\n", "stamp": "*"}
+reads Plan "One, at the desk.\n\nTwo.\n\nThree, on the phone.\n"
+
+case the same once sent twice
+note Plan "One.\n"
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0004"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0004"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*", "already": true}
+reads Plan "One.\n\nTwo.\n"
+note Plan "One.\n"
+world desk again
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0004"}
+answer {"text": "One.\n", "stamp": "*", "already": true}
+reads Plan "One.\n"
+
+case the service away
+note Plan "One.\n"
+world service away
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0005"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One.\n\nTwo.\n\nThree.\n", "once": "typed-0006"}
+answer {"text": "One.\n\nTwo.\n\nThree.\n", "stamp": "*"}
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One.\n\nTwo.\n\nThree.\n", "stamp": "*", "later": true}
+ask {"read": "Other"}
+answer {"away": true}
+ask {"notes": {}}
+answer {"away": true}
+ask {"find": "one"}
+answer {"away": true}
+ask {"new": "Other"}
+answer {"away": true}
+ask {"back": "Plan"}
+answer {"away": true}
+ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}
+answer {"none": "away", "say": "Erle isn't running on this computer"}
+ask {"check": "All is well."}
+answer {"found": [], "passives": []}
+reads Plan "One.\n"
+world service back
+reads Plan "One.\n\nTwo.\n\nThree.\n"
+ask {"read": "Plan"}
+answer {"name": "Plan", "text": "One.\n\nTwo.\n\nThree.\n", "stamp": "*"}
+
+case kept while the service is away, the desk is killed, and the note changes elsewhere
+note Plan "One.\n\nTwo.\n"
+world service away
+ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One, at the desk.\n\nTwo.\n", "once": "typed-0007"}
+answer {"text": "One, at the desk.\n\nTwo.\n", "stamp": "*"}
+world desk again
+note Plan "One.\n\nTwo.\n\nThree, on the phone.\n"
+world service back
+reads Plan "One, at the desk.\n\nTwo.\n\nThree, on the phone.\n"
+
+case speaking into the page
+note Plan "One.\n\nTwo.\n"
+ask {"hear": "start", "name": "Plan", "near": "One."}
+answer {"level": "*"}
+ask {"hear": "stop"}
+answer {"text": "One.\n\nthe list goes out on friday\n\nTwo.\n", "stamp": "*"}
+reads Plan "One.\n\nthe list goes out on friday\n\nTwo.\n"
+ask {"hear": "stop"}
+answer {"error": "not listening", "say": "*"}
+ask {"hear": "start", "name": "Plan", "near": ""}
+answer {"level": "*"}
+ask {"hear": "start", "name": "Plan", "near": ""}
+answer {"error": "listening", "say": "*"}
+ask {"hear": "stop"}
+answer {"text": "One.\n\nthe list goes out on friday\n\nTwo.\n\nthe list goes out on friday\n", "stamp": "*"}
+
+case what is said goes where speaking began, and what was typed meanwhile stays
+note Plan "One.\n\nTwo.\n"
+ask {"hear": "start", "name": "Plan", "near": "One."}
+answer {"level": "*"}
+ask {"write": "Plan", "was": "One.\n\nTwo.\n", "now": "One.\n\nTwo, typed meanwhile.\n", "once": "typed-0010"}
+answer {"text": "One.\n\nTwo, typed meanwhile.\n", "stamp": "*"}
+ask {"hear": "stop"}
+answer {"text": "One.\n\nthe list goes out on friday\n\nTwo, typed meanwhile.\n", "stamp": "*"}
+reads Plan "One.\n\nthe list goes out on friday\n\nTwo, typed meanwhile.\n"
+
+case speaking when nothing can hear
+note Plan "One.\n\nTwo.\n"
+world ears away
+ask {"hear": "start", "name": "Plan", "near": "One."}
+answer {"level": "*"}
+ask {"hear": "stop"}
+answer {"later": true}
+reads Plan "One.\n\nTwo.\n"
+world ears back
+reads Plan "One.\n\nthe list goes out on friday\n\nTwo.\n"
+
+case speaking while the service is away
+note Plan "One.\n\nTwo.\n"
+world service away
+ask {"hear": "start", "name": "Plan", "near": "Two."}
+answer {"level": "*"}
+ask {"hear": "stop"}
+answer {"later": true}
+world service back
+reads Plan "One.\n\nTwo.\n\nthe list goes out on friday\n"
+
+case the AI editor, about the words that are marked
+ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}
+answer {"suggestions": [{"sort": "query", "start": 18, "end": 26, "why": "Which day?", "offers": ["Friday"], "to": null}]}
+ask {"ask": "The list goes out thursday.", "marks": [], "note": ""}
+answer {"none": "nothing asked", "say": "*"}
+
+case no AI editor
+world editor away
+ask {"ask": "The list goes out thursday.", "marks": [{"start": 18, "end": 26}], "note": "which day"}
+answer {"none": "no editor", "say": "The AI editor is off"}
+
+case back a version
+ask {"new": "Plan"}
+answer {"name": "Plan", "text": "", "stamp": "*"}
+ask {"write": "Plan", "was": "", "now": "One.\n", "once": "typed-0008"}
+answer {"text": "One.\n", "stamp": "*"}
+reads Plan "One.\n"
+ask {"write": "Plan", "was": "One.\n", "now": "One.\n\nTwo.\n", "once": "typed-0009"}
+answer {"text": "One.\n\nTwo.\n", "stamp": "*"}
+ask {"back": "Plan"}
+answer {"name": "Plan", "text": "One.\n", "stamp": "*"}
+reads Plan "One.\n"
+ask {"back": "Nothing"}
+answer {"error": "not there", "say": "It's no longer there"}
+
+case text size and the like, and never a note's words
+ask {"kept": "text-size"}
+answer {"value": null}
+ask {"keep": "text-size", "value": 18}
+answer {}
+ask {"keep": "dark", "value": true}
+answer {}
+ask {"keep": "keys", "value": "vim"}
+answer {}
+world desk again
+ask {"kept": "text-size"}
+answer {"value": 18}
+ask {"kept": "keys"}
+answer {"value": "vim"}
+ask {"keep": "last", "value": "The list goes out on Friday, and it is a long one, so that is more than a setting holds."}
+answer {"error": "not kept", "say": "*"}
+ask {"keep": "last", "value": "two\nlines"}
+answer {"error": "not kept", "say": "*"}
+ask {"kept": "last"}
+answer {"value": null}
+
+case a line that is no question
+ask {"nothing": "known"}
+answer {}

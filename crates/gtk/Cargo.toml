@@ -14,7 +14,7 @@ erle-writing = { path = "../writing" }
 erle-vault = { path = "../vault" }
 gtk = { package = "gtk4", version = "0.9", features = ["v4_14"] }
 adw = { package = "libadwaita", version = "0.7", features = ["v1_5"] }
-ureq = { version = "3", default-features = false, features = ["json"] }
+erle-desk = { path = "../desk" }
 serde_json = "1"
 tempfile = "3"
 
