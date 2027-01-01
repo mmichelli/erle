@@ -24,12 +24,27 @@ The two projects stay apart. Penpal has no network, no key and no model to ask. 
 | Part | Written in | Why |
 |---|---|---|
 | The editor on Linux and Windows | Blood, in a window of its own | Blood's window kit draws every letter. No web page in it. |
-| The page on Android | Blood, as a page in the app | As Penpal's app does it. There is no Blood window kit for Android yet. |
+| The page on Android | Blood, as a page in the app | As Penpal's app does it, which is tried and works: Android draws every script and TalkBack reads it. The kit has a view of its own for Android too (`pkg/ui/android`); nobody here has tried it. |
 | The Mac app | Swift, as it is | Blood does not run there yet. It gets no new things until it does. |
 | What Android starts itself: the microphone, the floating button and its hint, the keyboard, the widget, the tile, speech on the phone, the shelf that keeps and sends | Kotlin | Android takes these only as its own classes. |
 | The checker, speech, the service, the notes folder | Rust | They have no screen. Penpal's checker is the same Rust. |
 
 The old editors are taken out when the new one passes everything below on that system, and not before.
+
+## What Blood's kit cannot do yet
+
+Found by trying it (branch `blood-editor`, `apps/blood`: Penpal's window opening an Erle note), and
+read in the kit, version 0.0.25. Penpal's app for Linux has the same two gaps today.
+
+| Gap | Where | What it means | What is done about it |
+|---|---|---|---|
+| A screen reader sees nothing | Linux. The kit builds the tree and has the AT-SPI part (`pkg/ui/linux/a11y_linux.c`), and keeps it switched off as unfinished. Windows and the Mac have theirs (`uia_win.c`, `a11y_mac.m`); not tried here | B8 cannot pass on Linux | The GTK editor stays on Linux until it can. Windows is tried in the VM |
+| Arabic, Chinese and emoji are drawn as blanks | Linux. The kit has one spare font, DejaVu Sans or else Noto Sans (`pkg/ui/linux/text_linux.c`). Without DejaVu, as on the laptop it was tried on, Arabic is blank too | A pupil who writes a word in Arabic sees nothing. The file is right | Three jobs of different size, all in the kit's `text_linux.c`. Chinese: ask Fontconfig for a font that has the letter; small. Emoji: that, and colour in the glyph atlas; medium. Arabic: the letters have to be joined and set from right to left, so the run has to be shaped in its own font, and the caret has to know; large. Each is kept as a patch the way Harper's is, and offered to Blood. Until then the page in a browser and on the phone shows all three |
+| Markdown is shown as it is typed | everywhere | `**bold**` with its stars | Erle's, to write: see the list below |
+| Light and dark change only at the start | Linux | | Small |
+
+What the try measured in a note of 20,000 letters: a key is on the screen in 5 to 7 ms, at worst 11;
+the window is there in a quarter of a second; 78 MB, and 224 MB for the checker.
 
 ## The seam
 
@@ -46,7 +61,7 @@ against that one file, so they cannot drift apart.
 | `{"read": name}` | `{"name", "text", "stamp"}` | One note |
 | `{"new": name, "template"?}` | the note, or `{"taken": true}` | A new one |
 | `{"write": name, "was", "now", "once"}` | `{"text", "stamp"}`: the note as it stands now, which may hold more than `now` | What was typed. Never whole over what somebody else wrote |
-| `{"hear": "start", "name", "near"}` and `{"hear": "stop"}` | `{"level"}` while it listens; then `{"said": text, "near"}` or `{"later": true}` | Speaking into the page |
+| `{"hear": "start", "name", "near"}` and `{"hear": "stop"}` | `{"level"}` while it listens; then the note as it stands now, `{"text", "stamp"}`, or `{"later": true}` | Speaking into the page. What was said comes back in the note and never by itself: a window that put the words in too would have them twice |
 | `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked |
 | `{"back": name}` | the note as it was one version ago | Versions |
 | `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words |
@@ -59,11 +74,17 @@ opens no connection and writes no file in the notes folder.
 Penpal's eight promises hold, because it is the same brain, and Penpal's own tests are run on
 Erle's copy of it. These are Erle's, on top.
 
+Where three programs have to agree (the window, the desk and the service), the promise is written
+in TLA+ first, in `spec/Window.tla`, and TLC tries every order things can happen in: a key during
+an answer, a program killed, a request that arrives twice or never. `spec/mutants.py` breaks that
+spec in one way at a time and TLC has to notice. The tests on the real code then try the same
+things, by the same names.
+
 | | Promise | Where it is tried |
 |---|---|---|
-| B1 | **Written is kept.** After a pause, and when the window closes or is killed, the folder has what the page has. While the service is away it is kept on this device and sent when it is back, once. | `verify`, every state of a small world: a desk that is slow, away, or stops in the middle. Killed for real in the window test. |
-| B2 | **Nobody is overwritten.** If the note changed elsewhere while it was open (the phone, the service, what was said), both are in it afterwards. The page never sends a note whole over another. | `verify`, two writers on one note; `erle-desk` against the real service. `spec/Together.tla` already says it for the service. |
-| B3 | **Said lands once, where it was asked for.** What is spoken goes after the paragraph the cursor was in when speaking began, also when typing went on meanwhile. Never twice, never lost with the window. | `verify`, speaking and typing in any order, answers late, twice and never. |
+| B1 | **Written is kept.** After a pause, and when the window closes, the folder has what the page has. A window that is killed takes only what was typed since the last pause, and the desk can be killed at any moment and loses nothing. While the service is away it is kept on this device and sent when it is back, once. | `WrittenIsKept` and `InTheEnd` in `spec/Window.tla`. `verify`, every state of a small world: a desk that is slow, away, or stops in the middle. Killed for real in the window test. |
+| B2 | **Nobody is overwritten.** If the note changed elsewhere while it was open (the phone, the service, what was said), both are in it afterwards. The page never sends a note whole over another. | `NobodyOverwritten` and `CutStaysCut` in `spec/Window.tla`; `spec/Together.tla` already says it for the service. `verify`, two writers on one note; `erle-desk` against the real service. |
+| B3 | **Said lands once, where it was asked for.** What is spoken goes after the paragraph the cursor was in when speaking began, also when typing went on meanwhile. Never twice, never lost with the window. | `SaidIsKept`, `HeardOnce` and `SaidWhereAsked` in `spec/Window.tla`. `verify`, speaking and typing in any order, answers late, twice and never. |
 | B4 | **A letter never waits.** It is on the screen within 50 ms in a note of 20,000 letters, with the checker, the desk and the service slow or gone. | Measured in the real window and the real page. Fails the build when slower. |
 | B5 | **The AI editor only offers.** Nothing of it is in the text without a press, and an answer about an older text is dropped. | `verify`, answers that come late and out of order. |
 | B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Nothing leaves the device but to the writer's own service. | The log and every line to the desk are searched for a word that was written. On Android the page has no network of its own. |
@@ -99,14 +120,17 @@ and the old editor goes when every row of its system is green.
 
 1. The seam: `spec/desk-lines.txt`, `erle-desk` against the real service, and the small world for
    `verify`. The promises are written as tests first, and fail.
-2. The window on Linux, until B1 to B9 pass and its rows in `spec/parity.md` are green.
-3. The same window on Windows.
-4. The page on Android, with Kotlin answering the same lines.
-5. The old editors are taken out, one system at a time.
+2. The page on Android, with Kotlin answering the same lines. It is first because nothing in the
+   kit is in its way.
+3. The window on Linux, beside the GTK editor, until B1 to B9 pass and its rows in
+   `spec/parity.md` are green. B8 waits for the kit.
+4. The same window on Windows, where the kit has a screen reader's way in.
+5. The old editors are taken out, one system at a time, each when its own rows are green.
 6. The Mac, when Blood runs there.
 
 ## How to run it
 
-`scripts/blood.sh test` runs all of it: Penpal's promises on the brain, Erle's promises, the lines
+`spec/check.sh` checks `spec/Window.tla` with the others, and `spec/mutants.py` breaks it.
+`scripts/blood.sh test` runs the rest: Penpal's promises on the brain, Erle's promises, the lines
 against the service, and the window. `scripts/blood.sh speed` measures B4. It is part of what
 GitHub runs for every change.

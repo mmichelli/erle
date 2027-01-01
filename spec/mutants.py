@@ -181,12 +181,29 @@ UPDATE = [
  ("a wrong file is kept", " /\\ WF_vars(Throw)", "", {"InTheEnd", "AnsweredInTheEnd"}),
 ]
 
+WINDOW = [
+ ("the desk answers before it has written it down", "           /\\ disk' = [disk EXCEPT !.now = new]\n", "           /\\ disk' = disk\n", {"WrittenIsKept"}),
+ ("the desk takes what the window sends over what it has", "LET new == Merge(r.was, r.now, now)", "LET new == r.now", {"NobodyOverwritten"}),
+ ("an answer makes the page read as the answer does", "/\\ page' = Merge(r.now, new, page) /\\ seen' = new", "/\\ page' = new /\\ seen' = new", {"WrittenIsKept"}),
+ ("news from elsewhere is shown over what was not handed yet", "Show == asked = {} /\\ page = seen /\\ page # now", "Show == asked = {} /\\ page # now", {"WrittenIsKept"}),
+ ("the service writes what it was sent over what is there", "ELSE Merge(r.was, r.now, note)", "ELSE r.now", {"NobodyOverwritten"}),
+ ("a change sent twice is done twice", "LET had == r.id \\in done", "LET had == FALSE", {"CutStaysCut", "NobodyOverwritten"}),
+ ("it is sent before its name is on the disk", "/\\ disk' = [base |-> base, now |-> now, sent |-> text, id |-> name]", "/\\ disk' = disk", {"CutStaysCut", "WrittenIsKept"}),
+ ("an answer from the service throws away what was typed meanwhile", "n == IF keep THEN now ELSE told", "n == IF told = None THEN now ELSE told", {"WrittenIsKept"}),
+ ("reading the note throws away what waits", "    /\\ ~Waiting /\\ asking = {} /\\ base # note", "    /\\ asking = {} /\\ sent = None /\\ base # note", {"WrittenIsKept"}),
+ ("it goes where the caret is when it is sent", "at |-> where[v], copy", "at |-> caret, copy", {"SaidWhereAsked"}),
+ ("a recording is thrown away when nothing could hear it", "/\\ Answer(r, ~unread)", "/\\ Answer(r, TRUE)", {"SaidIsKept"}),
+ ("a recording sent twice is heard twice", "/\\ IF r.v \\in heard THEN Answer(r, TRUE) /\\ UNCHANGED hearing", "/\\ IF FALSE THEN Answer(r, TRUE) /\\ UNCHANGED hearing", {"HeardOnce"}),
+ ("the window never hands what was typed", "    /\\ WF_vars(Hand) /\\ WF_vars", "    /\\ WF_vars", {"InTheEnd"}),
+ ("the window is never told what was written elsewhere", " /\\ WF_vars(Show)\n", "\n", {"InTheEnd"}),
+]
+
 def run(jar, d, name="Erle"):
     out = subprocess.run(["java", "-XX:+UseParallelGC", "-Djava.io.tmpdir=" + d, "-cp", jar, "tlc2.TLC", "-workers", "2",
                           "-metadir", os.path.join(d, "states"), "-config", name + ".cfg", name.split("-")[0]], cwd=d, capture_output=True, text=True).stdout
     hit = set(re.findall(r"(?:Invariant|Action property|Temporal property) (\w+) (?:is|was) violated", out))
     # Older versions do not say which: only this one is about what happens in the end.
-    if "Temporal properties were violated" in out: hit.add("InTheEnd" if name == "Phone" else "AnsweredInTheEnd")
+    if "Temporal properties were violated" in out: hit.add("InTheEnd" if name in ("Phone", "Window") else "AnsweredInTheEnd")
     if not hit and "No error has been found" not in out:
         hit.add("TLC-ERROR: " + " | ".join(l for l in out.splitlines() if "rror" in l or "violated" in l)[:300])
     return hit
@@ -205,7 +222,7 @@ def one(jar, name, what, old, new, expect):
 
 def main():
     jar, only = os.path.abspath(sys.argv[1]), sys.argv[2:]
-    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Round", ROUND), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE), ("Update", UPDATE))
+    all = [(jar, name, *m) for name, mutants in (("Erle", MUTANTS), ("Document", DOCUMENT), ("Together", TOGETHER), ("Phone", PHONE), ("Follow", FOLLOW), ("Round", ROUND), ("Whose", WHOSE), ("Suggest", SUGGEST), ("Suggest-asked", ASKED), ("Held", HELD), ("People", PEOPLE), ("Update", UPDATE), ("Window", WINDOW))
            for m in mutants if not only or any(o in m[0] for o in only)]
     survived = 0
     # Each has two threads of its own.
