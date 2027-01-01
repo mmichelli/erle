@@ -148,6 +148,9 @@ class Bubble : Service() {
         if (i?.action == HIDE) {
             Config.saveFloating(this, false)
             stopSelf()
+        } else if (live === this) {
+            // Each time it is asked to start Android waits for this answer, and ends the app without it, also when it has run for long.
+            try { startForeground(2, notice()) } catch (e: RuntimeException) { stopSelf() }
         }
         return START_NOT_STICKY
     }
