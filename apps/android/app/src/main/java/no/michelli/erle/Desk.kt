@@ -31,8 +31,11 @@ object Desk {
 
     private const val TOO_LONG = 413
 
-    /** There is no laptop, and the phone could not do it. */
+    /** There is no laptop, and the phone cannot do it. */
     const val ALONE = "Connect to your laptop first"
+
+    /** The phone listens, and has not the language, or did not hear all of it. */
+    private const val UNSURE = "Your phone couldn’t write that down"
 
     /** For a field on this phone: the words come back, and nothing is typed on the laptop. */
     fun heard(c: Context, voice: ByteArray?): Heard {
@@ -70,11 +73,13 @@ object Desk {
 
     /** What the laptop's editor suggests about [text]. */
     fun suggests(c: Context, text: String): Suggested {
+        if (!Config.ready(c)) return Suggested(null, ALONE)
         return read(text, Laptop.ask(Config.host(c), "/edit", Config.key(c), text.toByteArray(), "text/plain; charset=utf-8", READS))
     }
 
     /** What it suggests when it is asked about the marks on a text. */
     fun asks(c: Context, request: Request): Suggested {
+        if (!Config.ready(c)) return Suggested(null, ALONE)
         val text = request.text
         fun at(place: Int) = text.codePointCount(0, place)
         val marks = JSONArray(request.marks.map { JSONObject().put("start", at(it.start)).put("end", at(it.end)).put("to", it.to?.let(::at)) })
@@ -92,9 +97,10 @@ object Desk {
     }
 
     private fun send(c: Context, path: String, voice: ByteArray?): Heard {
-        if (!Config.ready(c)) return Heard.Trouble(ALONE, reached = false, sent = false)
         if (voice == null) return Heard.Trouble("Couldn’t record anything")
         if (voice.size < ENOUGH) return Heard.Silence("That was too short")
+        // Not as if it were out of reach: nobody is coming back, so it is kept and not waited for.
+        if (!Config.ready(c)) return Heard.Trouble(if (Ears.there(c)) UNSURE else ALONE, unheard = true, sent = false)
         return read(Laptop.ask(Config.host(c), path, Config.key(c), voice, "application/octet-stream", WAIT), typed = path == "/say")
     }
 

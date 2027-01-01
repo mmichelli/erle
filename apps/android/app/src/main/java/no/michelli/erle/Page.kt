@@ -347,6 +347,7 @@ class Page : AppCompatActivity() {
         if (sheet != null) asked(paper.text.toString())
         val wait = unheard + if (Asks.of(this, name).sent != null) 1 else 0
         status = when {
+            unheard > 0 && !Config.ready(this) && !Ears.busy -> "$unheard not heard yet"
             (Shelf.trouble != null || Asks.away) && wait > 0 -> "$wait to send"
             sheet == null -> Shelf.trouble ?: ""
             else -> word.orEmpty()
@@ -764,7 +765,8 @@ class Page : AppCompatActivity() {
 
     private val watch = object : Runnable {
         override fun run() {
-            val waits = unheard > 0 || Asks.of(this@Page, name).sent != null
+            // With no laptop a recording is waited for only while the phone listens to it.
+            val waits = unheard > 0 && (Config.ready(this@Page) || Ears.busy) || Asks.of(this@Page, name).sent != null
             val idle = Recorder.state == Recorder.Companion.State.IDLE
             val away = Shelf.trouble != null || Asks.away && waits
             if (Recorder.hears(name) != hearing) { hearing = !hearing; slips() }

@@ -171,8 +171,8 @@ object Shelf {
 
     // ── the list ────────────────────────────────────────────────────────────
 
-    /** Whether there are documents at all: the laptop has told of its folder, and still has one. Without a laptop, those made here. */
-    fun has(c: Context) = if (Config.ready(c)) !bare && File(c.filesDir, "docs.json").exists() else waits(c).isNotEmpty()
+    /** Whether there are documents at all: the laptop has told of its folder, and still has one, or there is something made here that it has not got. */
+    fun has(c: Context) = waits(c).isNotEmpty() || Config.ready(c) && !bare && File(c.filesDir, "docs.json").exists()
 
     /**
      * A new page. It is made on the laptop when something stands on it. One of that name that was
@@ -271,12 +271,16 @@ object Shelf {
         Asks.go(app) { Later.wanted(app, left(app)) }
     }
 
-    /** There is no laptop. What was said is heard here, and what could not be is kept until there is one. */
+    /**
+     * There is no laptop. What was said is heard here, and what could not be is kept until there is
+     * one, or the phone has the language. Nothing is out of reach, so that is no trouble. What only
+     * a laptop can answer is told so at once.
+     */
     private fun alone(c: Context) {
-        if (voices(c).isEmpty()) return
+        Asks.go(c)
+        if (voices(c).isEmpty() && trouble == null) return
         line.execute {
-            try { hearHere(c) } catch (e: Exception) { }
-            trouble = Desk.ALONE.takeIf { voices(c).isNotEmpty() }
+            trouble = try { hearHere(c); null } catch (e: Exception) { "Couldn’t save it on this phone" }
             tell()
         }
     }

@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,5 +92,41 @@ class ShelfTest {
         assertEquals(0, Shelf.unheard(phone, "Plan"))
         assertEquals("Plan\n\none\n\ntwo\n\nThe end\n", note())
         assertEquals(note(), Shelf.sheet(phone, "Plan")!!.now)
+    }
+
+    /** What was sent for is done, and the next. */
+    private fun settled(what: () -> Boolean) { repeat(200) { if (what()) return; Thread.sleep(10) }; assertTrue(what()) }
+
+    @Test fun `with no laptop nothing is waited for, and what could not be heard is kept until there is one`() {
+        say("one")
+        val heard = Desk.heard(phone, ByteArray(Desk.ENOUGH)) as Heard.Trouble
+        assertTrue("it is kept", heard.unheard)
+        assertFalse("and not asked again every few seconds", heard.away)
+        assertTrue(Desk.heard(phone, ByteArray(10)) is Heard.Silence)
+        Shelf.send(phone)
+        Thread.sleep(50)
+        assertEquals(null, Shelf.trouble)
+        assertEquals(1, Shelf.unheard(phone, "Plan"))
+        assertTrue(send())
+        assertEquals("Plan\n\none\n\nThe end\n", note())
+    }
+
+    @Test fun `with no laptop a request is a draft again, and says why`() {
+        Asks.change(phone, "Plan") { it.copy(note = "shorter?") }
+        Asks.send(phone, "Plan")
+        settled { Asks.of(phone, "Plan").sent == null }
+        assertEquals("shorter?" to Desk.ALONE, Asks.of(phone, "Plan").let { it.note to it.why })
+        Asks.change(phone, "Plan") { Request() }
+    }
+
+    @Test fun `a page written with no laptop is still there when one is filled in that does not answer`() {
+        assertFalse(Shelf.has(phone))
+        Shelf.new(phone, "Mine")
+        Shelf.typed(phone, "Mine", "", "Hello")
+        assertTrue(Shelf.has(phone))
+        told += listOf("host" to "http://127.0.0.1:1", "key" to "k")
+        assertTrue(Shelf.has(phone))
+        assertEquals(listOf("Mine"), Shelf.list(phone).map { it.name })
+        Shelf.settle(phone)
     }
 }

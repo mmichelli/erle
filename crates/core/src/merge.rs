@@ -317,6 +317,14 @@ mod tests {
     }
 
     #[test]
+    fn a_page_begun_on_a_phone_with_no_laptop_and_the_note_of_that_name_are_both_kept() {
+        let both = merge("", "Said on the phone.\n\nAnd this.\n", "# Today\n\nWritten at the desk.\n");
+        for line in ["Said on the phone.", "And this.", "# Today", "Written at the desk."] {
+            assert_eq!(both.lines().filter(|l| *l == line).count(), 1, "{both}");
+        }
+    }
+
+    #[test]
     fn two_long_texts_with_nothing_in_common_do_not_take_long() {
         let long = |word: &str| (0..5000).map(|n| format!("{word}{n}\n")).collect::<String>();
         let (a, b) = (long("a"), long("b"));
