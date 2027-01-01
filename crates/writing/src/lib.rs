@@ -122,6 +122,9 @@ impl Writing {
         brands::be_kind(text, &mut found);
         brands::ask_which(text, &mut found);
         american::leave(text, &mut found);
+        found.retain(|f| !a_cheque(text, f));
+        // Who works "lates" has written what they meant.
+        found.iter_mut().filter(|f| written(text, f).eq_ignore_ascii_case("lates")).for_each(|f| f.sure = false);
         found.iter_mut().for_each(|f| because(text, f));
         found
     }
@@ -202,6 +205,18 @@ fn together(text: &str, found: &Found) -> Option<String> {
     }
     let next = after.strip_prefix(' ')?.split(|c: char| !c.is_alphanumeric()).next().and_then(who)?;
     Some(format!("{to} {next}"))
+}
+
+fn written(text: &str, found: &Found) -> String {
+    text.chars().skip(found.start).take(found.end - found.start).collect()
+}
+
+/// "Check that the cheque has cleared": after "the" or "my" it is the one from the bank, whatever stands near it.
+fn a_cheque(text: &str, found: &Found) -> bool {
+    const WHOSE: &[&str] = &["the", "a", "this", "that", "my", "your", "his", "her", "our", "their", "no", "every", "another"];
+    let before: String = text.chars().take(found.start).collect();
+    let before = before.split_whitespace().next_back().unwrap_or_default().to_lowercase();
+    ["cheque", "cheques"].contains(&&written(text, found).to_lowercase()[..]) && WHOSE.contains(&&before[..])
 }
 
 /// What went wrong in the letters, when it is clear which word was meant.
@@ -343,5 +358,23 @@ mod tests {
         assert_eq!(apostrophe::missing("A hows is good.", &names).len(), 1);
         names = Table::parse("names\nhows = hows\n");
         assert!(apostrophe::missing("A hows is good.", &names).is_empty());
+    }
+
+    #[test]
+    fn a_cheque_from_the_bank_stays_one() {
+        let model = |text: &str, was: &str, to: &str, slip: Slip| {
+            struct Says(Fix);
+            impl Reads for Says {
+                fn read(&self, _: &str) -> Option<Vec<Fix>> {
+                    Some(vec![self.0.clone()])
+                }
+            }
+            let start = text.rfind(was).unwrap();
+            let says = Says(Fix { start, end: start + was.len(), to: to.into(), slip, or: Vec::new() });
+            Writing::default().check(text, &Table::default(), Some(&says)).0.into_iter().filter(|f| f.start == start).map(|f| f.sure).collect::<Vec<_>>()
+        };
+        assert!(model("Could you check that the cheque has cleared?", "cheque", "check", Slip::Alike).is_empty());
+        assert_eq!(model("Can you cheque my homework?", "cheque", "check", Slip::Alike), [true]);
+        assert_eq!(model("They are on lates this week.", "lates", "late", Slip::Spelling), [false]);
     }
 }
