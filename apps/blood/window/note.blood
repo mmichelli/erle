@@ -32,6 +32,7 @@ pub fn Desk.page(d: Desk) -> str { if d.opening { d.coming.clone() } else { as_f
 /// This window is for the note with this name. `seed` is a name that no other window ever had.
 pub fn Desk.open_note(mut d: Desk, name: str, seed: str) {
     d.seam = erle.Seam.open(name, seed)
+    d.shown = false
     d.todo.push(.Start)
 }
 
@@ -59,6 +60,8 @@ fn Desk.page_is(mut d: Desk, raw: str) {
     d.ends = ends
     let first = !d.shown && d.box.text.is_empty()
     d.shown = true
+    // Whatever was said while the note could not be had is over.
+    if first && !d.editor.says.is_empty() { d.says("") }
     if !first {
         d.follow_note(text)
         return
@@ -72,11 +75,56 @@ fn Desk.page_is(mut d: Desk, raw: str) {
 
 /// The brain was given the note and has done all it was going to. If it did not put the note on the page, it is put there now.
 pub fn Desk.settle_note(mut d: Desk) {
-    if !d.opening || !d.todo.is_empty() { return }
-    d.opening = false
-    let (text, _ends) = plain(d.coming)
-    d.coming = ""
-    if d.box.text != text { d.follow_note(text) }
+    if !d.todo.is_empty() { return }
+    if d.opening {
+        d.opening = false
+        let (text, _ends) = plain(d.coming)
+        d.coming = ""
+        if d.box.text != text { d.follow_note(text) }
+    }
+    if d.shown && !d.early.is_empty() { d.put_early() }
+}
+
+/// The note has come. A note opens with the caret at its start, and what was typed before it came is put in from there,
+/// key by key in the order typed, as if it had been typed now.
+fn Desk.put_early(mut d: Desk) {
+    for act in std.mem.replace(mut d.early, []) {
+        match act {
+            .Key { key, mods, to: _ } => d.press(key, mods, d.led_blind(key, mods.cmd || mods.ctrl))
+            _ => d.did(act, d.top)
+        }
+    }
+    d.follow = true
+}
+
+/// Where a key that moves the caret leads, for a key that was pressed before there was a text to see. The rows are not
+/// drawn yet, so a line is a line of the text here, and a page is twenty of them.
+fn Desk.led_blind(d: Desk, key: ui.KeyIn, ctrl: bool) -> u64 {
+    let caret = d.box.caret
+    let (a, z) = line_at(d.box.text, caret)
+    match key {
+        .Home => if ctrl { 0 } else { a }
+        .End => if ctrl { d.box.text.len() } else { z }
+        .Up | .Down | .PageUp | .PageDown => {
+            let lines: u64 = if key is .PageUp || key is .PageDown { 20 } else { 1 }
+            let (from, to) = (a, z)
+            for _ in 0..lines {
+                if key is .Up || key is .PageUp {
+                    if from == 0 { return 0 }
+                    let (b, y) = line_at(d.box.text, from - 1)
+                    from = b
+                    to = y
+                } else {
+                    if to >= d.box.text.len() { return d.box.text.len() }
+                    let (b, y) = line_at(d.box.text, to + 1)
+                    from = b
+                    to = y
+                }
+            }
+            std.num.min(from + (caret - a), to)
+        }
+        _ => caret
+    }
 }
 
 fn Desk.follow_note(mut d: Desk, text: str) {
@@ -98,7 +146,11 @@ pub fn name_in(name: str) -> str {
 pub fn Desk.pause_note(mut d: Desk) { d.orders(d.seam.paused(d.page())) }
 
 /// A second has gone by: is there news, and is the desk still there?
-pub fn Desk.second(mut d: Desk) { d.orders(d.seam.tick(d.page())) }
+pub fn Desk.second(mut d: Desk) {
+    d.orders(d.seam.tick(d.page()))
+    // Somebody types and sees nothing: it is said why.
+    if !d.shown && !d.early.is_empty() && d.editor.says.is_empty() { d.says(erle.NO_TEXT) }
+}
 
 /// A line from the desk.
 pub fn Desk.desk_said(mut d: Desk, line: str) { d.orders(d.seam.heard(line, d.page())) }
@@ -111,8 +163,8 @@ pub fn Desk.desk_started(mut d: Desk) { d.orders(d.seam.started(d.page())) }
 /// The window is asked to close: the desk gets what was typed now, pause or not.
 pub fn Desk.hand_last(mut d: Desk) { d.orders(d.seam.leaving(d.page())) }
 
-/// The desk has all that is on the page.
-pub fn Desk.kept(d: Desk) -> bool { d.seam.kept(d.page()) }
+/// The desk has all that was typed. A note that has not come has nothing of ours in it, unless keys wait for it.
+pub fn Desk.kept(d: Desk) -> bool { d.early.is_empty() && (!d.shown || d.seam.kept(d.page())) }
 
 test "a note keeps its line ends and its first mark" {
     let (text, ends) = plain("\u{feff}One\r\nTwo\r\n")

@@ -42,6 +42,10 @@ fn bit(i: u8) -> u8 { 1u8 << i }
     Drops
     /// A recording that was heard is sent again.
     Twice
+    /// Keys before the note has come are shown in the empty page, as if that were the note.
+    Blank
+    /// The keys that were kept until the note came are not put in when it comes.
+    Mislays
 }
 
 /// The desk, and its disk: it writes there before it answers, so a desk that is killed comes back as it was.
@@ -64,6 +68,9 @@ fn bit(i: u8) -> u8 { 1u8 << i }
     caret: u64 = 0
     /// A key since the last pause: the clock for the next one runs. A pause comes once after the last key, and not again.
     fresh: bool = false
+    /// The note's text has come on the page once. Until then what is typed is kept here, in the order typed, and not shown.
+    shown: bool = false
+    early: Vec<u8> = []
     /// The lines on their way, in the order they were sent.
     to_desk: Vec<str> = []
     to_window: Vec<str> = []
@@ -174,6 +181,17 @@ fn obey(mut w: World, orders: Vec<Order>, fault: Fault) {
             .Page(text) => {
                 w.caret = place_in(w.page, text, w.caret)
                 w.page = text.clone()
+                // The note has come: what was typed before it is put in now, in the order typed.
+                if !w.shown {
+                    w.shown = true
+                    let waiting = std.mem.replace(mut w.early, [])
+                    if fault != .Mislays && !waiting.is_empty() {
+                        for i in waiting { w.page = with(w.page, i) }
+                        w.caret = w.page.len()
+                        w.fresh = true
+                        w.seam.typed(w.page)
+                    }
+                }
             }
             // The desk hangs. A window stops it and starts it again; one that is away can't be started.
             .Start => if w.desk.up {
@@ -291,6 +309,8 @@ fn window_killed(mut w: World, fault: Fault) {
     w.page = ""
     w.caret = 0
     w.fresh = false
+    w.shown = false
+    w.early = []
     w.to_desk = []
     w.to_window = []
     recording_ends(mut w)
@@ -422,6 +442,55 @@ test "a note is opened: the desk is asked for it, and what it answers is the pag
     assert s.seen == "One.\n\nTwo 🫐.\n" && s.kept("One.\n\nTwo 🫐.\n")
 }
 
+test "before the note's text has come nothing is handed, and the first text is the page whatever was there" {
+    let s = Seam.open("Plan", "a1b2c3")
+    let asked = lines_of(s.started(""))
+    let id = number_in(asked[0], "id")
+    // A window that showed keys in the empty page would have this to hand. It is not taken: it is not a change to the note.
+    s.typed("typed too soon")
+    assert s.paused("typed too soon").is_empty() && s.leaving("typed too soon").is_empty()
+    assert !s.kept("")
+    let first = s.heard("{\"id\": $id, \"name\": \"Plan\", \"text\": \"One.\", \"stamp\": \"1\"}", "")
+    assert pages_of(first) == ["One."] && s.kept("One.")
+    // From then on it is as ever: news is not shown over what is typed.
+    let again = lines_of(s.tick("One."))
+    let late = s.heard("{\"id\": ${number_in(again[0], "id")}, \"name\": \"Plan\", \"text\": \"One. Two.\", \"stamp\": \"2\"}", "One. typed")
+    assert pages_of(late).is_empty()
+}
+
+test "a note that is empty, or not there yet, has come too: the window is told so, and may put in what it kept" {
+    let s = Seam.open("Plan", "a1b2c3")
+    let id = number_in(lines_of(s.started(""))[0], "id")
+    assert pages_of(s.heard("{\"id\": $id, \"name\": \"Plan\", \"text\": \"\", \"stamp\": \"1\"}", "")) == [""]
+    let hand = lines_of(s.paused("first words"))
+    assert said(hand[0], "was") == .Some("") && said(hand[0], "now") == .Some("first words")
+    let t = Seam.open("Plan", "a1b2c3")
+    let no = number_in(lines_of(t.started(""))[0], "id")
+    assert pages_of(t.heard("{\"id\": $no, \"error\": \"not there\", \"say\": \"It's no longer there\"}", "")) == [""]
+    assert lines_of(t.paused("first words")).len() == 1
+}
+
+test "no text to be had: it says so once, goes on asking, and the text that comes later is the first" {
+    let s = Seam.open("Plan", "a1b2c3")
+    let id = number_in(lines_of(s.started(""))[0], "id")
+    let away = s.heard("{\"id\": $id, \"away\": true}", "")
+    assert pages_of(away).is_empty() && told(away).len() == 1 && !s.kept("")
+    assert s.paused("").is_empty()
+    let again = lines_of(s.tick(""))
+    assert said(again[0], "read") == .Some("Plan")
+    let still = s.heard("{\"id\": ${number_in(again[0], "id")}, \"away\": true}", "")
+    assert told(still).is_empty()
+    let once_more = lines_of(s.tick(""))
+    // What the desk keeps on its shelf while the service is away counts.
+    let shelf = s.heard("{\"id\": ${number_in(once_more[0], "id")}, \"name\": \"Plan\", \"text\": \"One.\", \"stamp\": null, \"later\": true}", "")
+    assert pages_of(shelf) == ["One."] && s.kept("One.")
+    // Another refusal is no note: nothing is the page, and nothing is handed.
+    let u = Seam.open("../x", "a1b2c3")
+    let no = number_in(lines_of(u.started(""))[0], "id")
+    let refused = u.heard("{\"id\": $no, \"error\": \"name\", \"say\": \"That is no name for a note\"}", "")
+    assert pages_of(refused).is_empty() && told(refused) == ["That is no name for a note"] && u.paused("x").is_empty()
+}
+
 test "Hand: after a pause the desk is told how the text read, and how it reads" {
     let s = open_on("One.\n")
     s.typed("One.\n\nTwo.\n")
@@ -516,8 +585,9 @@ test "a desk that does not answer is stopped and started again" {
 
 test "a window that is opened again hands under other names" {
     let (a, b) = (Seam.open("Plan", "a1b2c3"), Seam.open("Plan", "d4e5f6"))
-    let _ = a.started("")
-    let _ = b.started("")
+    // Both have the note, which is empty.
+    let _ = a.heard("{\"id\": ${number_in(lines_of(a.started(""))[0], "id")}, \"text\": \"\"}", "")
+    let _ = b.heard("{\"id\": ${number_in(lines_of(b.started(""))[0], "id")}, \"text\": \"\"}", "")
     a.typed("One.")
     b.typed("One.")
     assert said(lines_of(a.paused("One."))[0], "once") != said(lines_of(b.paused("One."))[0], "once")

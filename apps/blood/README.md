@@ -35,7 +35,10 @@ folder and can be slow.
   - `main.blood`: starts the desk and the checker, carries the lines both ways, and never waits for either.
     What the desk is to be told waits in the window until the desk takes it.
   - `note.blood`: obeys the seam's orders. The desk's text comes on the page where it differs, the caret stays
-    with its words, and Undo takes it back. A note keeps the line ends it came with.
+    with its words, and Undo takes it back. A note keeps the line ends it came with. Until the note's text has
+    come the first time, keys are kept and not shown: an empty page is not the note, and nothing on it is
+    handed. When the text comes they are put in at the caret, in the order typed. A note opens with the caret
+    at its start.
   - `note_tests.blood`: the same promises on the window itself, against a toy desk.
   - `desk.blood`, `look.blood`, `panels.blood`: Penpal's window, without its list of texts and without its
     files. One window is one note.
@@ -76,10 +79,15 @@ The checker, the fonts and the rules are not built here. They are taken from a b
 
 ## What the real window is put through
 
-`try/window-test.sh`: a note is opened and typed in; the window is killed with SIGKILL in the middle of a word;
+`try/window-test.sh`: a note is opened and typed in at once, before the desk has answered; the window is killed with SIGKILL in the middle of a word;
 it is opened again while another program writes in the note; the desk is killed with SIGKILL; the program is
 told to end before any pause. After each the folder is read. Then the program's own output, the lines to the
 desk and the editor's own files are searched for the words that were typed.
+
+Every run of `wtype` is a new keyboard to sway, and sway can hand a program the first key of a new keyboard as
+already down, without a press. No program types such a key. So `keys` in `try/hidden.sh` sends a key that
+means nothing first. `ERLE_DESK_TRACE=file` makes the stand-in write down every line both ways with the time,
+and `NOTE_DEBUG=1` makes the window write down what it gets from the desktop: together they say what happened.
 
 `try/speed.sh`: a note of 20,000 letters, a key every 40 ms, while the desk takes 2 s for an answer, then hangs,
 then is killed and started again. It fails if a key took more than 50 ms to become a frame, or if a word that

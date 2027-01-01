@@ -338,6 +338,8 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
             }
         }
         // The phone and the service write the same note. Once a second the desk is asked how it reads now.
+        // The first second begins now: the desk is started once, and not a second time by the clock.
+        if looked == 0 { looked = r.now_ns() }
         if r.now_ns() - looked >= 1000 * MS {
             looked = r.now_ns()
             d.second()
@@ -402,7 +404,13 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
                 changed = true
             }
         }
-        while !d.todo.is_empty() {
+        loop {
+            // Nothing more to do: if the note has just come, it is put on the page now with what was typed before it, and
+            // that may ask for more.
+            if d.todo.is_empty() {
+                d.settle_note()
+                if d.todo.is_empty() { break }
+            }
             let todo = std.mem.replace(mut d.todo, [])
             changed = true
             for one in todo {
@@ -447,12 +455,11 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
                         if wire is .Some(_) { d.desk_started() } else if !missed {
                             // Said once. It is tried again every second, and what is written stays on the page meanwhile.
                             missed = true
-                            d.says(NO_DESK)
+                            d.says(if d.shown { NO_DESK } else { erle.NO_TEXT })
                         }
                     }
                 }
             }
-            d.settle_note()
         }
         // The desk takes what it can of what it is told. The rest waits, and no key waits for it.
         let there = match move wire {
