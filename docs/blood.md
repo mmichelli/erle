@@ -117,6 +117,22 @@ speaking began and the paragraph was changed since, what was said goes last.
 
 Known gap: a desk that is killed while the microphone is open leaves the recorder running.
 
+Known gap, B4 on the phone: measured only on the emulator, which draws in software, and there it is over 50 ms at
+worst. 30 letters were put in at the caret of the new page in the Android app through the WebView's debug socket
+(`Input.insertText`), with a clock in the page from `beforeinput` to the first task after the next frame.
+
+| | 156 letters | 36,168 letters |
+|---|---|---|
+| The page's input handlers, median (worst) | 1.6 ms (9.3) | 10.3 ms (46.9) |
+| The frame: its callbacks, style, layout, paint, median (worst) | 1.2 ms (3.3) | 14.9 ms (42.6) |
+| All, from the key to after the frame, median (worst) | 14.7 ms (18.9) | 31.6 ms (71.8) |
+| Layout for one letter (`Performance.getMetrics`) | 0.5 ms | 7.9 ms |
+
+Layout runs twice for each key, once inside the input handler and once in the frame, and it is what grows with the
+length of the note. The page's own script does not: sampled, it is under 2 ms a letter in the long note. The whole
+text goes to the editor on each key, which costs under 1 ms, and to the app only once, after the pause. Nothing in
+Penpal's page was changed for this. It is to be measured on a real phone first, where drawing is not in software.
+
 Still open, found while building the Blood side:
 
 - Nothing tells the window that a note changed elsewhere: it asks `read` every second. Cheap on one
