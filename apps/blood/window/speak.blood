@@ -22,8 +22,8 @@ pub fn Desk.speak(mut d: Desk) {
 pub fn Desk.hearing_words(d: Desk) -> str {
     match d.seam.ear {
         .Off => ""
-        .On(_) => LISTENING
-        .Ending(_) => WRITING_DOWN
+        .On(_) => erle.t(d.editor, LISTENING)
+        .Ending(_) => erle.t(d.editor, WRITING_DOWN)
     }
 }
 
@@ -33,7 +33,7 @@ fn speak_button(d: Desk, mut v: ui.View<Msg>, p: Paint) {
     let look = v.style(ui.Style { radius: ROUND, bg: .Some(if on { p.hover } else { clear() }), hover_bg: .Some(p.hover) })
     v.row("speak", ui.Box { style: look, w: .Fixed(ROW), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => icon(d, mut v, MIC, if on { Tone.Purple } else { Tone.Ink }, 24.0) }
     v.on_click(.Speak)
-    v.describe_click_label(if on { "Stop speaking" } else { "Speak" })
+    v.describe_click_label(if on { erle.t(d.editor, "Stop speaking") } else { erle.t(d.editor, "Speak") })
 }
 
 /// Small in the corner, where it says what is not sent: that it listens, and a line that is as long as it is loud.

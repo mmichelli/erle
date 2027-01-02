@@ -196,7 +196,7 @@ fn texts(d: Desk, mut v: ui.View<Msg>, p: Paint, room: f32) {
     if s.notes.len() > 1 && s.renaming == 0 {
         field(d, mut v, p, "search", mix.t(d.editor, "Search in your texts"), d.field, .Search, room, after)
     }
-    item(d, mut v, p, "new", mix.PLUS, .Purple, "New text", .Fill, false, .NewText)
+    item(d, mut v, p, "new", mix.PLUS, .Purple, mix.t(d.editor, "New text"), .Fill, false, .NewText)
     let any = false
     for i in 0..s.notes.len() {
         let n = s.notes[i]

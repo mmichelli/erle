@@ -22,7 +22,7 @@ pub fn as_file(text: str, ends: Ends) -> str {
 /// Says what happened. There is nothing to undo about it.
 fn Desk.says(mut d: Desk, what: str) {
     d.editor.back = .None
-    d.port("says", what)
+    d.port("says", erle.t(d.editor, what))
 }
 
 /// The page as the desk is told it: the note, with the line ends it came with. A note that is on its way to the page counts
@@ -148,7 +148,7 @@ fn Desk.follow_note(mut d: Desk, text: str) {
 pub const NOT_SENT: str = "Not sent yet. It is kept on this computer."
 
 /// What waits: the desk keeps something of the note that the service has not got. Said small in the corner.
-pub fn Desk.waiting_words(d: Desk) -> str { if !d.shown || !d.seam.later { "" } else if d.seam.unheard { plug.NOT_HEARD } else { NOT_SENT } }
+pub fn Desk.waiting_words(d: Desk) -> str { if !d.shown || !d.seam.later { "" } else { erle.t(d.editor, if d.seam.unheard { plug.NOT_HEARD } else { NOT_SENT }) } }
 
 /// The last part of a note's name: "Work/Plan" is "Plan".
 pub fn name_in(name: str) -> str {

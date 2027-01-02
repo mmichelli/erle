@@ -188,21 +188,21 @@ test "the note is on the page when the desk has said how it reads, and not befor
     w.port("desk", "{\"id\": 4, \"away\": true}")
     assert !w.page.begun && w.page.editor.says == plug.NO_TEXT
     w.hear(.Timeout(TICK))
-    assert w.last() == "{\"id\": 10, \"read\": \"Work/Plan\"}"
-    w.port("desk", "{\"id\": 10, \"name\": \"Work/Plan\", \"text\": \"One.\\n\\nBlåbær 🫐\\n\", \"stamp\": 12}")
+    assert w.last() == "{\"id\": 12, \"read\": \"Work/Plan\"}"
+    w.port("desk", "{\"id\": 12, \"name\": \"Work/Plan\", \"text\": \"One.\\n\\nBlåbær 🫐\\n\", \"stamp\": 12}")
     assert w.page.begun && w.box == "One.\n\nBlåbær 🫐\n" && w.page.editor.text == w.box
     assert w.page.editor.says.is_empty()
     // Nothing was typed, so nothing is handed back.
     w.hear(.Timeout(TICK))
-    assert w.last() == "{\"id\": 11, \"read\": \"Work/Plan\"}"
+    assert w.last() == "{\"id\": 13, \"read\": \"Work/Plan\"}"
 }
 
 test "what is typed is handed to the desk after a pause, and nothing is kept in the browser" {
     let w = opened("One.\n")
     w.write("One.\nTwo")
     w.pause()
-    assert w.wrote() == "{\"id\": 10, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\nTwo\", \"once\": \"typed-seed-1\"}"
-    w.port("desk", "{\"id\": 10, \"text\": \"One.\\nTwo\", \"stamp\": null}")
+    assert w.wrote() == "{\"id\": 12, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\nTwo\", \"once\": \"typed-seed-1\"}"
+    w.port("desk", "{\"id\": 12, \"text\": \"One.\\nTwo\", \"stamp\": null}")
     assert w.page.seam.kept(w.page.text()) && w.orders.is_empty()
     assert !w.stored
 }
@@ -210,7 +210,7 @@ test "what is typed is handed to the desk after a pause, and nothing is kept in 
 test "what was written elsewhere comes into the text box as if it was typed, and is not handed back before it is there" {
     let w = opened("One.\n\nTwo.\n")
     w.hear(.Timeout(TICK))
-    w.port("desk", "{\"id\": 10, \"name\": \"Plan\", \"text\": \"One.\\n\\nTwo.\\n\\nThree, on the laptop.\\n\", \"stamp\": 3}")
+    w.port("desk", "{\"id\": 12, \"name\": \"Plan\", \"text\": \"One.\\n\\nTwo.\\n\\nThree, on the laptop.\\n\", \"stamp\": 3}")
     assert w.orders == ["11\n11\n11 11 23\n\nThree, on the laptop.\n"]
     // The text box has not done it yet, and a second goes by.
     let before = w.lines.len()
@@ -264,7 +264,35 @@ test "how the page looks is kept at the desk, a number under each name" {
     for id in 5..10 { w.port("desk", "{\"id\": $id, \"value\": ${if id == 5 { "3" } else { "null" }}}") }
     assert w.page.editor.look.size == 3
     w.press(.Size(4))
-    assert w.last() == "{\"id\": 10, \"keep\": \"text-size\", \"value\": 4}"
+    assert w.last() == "{\"id\": 12, \"keep\": \"text-size\", \"value\": 4}"
+}
+
+test "Norwegian: the language of the note and of the editor's words are the app's to keep, and both are asked for" {
+    let w = opened("Is til dessert")
+    assert w.lines.contains("{\"id\": 10, \"kept\": \"language\"}") && w.lines.contains("{\"id\": 11, \"kept\": \"text-language:Plan\"}")
+    let many = w.lines.len()
+    assert !mix.norwegian_words(w.page.editor) && w.page.editor.tongue == 0
+    w.port("desk", "{\"id\": 10, \"value\": \"nb\"}")
+    w.port("desk", "{\"id\": 11, \"value\": \"nb\"}")
+    assert mix.norwegian_words(w.page.editor) && w.page.editor.tongue == 2 && !w.stored
+    // What the app has is not handed back to it. What the writer chooses is.
+    assert w.lines.len() == many
+    w.press(.Tongue(1))
+    assert w.last() == "{\"id\": 12, \"keep\": \"text-language:Plan\", \"value\": \"en\"}"
+    w.press(.Words(0))
+    assert w.last() == "{\"id\": 13, \"keep\": \"language\", \"value\": \"\"}"
+}
+
+test "Norwegian: Erle's own buttons and what the page says are Norwegian where the phone is" {
+    let w = opened("One.\n")
+    w.port("speaks", "nb-NO")
+    assert w.shows().contains("aria-label=\"Snakk\"") && !w.shows().contains("aria-label=\"Speak\"")
+    w.port("desk", "{\"heard\": \"phone\"}")
+    assert w.page.editor.says == "Skrevet ned på denne telefonen"
+    for _ in 0..SAID_FOR { w.hear(.Timeout(TICK)) }
+    assert w.page.editor.says.is_empty()
+    w.port("desk", "{\"note\": \"gone\"}")
+    assert w.page.editor.says.starts_with("Slettet på")
 }
 
 test "keys pressed before the note came are in it, and the desk gets them" {
@@ -280,7 +308,7 @@ test "keys pressed before the note came are in it, and the desk gets them" {
     for line in w.lines { assert !line.contains("\"write\"") }
     w.port("desk", "{\"id\": 4, \"name\": \"Plan\", \"text\": \"One.\\n\", \"stamp\": 1}")
     assert w.page.editor.text.contains("One.") && w.page.editor.text.contains("Hi ")
-    assert w.wrote() == "{\"id\": 10, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\n\\nHi \", \"once\": \"typed-seed-1\"}"
+    assert w.wrote() == "{\"id\": 12, \"write\": \"Plan\", \"was\": \"One.\\n\", \"now\": \"One.\\n\\nHi \", \"once\": \"typed-seed-1\"}"
 }
 
 test "a note that is not there yet is an empty page, begun by writing in it" {
@@ -294,7 +322,7 @@ test "a note that is not there yet is an empty page, begun by writing in it" {
     assert w.page.begun && w.page.editor.text.is_empty()
     w.write("First words")
     w.pause()
-    assert w.wrote() == "{\"id\": 10, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
+    assert w.wrote() == "{\"id\": 12, \"write\": \"New one\", \"was\": \"\", \"now\": \"First words\", \"once\": \"typed-seed-1\"}"
 }
 
 test "the button for speaking is there with the note: it starts the desk's hearing, stops it, and waits for the words" {
@@ -305,12 +333,12 @@ test "the button for speaking is there with the note: it starts the desk's heari
     // The caret is in the second paragraph.
     w.port("at", "8 8 0 text")
     w.tap("speak")
-    assert w.last() == "{\"id\": 10, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"Two.\"}"
+    assert w.last() == "{\"id\": 12, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"Two.\"}"
     assert w.drew && w.shows().contains("aria-label=\"Stop\"") && w.shows().contains("aria-pressed=\"true\"")
-    w.port("desk", "{\"id\": 10, \"level\": 0.5}")
+    w.port("desk", "{\"id\": 12, \"level\": 0.5}")
     assert w.drew && w.shows().contains("data-loud=\"50\"")
     w.tap("speak")
-    assert w.last() == "{\"id\": 11, \"hear\": \"stop\"}"
+    assert w.last() == "{\"id\": 13, \"hear\": \"stop\"}"
     assert w.drew && w.shows().contains("aria-label=\"Writing it down\"") && w.shows().contains("aria-disabled=\"true\"")
     // A press while it waits asks nothing more.
     let asked = w.lines.len()
@@ -319,7 +347,7 @@ test "the button for speaking is there with the note: it starts the desk's heari
     // The page puts nothing in by itself: the words come in the note, and only there.
     assert w.orders.is_empty() && w.box == "One.\n\nTwo.\n"
     w.port("desk", "{\"heard\": \"phone\"}")
-    w.port("desk", "{\"id\": 11, \"text\": \"One.\\n\\nTwo.\\n\\nthe list goes out on friday\\n\", \"stamp\": 3}")
+    w.port("desk", "{\"id\": 13, \"text\": \"One.\\n\\nTwo.\\n\\nthe list goes out on friday\\n\", \"stamp\": 3}")
     assert w.orders.len() == 1
     w.put()
     assert w.box == "One.\n\nTwo.\n\nthe list goes out on friday\n"
@@ -336,14 +364,14 @@ test "typing goes on while it listens, and what was said comes once, where the d
     assert w.last().contains("\"hear\": \"start\"") && w.last().contains("\"near\": \"One.\"")
     w.write("One.\n\nTwo, typed meanwhile.\n")
     w.pause()
-    assert w.wrote() == "{\"id\": 11, \"write\": \"Plan\", \"was\": \"One.\\n\\nTwo.\\n\", \"now\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"once\": \"typed-seed-1\"}"
-    w.port("desk", "{\"id\": 11, \"text\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": null}")
+    assert w.wrote() == "{\"id\": 13, \"write\": \"Plan\", \"was\": \"One.\\n\\nTwo.\\n\", \"now\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"once\": \"typed-seed-1\"}"
+    w.port("desk", "{\"id\": 13, \"text\": \"One.\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": null}")
     assert w.shows().contains("aria-label=\"Stop\"")
     w.tap("speak")
     // What was typed is a change in the note too, and was handed as one: the number after it.
-    assert w.last() == "{\"id\": 13, \"hear\": \"stop\"}"
+    assert w.last() == "{\"id\": 15, \"hear\": \"stop\"}"
     w.port("desk", "{\"heard\": \"laptop\"}")
-    w.port("desk", "{\"id\": 13, \"text\": \"One.\\n\\nthe list goes out on friday\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": 4}")
+    w.port("desk", "{\"id\": 15, \"text\": \"One.\\n\\nthe list goes out on friday\\n\\nTwo, typed meanwhile.\\n\", \"stamp\": 4}")
     w.put()
     assert w.box == "One.\n\nthe list goes out on friday\n\nTwo, typed meanwhile.\n" && w.shows().contains("Written down on your laptop")
     // It is the note's, and is not handed back as if somebody typed it.
@@ -356,16 +384,16 @@ test "typing goes on while it listens, and what was said comes once, where the d
 test "when it cannot listen the page says why in one line, the app can press the button, and what nobody heard yet is said to be kept" {
     let w = opened("One.\n")
     w.tap("speak")
-    w.port("desk", "{\"id\": 10, \"error\": \"no microphone\", \"say\": \"Erle needs the microphone first\"}")
+    w.port("desk", "{\"id\": 12, \"error\": \"no microphone\", \"say\": \"Erle needs the microphone first\"}")
     assert w.page.editor.says == "Erle needs the microphone first" && w.shows().contains("aria-label=\"Speak\"")
     // The microphone was allowed: the app presses it.
     w.port("desk", "{\"key\": \"speak\"}")
-    assert w.last() == "{\"id\": 11, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"One.\"}"
+    assert w.last() == "{\"id\": 13, \"hear\": \"start\", \"name\": \"Plan\", \"near\": \"One.\"}"
     // The button is never under a panel, a sheet or a card of Penpal's: when one opens, the button stands back, and
     // what it was listening to ends there.
     w.press(.Open(.Look))
-    assert w.last() == "{\"id\": 12, \"hear\": \"stop\"}" && !w.shows().contains("id=\"say\"")
-    w.port("desk", "{\"id\": 12, \"later\": true}")
+    assert w.last() == "{\"id\": 14, \"hear\": \"stop\"}" && !w.shows().contains("id=\"say\"")
+    w.port("desk", "{\"id\": 14, \"later\": true}")
     assert w.page.editor.says.contains("kept") && !w.shows().contains("Written down")
     // The panel is still open.
     assert plug.brain_open(w.page.editor) && !w.shows().contains("id=\"say\"")
@@ -393,9 +421,9 @@ test "marked words are put to the AI editor: what is wanted is typed, its offers
     w.tap("ask")
     assert w.shows().contains("id=\"want\"") && !w.shows().contains("id=\"say\"") && !w.shows().contains("id=\"ask\"")
     w.tap("want which day")
-    assert w.last() == "{\"id\": 10, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"which day\"}"
+    assert w.last() == "{\"id\": 12, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"which day\"}"
     assert !w.shows().contains("id=\"want\"")
-    w.port("desk", "{\"id\": 10, $OFFERS}")
+    w.port("desk", "{\"id\": 12, $OFFERS}")
     // The first offer is a card, as Penpal shows what it found. The text is as it was.
     assert w.orders.is_empty() && w.box == "The list goes out thursday.\n"
     let card = w.shows()
@@ -418,15 +446,15 @@ test "no AI editor is said in one line, and an answer about an older text is dro
     w.port("at", "18 26 0 text")
     w.tap("ask")
     w.tap("want which day")
-    w.port("desk", "{\"id\": 10, \"none\": \"no editor\", \"say\": \"The AI editor is off\"}")
+    w.port("desk", "{\"id\": 12, \"none\": \"no editor\", \"say\": \"The AI editor is off\"}")
     assert w.page.editor.says == "The AI editor is off" && !w.shows().contains("id=\"advice\"")
     // Asked again, and somebody writes before the answer comes: the places in it are places in the older text.
     w.port("at", "18 26 0 text")
     w.tap("ask")
     w.tap("want ")
-    assert w.last() == "{\"id\": 11, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"\"}"
+    assert w.last() == "{\"id\": 13, \"ask\": \"The list goes out thursday.\\n\", \"marks\": [{\"start\": 18, \"end\": 26}], \"note\": \"\"}"
     w.write("A list goes out thursday.\n")
-    w.port("desk", "{\"id\": 11, $OFFERS}")
+    w.port("desk", "{\"id\": 13, $OFFERS}")
     assert !w.shows().contains("id=\"advice\"") && w.orders.is_empty() && w.box == "A list goes out thursday.\n"
     // Back closes the field for what is wanted, and not the page.
     w.port("at", "2 6 0 text")

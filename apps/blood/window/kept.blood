@@ -23,6 +23,8 @@ pub struct Kept {
     looked: u64 = 0
     any: bool = false
     come: bool = false
+    /// The language of the note and of the editor's own words (`erle/language.blood`).
+    languages: erle.Languages = erle.Languages {}
     /// The look was changed while no desk was there to be told.
     unsent: bool = false
 }
@@ -54,7 +56,10 @@ pub fn Desk.asks_desk(mut d: Desk, id: u32, key: str) -> bool {
             d.seam.wants_changes()
             d.learn()
         }
-    } else { return false }
+    } else {
+        let .Some(said) = d.shelf.languages.get(key) else { return false }
+        d.hear(.Storage(id, said))
+    }
     true
 }
 
@@ -74,7 +79,12 @@ pub fn Desk.tells_desk(mut d: Desk, key: str, value: str) -> bool {
         }
         // Those of the text on the page. The editor has a number for every text it was given; the desk has the note's name.
         if key == "write.fixes.${d.editor.note}" { d.orders(d.seam.changes(value)) }
-    } else { return false }
+    } else {
+        // A text that the window is only on its way from, or to, has no language to keep.
+        let note = if d.shown { d.editor.note } else { mix.NONE }
+        let .Some(all) = d.shelf.languages.set(mut d.seam, key, value, note) else { return false }
+        d.orders(move all)
+    }
     true
 }
 
@@ -120,9 +130,11 @@ fn own_sheet(all: Vec<str>) -> str {
     move sheet
 }
 
-/// The desk is asked how the page looks, once. A desk that was started again is told what it missed.
+/// The desk is asked how the page looks, once, and which language the note is in and the editor speaks. A desk that was
+/// started again is told what it missed.
 fn Desk.ask_look(mut d: Desk) {
     if d.seam.name.is_empty() { return }
+    d.orders(d.shelf.languages.ask(mut d.seam))
     if !d.shelf.come {
         d.shelf.looked = 0
         for key in LOOKS { d.orders(d.seam.ask_kept(key)) }
@@ -134,6 +146,10 @@ fn Desk.ask_look(mut d: Desk) {
 
 /// One part of how the page looks, as the desk kept it. When it has answered for all of them the editor is told.
 fn Desk.looks(mut d: Desk, key: str, value: Option<u64>) {
+    if d.shelf.languages.came(d.seam.name, key, value) is .Some(msg) {
+        let _ = d.tell(msg, web.Event.empty())
+        return
+    }
     for i in 0..LOOKS.len() {
         if LOOKS[i] != key { continue }
         if value is .Some(now) {

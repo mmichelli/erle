@@ -68,6 +68,9 @@ pub struct Page {
     has_note: bool = false
     fixes_out: u32 = 0
     fixes_in: bool = false
+    /// The language of the note and of the editor's own words (`erle/language.blood`), and what the editor is to be told of it.
+    languages: erle.Languages = erle.Languages {}
+    msgs: Vec<mix.EditorMsg> = []
     /// What is still to be heard by the editor.
     todo: Vec<web.HostEvent> = []
     /// Orders for the page and lines for the app, in the order they were given.
@@ -111,7 +114,7 @@ fn Page.port(mut p: Page, event: str, data: str) { p.todo.push(.Port(web.PortEve
 /// Says what happened. There is nothing to undo about it.
 fn Page.says(mut p: Page, what: str) {
     p.editor.back = .None
-    p.port("says", what)
+    p.port("says", erle.t(p.editor, what))
 }
 
 /// The page is drawn for the first time. It has to stand as it was sent, so what the editor asks for waits a moment.
@@ -248,6 +251,11 @@ fn Page.run(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     let dirty = false
     for _ in 0..100000 {
         p.sort(mut cmds)
+        for msg in std.mem.replace(mut p.msgs, []) {
+            let _ = mix.editor_on(mut p.editor, msg, web.Event.empty(), mut cmds)
+            dirty = true
+            p.sort(mut cmds)
+        }
         if p.todo.is_empty() { break }
         let event = p.todo.remove(0) catch { _ => break }
         if p.tell(move event, mut cmds) { dirty = true }
@@ -290,6 +298,10 @@ fn Page.page_is(mut p: Page, text: str) {
 
 /// One part of how the page looks, as the desk kept it. When it has answered for all of them the editor is told.
 fn Page.looks(mut p: Page, key: str, value: Option<u64>) {
+    if p.languages.came(p.seam.name, key, value) is .Some(msg) {
+        p.msgs.push(msg)
+        return
+    }
     for i in 0..LOOKS.len() {
         if LOOKS[i] != key { continue }
         if value is .Some(now) { p.look[i] = now }
@@ -380,6 +392,7 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
             p.orders(p.seam.started(p.text()))
             p.looked = 0
             for key in LOOKS { p.orders(p.seam.ask_kept(key)) }
+            p.orders(p.languages.ask(mut p.seam))
             if !p.ticking { p.out.timeout(TICK, 1000) }
             p.ticking = true
         }

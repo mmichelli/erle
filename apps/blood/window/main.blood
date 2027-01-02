@@ -309,7 +309,7 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
         }, draw, on)
         if !more { break }
         if r.open_error_count() > 0 && r.window_handle(ui.app.MAIN) == 0 {
-            std.sys.Stdio.eprintln("Erle can't open a window here.")
+            std.sys.Stdio.eprintln(erle.t(d.editor, "Erle can't open a window here."))
             break
         }
         if !begun {
@@ -489,7 +489,7 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
         }
         // The desk has it, and the window may go. Until then it stays and says so. Who closes it once more means it.
         if going {
-            if d.kept() || asked_again { r.request_quit() } else if d.editor.says != KEEPING {
+            if d.kept() || asked_again { r.request_quit() } else if d.editor.says != erle.t(d.editor, KEEPING) {
                 d.says(KEEPING)
                 changed = true
             }

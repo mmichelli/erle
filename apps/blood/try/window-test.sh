@@ -26,7 +26,7 @@ echo "The window is killed (SIGKILL) in the middle of a word"
 keys -d 15 " quince"; kill -9 "$(cat "$HID/app.pid")"; sleep 2.5
 say "$(has gooseberry)" "what was typed before the last pause is in the note"
 say "$(hasnt quince)" "what was typed since is gone with the window, and no half of it is there"
-say "$(pgrep -f "$TRY/desk-stand-in.py" >/dev/null && echo no || echo ok)" "the desk it started ended with it"
+say "$(pgrep -f "$STAND_IN" >/dev/null && echo no || echo ok)" "the desk it started ended with it"
 
 echo "It is opened again and typed in at once, while the phone writes too"
 note_open Plan; window_there
@@ -52,7 +52,7 @@ words='gooseberry|quince|damson|medlar|sloe|phone'
 say "$(grep -E -q "$words" "$HID/app.log" 2>/dev/null && echo no || echo ok)" "none in what the program printed"
 say "$(grep -E -v '"(write|read|changed)": ' "$HID/desk.log" | grep -E -q "$words" && echo no || echo ok)" "none in a line to the desk that is not about the note or what was changed in it"
 say "$(grep -q '"changed": "Plan"' "$HID/desk.log" && echo ok || echo no)" "what was changed in the note is handed to the desk"
-say "$(grep -q '"words": {}' "$HID/desk.log" && grep -q '"left": {}' "$HID/desk.log" && grep -q '"kept": "text-size"' "$HID/desk.log" && echo ok || echo no)" "the desk is asked for the writer's own words, what was left alone and how the page looks"
+say "$(grep -q '"words": {}' "$HID/desk.log" && grep -q '"left": {}' "$HID/desk.log" && grep -q '"kept": "text-size"' "$HID/desk.log" && grep -q '"kept": "text-language:Plan"' "$HID/desk.log" && echo ok || echo no)" "the desk is asked for the writer's own words, what was left alone, how the page looks and which language the note is in"
 say "$(find "$HID/home" -type f -not -path "*/.cache/*" | grep -q . && echo no || echo ok)" "the window has no file of its own"
 say "$(command ls "$NOTES" | grep -v '^Plan.md$' | grep -q . && echo no || echo ok)" "and the folder has the note and nothing else"
 

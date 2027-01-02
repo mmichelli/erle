@@ -21,7 +21,10 @@ fn Page.asks_desk(mut p: Page, id: u32, key: str) -> bool {
     } else if key.starts_with("write.fixes.") {
         p.fixes_id = id
         p.want_changes()
-    } else { return false }
+    } else {
+        let .Some(said) = p.languages.get(key) else { return false }
+        p.todo.push(.Storage(id, move said))
+    }
     true
 }
 
@@ -42,7 +45,10 @@ fn Page.tells_desk(mut p: Page, key: str, value: str) -> bool {
         // What the editor wrote down before it was given the app's list is the empty list of a text just opened, and
         // would take the app's away.
         if p.fixes_in && key == "write.fixes.${p.editor.note}" { p.orders(p.seam.changes(value)) }
-    } else { return false }
+    } else {
+        let .Some(all) = p.languages.set(mut p.seam, key, value, p.editor.note) else { return false }
+        p.orders(move all)
+    }
     true
 }
 

@@ -1,0 +1,82 @@
+/// Which language the note is in, and which the editor speaks. The writer chooses both under "How it looks", and Penpal's
+/// editor would keep them in the browser. Here the desk keeps them, as `spec/desk-lines.txt` has it: `language` for the editor's
+/// own words, and `text-language:<note>` for one note. Nothing kept means that the editor finds out by itself.
+/// English is 1 and Norwegian is 2, as the editor counts them, and 0 is "find out".
+namespace erle
+
+pub struct Languages {
+    words: u64 = 0
+    text: u64 = 0
+    /// The desk has said, or the writer chose: what the desk says after that is old.
+    words_known: bool = false
+    text_known: bool = false
+    /// Chosen while no desk was there to be told.
+    words_unsent: bool = false
+    text_unsent: bool = false
+}
+
+pub fn text_key(note: str) -> str { "text-language:$note" }
+
+/// Another note: how this one's language was chosen says nothing about it.
+pub fn Languages.turned(mut l: Languages) {
+    l.text = 0
+    l.text_known = false
+    l.text_unsent = false
+}
+
+/// A desk is there: it is asked what it has not said, and told what it missed.
+pub fn Languages.ask(mut l: Languages, mut seam: plug.Seam) -> Vec<plug.Order> {
+    let out = Vec.new<plug.Order>()
+    let of_note = text_key(seam.name)
+    if l.words_unsent { out.append_move(seam.keep_language("language", l.words)) } else if !l.words_known { out.append_move(seam.ask_kept("language")) }
+    if l.text_unsent { out.append_move(seam.keep_language(of_note, l.text)) } else if !l.text_known { out.append_move(seam.ask_kept(of_note)) }
+    if seam.there {
+        l.words_unsent = false
+        l.text_unsent = false
+    }
+    move out
+}
+
+/// The desk said what it keeps under this name. What the editor is to be told then, if it is a language.
+pub fn Languages.came(mut l: Languages, note: str, key: str, value: Option<u64>) -> Option<mix.EditorMsg> {
+    if key == "language" && !l.words_known {
+        l.words_known = true
+        l.words = value ?? 0
+        return plug.language_told(key, value)
+    }
+    if key == text_key(note) && !l.text_known {
+        l.text_known = true
+        l.text = value ?? 0
+        if l.text != 0 { return plug.language_told(key, value) }
+    }
+    .None
+}
+
+/// What the editor asks for under its own name, in its own words, when that is a language. `text` is the number it has for the note.
+pub fn Languages.get(l: Languages, key: str) -> Option<str> {
+    if key == "write.language" { return .Some(if l.words == 1 { "en" } else if l.words == 2 { "nb" } else { "" }) }
+    if key.starts_with("write.tongue.") { return .Some(if l.text == 0 { "" } else { "${l.text}" }) }
+    .None
+}
+
+/// The editor writes down a language. `.None` when it is something else. What the desk has already is not said again.
+pub fn Languages.set(mut l: Languages, mut seam: plug.Seam, key: str, value: str, text: u64) -> Option<Vec<plug.Order>> {
+    if key == "write.language" {
+        let now: u64 = if value == "en" { 1 } else if value == "nb" { 2 } else { 0 }
+        if now == l.words { return .Some([]) }
+        l.words = now
+        l.words_known = true
+        l.words_unsent = !seam.there
+        return .Some(seam.keep_language("language", now))
+    }
+    if key.starts_with("write.tongue.") {
+        let now: u64 = if value == "1" { 1 } else if value == "2" { 2 } else { 0 }
+        // Another text of the editor's own is no note.
+        if key != "write.tongue.$text" || now == l.text { return .Some([]) }
+        l.text = now
+        l.text_known = true
+        l.text_unsent = !seam.there
+        return .Some(seam.keep_language(text_key(seam.name), now))
+    }
+    .None
+}

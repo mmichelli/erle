@@ -26,6 +26,8 @@ struct Toy {
     left: Vec<str> = []
     changes: Map<str, str> = Map.new()
     looks: Map<str, u64> = Map.new()
+    /// The languages it keeps, each as two letters under its name.
+    languages: Map<str, str> = Map.new()
     /// What the checker was told.
     asks: Vec<str> = []
     /// The microphone is open: the number of the question, the note, and the paragraph speaking began in.
@@ -168,6 +170,11 @@ fn Toy.hears(mut t: Toy, line: str) {
         t.says.push("{\"id\": $id}")
     } else if plug.said(line, "changes") is .Some(name) {
         t.says.push("{\"id\": $id, \"changes\": ${t.changes.get(name) ?? "[]"}}")
+    } else if plug.said(line, "keep") is .Some(key) && plug.said(line, "value") is .Some(letters) {
+        let _ = t.languages.insert(key.clone(), letters.clone())
+        t.says.push("{\"id\": $id}")
+    } else if plug.said(line, "kept") is .Some(key) && t.languages.contains(key) {
+        t.says.push("{\"id\": $id, \"value\": ${plug.q(t.languages.get(key) ?? "")}}")
     } else if plug.said(line, "keep") is .Some(key) {
         let _ = t.looks.insert(key.clone(), plug.number_in(line, "value"))
         t.says.push("{\"id\": $id}")
@@ -563,6 +570,61 @@ test "how the page looks is kept at the desk as numbers, and the next window loo
     assert (t.looks.get("text-size") ?? 0) == 3 && (t.looks.get("light") ?? 0) == 2 && !t.kept.contains("write.look")
     let next = fresh(mut t)
     assert next.editor.look.size == 3 && next.editor.look.light == 2 && next.editor.look.space == 1
+}
+
+test "Norwegian: the language of the editor's words and of a note are the desk's: the next window has them, and another note is its own" {
+    let t = Toy.with("Work/Boat", "Is til dessert")
+    let d = fresh(mut t)
+    assert !mix.norwegian_words(d.editor) && d.editor.tongue == 0
+    let _ = d.tell(.Words(2), web.Event.empty())
+    let _ = d.tell(.Tongue(2), web.Event.empty())
+    computer(mut d, mut t)
+    assert (t.languages.get("language") ?? "") == "nb" && (t.languages.get("text-language:Work/Boat") ?? "") == "nb"
+    assert !t.kept.contains("write.language") && !t.kept.contains("write.tongue.${d.editor.note}")
+    let before = t.all.len()
+    let next = fresh(mut t)
+    assert mix.norwegian_words(next.editor) && next.editor.tongue == 2 && next.box.text == "Is til dessert"
+    // What the desk has is not said back to it.
+    assert t.all[before..t.all.len()].to_vec().filter({ line => plug.said(line, "keep") is .Some(_) }).is_empty()
+    // Another note in the same window finds out by itself, and the first is as it was when the window is back.
+    let _ = t.notes.insert("Work/Other", "one")
+    next.go_to("Work/Other")
+    computer(mut next, mut t)
+    assert next.box.text == "one" && next.editor.tongue == 0 && mix.norwegian_words(next.editor)
+    next.go_to("Work/Boat")
+    computer(mut next, mut t)
+    assert next.box.text == "Is til dessert" && next.editor.tongue == 2
+    assert (t.languages.get("text-language:Work/Boat") ?? "") == "nb" && !t.languages.contains("text-language:Work/Other")
+}
+
+test "Norwegian: what the computer speaks is the start, the writer's choice wins, and a desk that is late is heard" {
+    let t = Toy.with("Work/Boat", "Hunden er i hagen.")
+    let _ = t.languages.insert("text-language:Work/Boat", "nb")
+    let _ = t.languages.insert("language", "en")
+    t.slow = true
+    let d = Desk.open("ask older [then=than]\n---\n")
+    d.port("speaks", "nb_NO.UTF-8")
+    d.begin()
+    d.open_note("Work/Boat", "w7")
+    computer(mut d, mut t)
+    assert mix.norwegian_words(d.editor)
+    t.slow = false
+    computer(mut d, mut t)
+    assert !mix.norwegian_words(d.editor) && d.editor.tongue == 2 && d.box.text == "Hunden er i hagen."
+}
+
+test "Norwegian: the window says Erle's own words in Norwegian" {
+    let t = Toy.with("Work/Boat", "One.\n")
+    let d = open_note(mut t)
+    d.port("speaks", "nb-NO")
+    speak_key(mut d)
+    computer(mut d, mut t)
+    assert d.hearing_words() == "Lytter"
+    d.says(plug.NO_TEXT)
+    assert d.editor.says.starts_with("Erle får ikke tak i")
+    t.later = true
+    d.seam.later = true
+    assert d.waiting_words().starts_with("Ikke ")
 }
 
 test "words that come from the desk after the checker has its rules are told to the checker as the editor tells them" {

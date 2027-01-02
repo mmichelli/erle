@@ -1,0 +1,54 @@
+/// Erle's own words in Norwegian bokmål: what the window and the phone's page say that Penpal's editor does not. The editor's
+/// words are in its own table (`mix/norsk.blood`), and a text that is there is not here.
+///
+/// The English text stands first, and is the key. A text without a line in either table is shown in English.
+/// try/words.py fails when a text that Erle shows has no line, and when a line here is used by nobody.
+///
+/// No native reader has checked these lines yet.
+namespace erle
+
+pub fn norsk(english: str) -> str {
+    match english {
+        // Speaking into the note.
+        "Speak" => "Snakk"
+        "Stop speaking" => "Slutt å snakke"
+        "Stop" => "Stopp"
+        "Listening" => "Lytter"
+        "Writing it down" => "Skriver det ned"
+        "Written down on this phone" => "Skrevet ned på denne telefonen"
+        "Written down on your laptop" => "Skrevet ned på den bærbare PC-en din"
+        "It stopped listening." => "Den sluttet å lytte."
+        "Not heard yet. It is kept, and comes into the note when Erle can hear it." => "Ikke skrevet ned ennå. Opptaket er tatt vare på, og teksten kommer i notatet når Erle kan høre det."
+
+        // The notes.
+        "Your notes" => "Notatene dine"
+        "Find or make a note" => "Finn eller lag et notat"
+        "New note: {name}" => "Nytt notat: {name}"
+        "Not sent yet. It is kept on this computer." => "Ikke sendt ennå. Det er lagret på denne datamaskinen."
+        "Deleted on your laptop. What you write stays on this phone." => "Slettet på den bærbare PC-en din. Det du skriver, blir på denne telefonen."
+        "The note is not here yet." => "Notatet er ikke her ennå."
+        "It could not be kept. It is tried again." => "Det kunne ikke lagres. Erle prøver igjen."
+        "Erle has not got all of the note yet. Close once more to leave without it." => "Erle har ikke fått hele notatet ennå. Lukk en gang til for å gå uten det."
+        "Erle can't get this note now. What you type is kept, and put in when the note is here." => "Erle får ikke tak i dette notatet nå. Det du skriver, blir tatt vare på og satt inn når notatet er her."
+
+        // The AI editor.
+        "Ask the AI editor" => "Spør AI-redaktøren"
+        "What do you want?" => "Hva vil du?"
+        "Ask" => "Spør"
+        "The AI editor offers" => "AI-redaktøren foreslår"
+
+        // Erle itself.
+        "Erle is not running." => "Erle kjører ikke."
+        "Erle is not running here. What you write stays on the page until it is." => "Erle kjører ikke her. Det du skriver, blir på siden til Erle kjører."
+        "That is not in Erle yet" => "Det er ikke i Erle ennå"
+        "Erle can't open a window here." => "Erle kan ikke åpne et vindu her."
+        _ => english.clone()
+    }
+}
+
+/// A text of Erle's in the language the editor speaks. What Penpal's editor says too is said as it says it.
+pub fn t(s: mix.Editor, english: str) -> str {
+    if !mix.norwegian_words(s) { return english.clone() }
+    let own = norsk(english)
+    if own == english { mix.t(s, english) } else { move own }
+}

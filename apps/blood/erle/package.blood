@@ -1,0 +1,13 @@
+/// What is Erle's own beside Penpal's editor, for the window and the phone's page: the languages as the desk keeps them, and
+/// Erle's own words in Norwegian. It reaches nothing: it is told what happened, and gives orders.
+Package {
+    name: "erle"
+    src: "."
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "mix", caps: [] }
+        Dep { name: "plug", caps: [] }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web", rev: "0cad9e775519704e4b986a0b8c9a15ffa6078bd4", path: "pkg/web" }, caps: [] }
+    ]
+}

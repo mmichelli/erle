@@ -465,3 +465,26 @@ answer {"changes": []}
 case a line that is no question
 ask {"nothing": "known"}
 answer {}
+
+# Which language a note is in, and which the editor speaks. "en" is English, "nb" is Norwegian, and nothing kept means that
+# the editor finds out by itself. The same case is in `spec/lines.txt` of penpal-editor.
+case the language of the texts, and of the editor's own words
+ask {"kept": "language"}
+answer {"value": null}
+ask {"kept": "text-language"}
+answer {"value": null}
+ask {"keep": "language", "value": "nb"}
+answer {}
+ask {"keep": "text-language", "value": "nb"}
+answer {}
+ask {"keep": "text-language:Work/Plan", "value": "en"}
+answer {}
+world desk again
+ask {"kept": "language"}
+answer {"value": "nb"}
+ask {"kept": "text-language"}
+answer {"value": "nb"}
+ask {"kept": "text-language:Work/Plan"}
+answer {"value": "en"}
+ask {"kept": "text-language:Work/Other"}
+answer {"value": null}

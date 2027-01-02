@@ -50,9 +50,9 @@ fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     let ear = p.seam.ear
     if p.busy() { return }
     let (name, path) = match ear {
-        .Off => ("Speak", MIC)
-        .On(_) => ("Stop", STOP)
-        .Ending(_) => ("Writing it down", DOTS)
+        .Off => (erle.t(p.editor, "Speak"), MIC)
+        .On(_) => (erle.t(p.editor, "Stop"), STOP)
+        .Ending(_) => (erle.t(p.editor, "Writing it down"), DOTS)
     }
     v.div { v =>
         v.id("say")
@@ -84,7 +84,7 @@ fn Page.ask_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
     v.div { v =>
         v.id("ask")
         v.key("ask")
-        own_icon(mut v, "Ask the AI editor", PEN, "ask")
+        own_icon(mut v, erle.t(p.editor, "Ask the AI editor"), PEN, "ask")
     }
 }
 
@@ -101,19 +101,19 @@ fn Page.want_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
             v.class("top")
             v.h2 { v =>
                 v.id("want-why")
-                v.text("Ask the AI editor")
+                v.text(erle.t(p.editor, "Ask the AI editor"))
             }
             v.div { v =>
                 v.class("ways")
-                own_icon(mut v, "Close", CROSS, "close")
+                own_icon(mut v, erle.t(p.editor, "Close"), CROSS, "close")
             }
         }
         v.div { v =>
             v.class("row")
             v.input { v =>
                 v.id("wanted")
-                v.aria_label("What do you want?")
-                v.attr("placeholder", "What do you want?")
+                v.aria_label(erle.t(p.editor, "What do you want?"))
+                v.attr("placeholder", erle.t(p.editor, "What do you want?"))
                 v.attr("autocomplete", "off")
                 v.hook("wanted")
             }
@@ -121,7 +121,7 @@ fn Page.want_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
                 v.type_attr("button")
                 v.data("erle", "want")
                 v.data("field", "wanted")
-                v.text("Ask")
+                v.text(erle.t(p.editor, "Ask"))
             }
         }
     }
@@ -143,20 +143,20 @@ fn Page.advice_draw(p: Page, n: u64, mut v: web.View<mix.EditorMsg>) {
             v.class("top")
             v.h2 { v =>
                 v.id("advice-why")
-                v.text(if p.seam.advice[n].why.is_empty() { "The AI editor offers" } else { p.seam.advice[n].why.clone() })
+                v.text(if p.seam.advice[n].why.is_empty() { erle.t(p.editor, "The AI editor offers") } else { p.seam.advice[n].why.clone() })
             }
             v.div { v =>
                 v.class("ways")
                 if many > 1 {
-                    own_icon(mut v, "The one before", BACK, "prev")
-                    own_icon(mut v, "The next one", NEXT, "next")
+                    own_icon(mut v, erle.t(p.editor, "The one before"), BACK, "prev")
+                    own_icon(mut v, erle.t(p.editor, "The next one"), NEXT, "next")
                 }
-                own_icon(mut v, "Close", CROSS, "close")
+                own_icon(mut v, erle.t(p.editor, "Close"), CROSS, "close")
             }
         }
         v.p { v =>
             v.el("q", { v => v.text(p.seam.advice[n].was) })
-            if many > 1 { v.text(" · ${n + 1} of $many") }
+            if many > 1 { v.text(" · ${mix.fill(mix.fill(erle.t(p.editor, "{at} of {many}"), "at", "${n + 1}"), "many", "$many")}") }
         }
         v.div { v =>
             v.class("choices")
@@ -167,7 +167,7 @@ fn Page.advice_draw(p: Page, n: u64, mut v: web.View<mix.EditorMsg>) {
                     v.data("erle", "take $i")
                     v.span { v =>
                         v.class("name")
-                        v.el("strong", { v => if p.seam.advice[n].offers[i].is_empty() { v.text("Take it out") } else { v.text(p.seam.advice[n].offers[i]) } })
+                        v.el("strong", { v => if p.seam.advice[n].offers[i].is_empty() { v.text(erle.t(p.editor, "Take it out")) } else { v.text(p.seam.advice[n].offers[i]) } })
                     }
                 }
             }
@@ -219,7 +219,7 @@ fn Page.hush(mut p: Page) {
 
 /// Who wrote down what was said, for a moment, where Penpal's page says things.
 fn Page.wrote_by(mut p: Page, who: str) {
-    let words = wrote_words(who)
+    let words = erle.t(p.editor, wrote_words(who))
     if words.is_empty() { return }
     p.wrote = words.clone()
     p.wrote_for = SAID_FOR

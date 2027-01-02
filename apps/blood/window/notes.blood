@@ -58,6 +58,7 @@ fn Desk.turn(mut d: Desk) {
     d.turning = true
     d.shelf.fixes = 0
     d.shelf.stale = 0
+    d.shelf.languages.turned()
     d.notes.set("")
     if d.seam.there { d.desk_started() } else { d.todo.push(.Start) }
 }
@@ -68,7 +69,7 @@ fn notes_button(d: Desk, mut v: ui.View<Msg>, p: Paint) {
     let look = v.style(ui.Style { radius: ROUND, bg: .Some(if on { p.hover } else { clear() }), hover_bg: .Some(p.hover) })
     v.row("notes", ui.Box { style: look, w: .Fixed(ROW), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => icon(d, mut v, mix.TEXTS, .Ink, 24.0) }
     v.on_click(.Notes)
-    v.describe_click_label("Your notes")
+    v.describe_click_label(erle.t(d.editor, "Your notes"))
 }
 
 /// The panel, under its button.
@@ -80,9 +81,9 @@ fn notes_panel(d: Desk, mut v: ui.View<Msg>, p: Paint, w: f32, h: f32) {
             v.scroll("in", ui.Box { w: .Fixed(wide), h: .Hug, max_h: h - BAR - 14.0, pad: ui.Insets.all(RIM) }) { mut v =>
                 let room = wide - RIM * 2.0
                 let after = LEFT + ICON + GAP
-                field(d, mut v, p, "notes", "Find or make a note", d.notes, .Notes, room, after)
+                field(d, mut v, p, "notes", erle.t(d.editor, "Find or make a note"), d.notes, .Notes, room, after)
                 if d.seam.can_make() {
-                    let make = fitting(mut v, "New note: ${d.notes.value.trim()}", strong(BODY), room - after - LEFT)
+                    let make = fitting(mut v, mix.fill(erle.t(d.editor, "New note: {name}"), "name", d.notes.value.trim().clone()), strong(BODY), room - after - LEFT)
                     item_for(d, mut v, p, "new", mix.PLUS, .Purple, make, .Fill, false, .Make)
                 }
                 let rows = d.seam.rows()
@@ -95,7 +96,7 @@ fn notes_panel(d: Desk, mut v: ui.View<Msg>, p: Paint, w: f32, h: f32) {
                         v.stack("line-$i", ui.Box { w: .Fill, h: .Fixed(26.0) }) { mut v => let _ = say(mut v, shown, after, 0.0, 19.0, normal(NOTE), p.soft) }
                     }
                 }
-                if rows.is_empty() && !d.seam.can_make() { v.stack("none", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v => let _ = say(mut v, "None", after, 0.0, ROW, normal(BODY), p.soft) } }
+                if rows.is_empty() && !d.seam.can_make() { v.stack("none", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v => let _ = say(mut v, erle.t(d.editor, "None"), after, 0.0, ROW, normal(BODY), p.soft) } }
             }
         }
     }

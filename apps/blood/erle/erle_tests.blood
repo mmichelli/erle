@@ -1,0 +1,59 @@
+namespace erle
+
+fn lines(all: Vec<plug.Order>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for one in all { if one is .Line(line) { out.push(line.clone()) } }
+    move out
+}
+
+fn open() -> plug.Seam {
+    let s = plug.Seam.open("Work/Plan", "w1")
+    let _ = s.started("")
+    move s
+}
+
+test "the desk is asked for both languages, and what it has is what the editor gets" {
+    let s = open()
+    let l = Languages {}
+    let asked = lines(l.ask(mut s))
+    assert asked.len() == 2 && plug.said(asked[0], "kept") == .Some("language") && plug.said(asked[1], "kept") == .Some("text-language:Work/Plan")
+    assert l.get("write.language") == .Some("") && l.get("write.tongue.1") == .Some("") && l.get("write.look") is .None
+    assert l.came("Work/Plan", "language", .Some(2)) is .Some(_) && l.came("Work/Plan", "text-language:Work/Plan", .Some(1)) is .Some(_)
+    assert l.get("write.language") == .Some("nb") && l.get("write.tongue.7") == .Some("1")
+    // It is not asked again, and nothing that it has is handed back to it.
+    assert l.ask(mut s).is_empty()
+    assert (l.set(mut s, "write.language", "nb", 1) ?? [plug.Order.Start]).is_empty()
+}
+
+test "what the writer chooses goes to the desk as two letters, and an answer from before does not take it back" {
+    let s = open()
+    let l = Languages {}
+    let _ = l.ask(mut s)
+    let told = lines(l.set(mut s, "write.tongue.3", "2", 3) ?? [])
+    assert told.len() == 1 && plug.said(told[0], "keep") == .Some("text-language:Work/Plan") && plug.said(told[0], "value") == .Some("nb")
+    assert l.came("Work/Plan", "text-language:Work/Plan", .None) is .None && l.get("write.tongue.3") == .Some("2")
+    // A text of the editor's own that is not the note is no note's language. What is no language is somebody else's.
+    assert lines(l.set(mut s, "write.tongue.9", "1", 3) ?? []).is_empty() && l.text == 2
+    assert l.set(mut s, "write.words", "x", 3) is .None
+    // Another note begins with "find out", and is asked about.
+    l.turned()
+    assert l.get("write.tongue.4") == .Some("") && l.words_known == false
+}
+
+test "what is chosen while no desk is there is told when there is one" {
+    let s = plug.Seam.open("Plan", "w1")
+    let l = Languages {}
+    assert (l.set(mut s, "write.language", "en", 1) ?? [plug.Order.Start]).is_empty()
+    let _ = s.started("")
+    let told = lines(l.ask(mut s))
+    assert told.len() == 2 && plug.said(told[0], "keep") == .Some("language") && plug.said(told[0], "value") == .Some("en")
+    assert plug.said(told[1], "kept") == .Some("text-language:Plan") && lines(l.ask(mut s)).len() == 1
+}
+
+test "Erle's own words are Norwegian where the editor speaks Norwegian, and Penpal's words stay Penpal's" {
+    let norsk = mix.speaker("nb-NO", "")
+    let english = mix.speaker("en-GB", "")
+    assert t(norsk, "Listening") == "Lytter" && t(english, "Listening") == "Listening"
+    assert t(norsk, "Close") == "Lukk" && t(english, "Close") == "Close"
+    assert t(norsk, "No line for this") == "No line for this"
+}
