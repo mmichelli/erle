@@ -8,7 +8,7 @@ Package {
     deps: [
         Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web", rev: "0cad9e775519704e4b986a0b8c9a15ffa6078bd4", path: "pkg/web" }, caps: [] }
         Dep { name: "mix", caps: [] }
-        Dep { name: "erle", caps: [] }
+        Dep { name: "plug", caps: [] }
     ]
     ffi: Ffi { symbols: ["bw_*"] }
 }

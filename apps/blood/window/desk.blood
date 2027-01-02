@@ -1,4 +1,4 @@
-/// The editor's brain (../../mix) in a window. The brain gives small orders, as it does to the web page, and here they are obeyed.
+/// The editor's brain (../mix) in a window. The brain gives small orders, as it does to the web page, and here they are obeyed.
 /// Nothing in this file reaches the computer: what has to be done there is put in `todo`, and `main` does it.
 namespace window
 
@@ -44,7 +44,7 @@ pub struct Desk {
     down: u64 = mix.NONE
     todo: Vec<Todo> = []
     /// Erle's side: the note and the desk that has it.
-    seam: erle.Seam = erle.Seam.open("", "")
+    seam: plug.Seam = plug.Seam.open("", "")
     /// The note is on its way to the page: the brain has been given it, and has not put it there yet.
     opening: bool = false
     coming: str = ""

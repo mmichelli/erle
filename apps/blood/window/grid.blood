@@ -1,4 +1,4 @@
-/// The colours, the sizes and the grid of Penpal: see ../../../docs/brand.md, and ../../site/editor.css, which has the same numbers.
+/// The colours, the sizes and the grid of Penpal: see docs/brand.md in Penpal, and ../page/editor.css, which has the same numbers.
 /// Everything that is drawn is put together from what is in this file. Nothing gets a size or a colour of its own elsewhere.
 ///
 /// Every row is 44 high. Words, fields and notes begin on one line, 14 in. Before the words there may be an icon of 20, and then a gap of 12.

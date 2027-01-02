@@ -132,7 +132,7 @@ fn paper(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32, h: f32) {
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left - EDGE, 0.0, room + EDGE * 2.0, h), fill: p.paper })
         let (low, top_end) = (d.box.low(), d.box.high())
         if text.is_empty() {
-            let _ = v.paint_text("Write here…", ui.PaintText { at: ui.Rect.new(left, down, room, high), color: p.soft, font })
+            let _ = v.paint_text(mix.t(d.editor, "Write here…"), ui.PaintText { at: ui.Rect.new(left, down, room, high), color: p.soft, font })
         }
         for i in first_row..last {
             let r = rows[i]
@@ -295,7 +295,7 @@ fn near(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, rows: Vec<Row>, down:
             break
         }
     }
-    let name = fitting(mut v, "Other words for “${d.editor.near.was}”", normal(BODY), HELP - LEFT * 2.0 - ICON - 10.0)
+    let name = fitting(mut v, mix.fill(mix.t(d.editor, "Other words for “{word}”"), "word", d.editor.near.was), normal(BODY), HELP - LEFT * 2.0 - ICON - 10.0)
     let wide = v.measure_text(name, normal(BODY)).ceil() + LEFT * 2.0 + ICON + 10.0
     let x = at.left + at.room + EDGE + AWAY
     let y = std.num.max<f32>(CHECKS_TOP + CHECKS + 12.0, down + (row_at(rows, from).to_f32() + 0.5) * high - ROW / 2.0)
@@ -337,7 +337,7 @@ fn checks(d: Desk, mut v: ui.View<Msg>, p: Paint) {
 /// Shows and hides the list. It is in the corner in both cases, so that one place does both.
 fn sidebar_button(d: Desk, mut v: ui.View<Msg>, p: Paint) {
     let open = d.editor.panel == .Review
-    icon_button(d, mut v, p, "sidebar", if open { "Hide the list" } else { "Show the list" }, SIDEBAR, .Ink, 24.0, ROW, open, .Review)
+    icon_button(d, mut v, p, "sidebar", if open { mix.t(d.editor, "Hide the list") } else { mix.t(d.editor, "Show the list") }, SIDEBAR, .Ink, 24.0, ROW, open, .Review)
 }
 
 fn bar(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32) {
@@ -356,8 +356,8 @@ fn bar(d: Desk, mut v: ui.View<Msg>, p: Paint, at: Place, w: f32) {
         if found && !at.margin && now != .Review { checks(d, mut v, p) }
         v.spacer("after", .Fill, .Fixed(1.0))
         if !d.seam.name.is_empty() { speak_button(d, mut v, p) }
-        icon_button(d, mut v, p, "find", "Find", mix.FIND, .Ink, 24.0, ROW, now == .Find, .Find)
-        icon_button(d, mut v, p, "more", "More", mix.MORE, .Ink, 24.0, ROW, in_menu(now), .Open(if in_menu(now) { now } else { .More }))
+        icon_button(d, mut v, p, "find", mix.t(d.editor, "Find"), mix.FIND, .Ink, 24.0, ROW, now == .Find, .Find)
+        icon_button(d, mut v, p, "more", mix.t(d.editor, "More"), mix.MORE, .Ink, 24.0, ROW, in_menu(now), .Open(if in_menu(now) { now } else { .More }))
         if now != .Review { sidebar_button(d, mut v, p) }
     }
     if found && at.margin && now != .Review {
@@ -373,11 +373,11 @@ fn toast(d: Desk, mut v: ui.View<Msg>, p: Paint, w: f32, h: f32) {
     // The words of a change show it in the text.
     let shows = mix.says_changed(d.editor)
     let left: f32 = if shows { 8.0 } else { 18.0 }
-    let wide = left + v.measure_text(d.editor.says, normal(BODY)) + (if shows { LEFT * 2.0 } else { 0.0 }) + if undo { 8.0 + LEFT * 2.0 + v.measure_text("Undo", strong(BODY)) + 8.0 } else { 18.0 }
+    let wide = left + v.measure_text(d.editor.says, normal(BODY)) + (if shows { LEFT * 2.0 } else { 0.0 }) + if undo { 8.0 + LEFT * 2.0 + v.measure_text(mix.t(d.editor, "Undo"), strong(BODY)) + 8.0 } else { 18.0 }
     over(mut v, "toast-at", ((w - wide) / 2.0).round(), h - 56.0 - 20.0) { mut v =>
         v.row("toast", ui.Box { style: look, w: .Hug, h: .Fixed(56.0), gap: 8.0, align: .Center, pad: ui.Insets { left, top: 0.0, right: if undo { 8.0 } else { 18.0 }, bottom: 0.0 } }) { mut v =>
             if shows { button(mut v, p, "says", d.editor.says, .Plain, ROW, .ToFix(mix.last_fix(d.editor))) } else { v.text("says", d.editor.says, ink) }
-            if undo { button(mut v, p, "undo", "Undo", .Purple, ROW, .Undo) }
+            if undo { button(mut v, p, "undo", mix.t(d.editor, "Undo"), .Purple, ROW, .Undo) }
         }
     }
 }

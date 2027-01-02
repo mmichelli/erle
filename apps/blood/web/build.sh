@@ -3,7 +3,7 @@
 # Nothing is fetched: Blood and the packages it needs have to be on the machine already, as Penpal's own build leaves them.
 #   BLOOD  the compiler, 0.0.25 (default: the one Penpal's build uses)
 #   OUT    where it is built (default ~/.cache/erle-blood-target)
-# `./build.sh test [mix|erle|page|site]` runs the tests (all four without a name), and builds nothing.
+# `./build.sh test [mix|plug|page|site]` runs the tests (all four without a name), and builds nothing.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
@@ -19,9 +19,12 @@ for colour in $(grep -o '#[0-9A-Fa-f]\{6\}' "$here/site/erle.css" | sort -u); do
 done
 
 mkdir -p "$work/out" "$work/fonts"
-for part in mix checker erle; do
+"$here/../get-editor.sh"
+editor="$here/../penpal-editor"
+rm -rf "${work:?}/erle"
+for part in mix checker plug; do
     rm -rf "${work:?}/$part"
-    cp -r "$here/../$part" "$work/$part"
+    cp -r "$editor/$part" "$work/$part"
 done
 for part in page site vendor; do
     rm -rf "${work:?}/$part"
@@ -30,7 +33,7 @@ done
 # What the words mean, with their drawings, and the letters: Erle's own.
 cp "$root/crates/writing/src/meanings.txt" "$work/meanings.txt"
 cp "$root/design/fonts/inter-400.woff2" "$root/design/fonts/inter-600.woff2" "$root/design/fonts/space-grotesk-700.woff2" "$work/fonts/"
-echo 'Workspace { members: ["checker", "mix", "erle", "page", "site"] }' > "$work/workspace.blood"
+echo 'Workspace { members: ["checker", "mix", "plug", "page", "site"] }' > "$work/workspace.blood"
 
 cd "$work"
 nice -n 10 "$blood" pkg lock --offline
@@ -38,8 +41,8 @@ nice -n 10 "$blood" pkg fetch --offline
 if [ "${1:-}" = test ]; then
     shift
     case "${1:-}" in
-        mix|erle|page|site) which="$1"; shift ;;
-        *) which="mix erle page site" ;;
+        mix|plug|page|site) which="$1"; shift ;;
+        *) which="mix plug page site" ;;
     esac
     bad=0
     for part in $which; do

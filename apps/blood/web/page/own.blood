@@ -73,7 +73,7 @@ fn Page.say_draw(p: Page, mut v: web.View<mix.EditorMsg>) {
 }
 
 /// Something is open, Penpal's or Erle's: the buttons at the foot stand back.
-fn Page.busy(p: Page) -> bool { erle.brain_open(p.editor) || p.seam.open != .None }
+fn Page.busy(p: Page) -> bool { plug.brain_open(p.editor) || p.seam.open != .None }
 
 /// Words are marked.
 fn Page.marked(p: Page) -> bool { p.editor.caret != p.editor.until }
@@ -201,7 +201,7 @@ fn Page.own(p: Page) -> str {
         .Ask => "ask"
         .Advice(n) => "advice $n"
     }
-    "${p.begun} $ear ${p.seam.level} ${erle.brain_open(p.editor)} $open ${p.seam.advice.len()} ${p.marked()} ${p.asked}"
+    "${p.begun} $ear ${p.seam.level} ${plug.brain_open(p.editor)} $open ${p.seam.advice.len()} ${p.marked()} ${p.asked}"
 }
 
 /// The key for speaking: it begins at the paragraph the caret is in, or it ends.
@@ -214,7 +214,7 @@ fn Page.speak(mut p: Page) {
 /// Something of Penpal's opened while it listened: the button is not there then, so it ends here. What was said until
 /// now is written down.
 fn Page.hush(mut p: Page) {
-    if p.seam.ear is .On(_) && erle.brain_open(p.editor) { p.speak() }
+    if p.seam.ear is .On(_) && plug.brain_open(p.editor) { p.speak() }
 }
 
 /// Who wrote down what was said, for a moment, where Penpal's page says things.

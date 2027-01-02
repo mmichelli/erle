@@ -65,7 +65,7 @@ fn word_in(line: str, key: str, sub: str) -> Option<str> {
 
 fn listed(all: Vec<str>) -> str {
     let out = Vec.new<str>()
-    for one in all { out.push(erle.q(one)) }
+    for one in all { out.push(plug.q(one)) }
     "[${std.text.join(out, ", ")}]"
 }
 
@@ -100,29 +100,29 @@ fn together(was: str, now: str, theirs: str) -> str {
 
 fn Toy.hears(mut t: Toy, line: str) {
     t.all.push(line.clone())
-    if erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_) { t.asked.push(line.clone()) }
-    let id = erle.number_in(line, "id")
-    if erle.said(line, "read") is .Some(name) {
+    if plug.said(line, "read") is .Some(_) || plug.said(line, "write") is .Some(_) { t.asked.push(line.clone()) }
+    let id = plug.number_in(line, "id")
+    if plug.said(line, "read") is .Some(name) {
         t.says.push(if t.away { "{\"id\": $id, \"away\": true}" } else if t.notes.contains(name) {
-            "{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"${if t.later { ", \"later\": true" } else { "" }}}"
+            "{\"id\": $id, \"name\": ${plug.q(name)}, \"text\": ${plug.q(t.notes.get(name) ?? "")}, \"stamp\": \"1\"${if t.later { ", \"later\": true" } else { "" }}}"
         } else { "{\"id\": $id, \"error\": \"not there\", \"say\": \"It's no longer there\"}" })
-    } else if erle.said(line, "write") is .Some(name) {
-        let once = erle.said(line, "once") ?? ""
+    } else if plug.said(line, "write") is .Some(name) {
+        let once = plug.said(line, "once") ?? ""
         if !t.done.contains(once) {
-            let text = together(erle.said(line, "was") ?? "", erle.said(line, "now") ?? "", t.notes.get(name) ?? "")
+            let text = together(plug.said(line, "was") ?? "", plug.said(line, "now") ?? "", t.notes.get(name) ?? "")
             let _ = t.notes.insert(name.clone(), text)
             t.done.push(once)
         }
-        t.says.push("{\"id\": $id, \"text\": ${erle.q(t.notes.get(name) ?? "")}, \"stamp\": \"2\"}")
-    } else if erle.said(line, "hear") is .Some(what) {
+        t.says.push("{\"id\": $id, \"text\": ${plug.q(t.notes.get(name) ?? "")}, \"stamp\": \"2\"}")
+    } else if plug.said(line, "hear") is .Some(what) {
         if what == "start" {
             if t.ear != 0 {
                 t.says.push("{\"id\": $id, \"error\": \"listening\", \"say\": \"It is listening already\"}")
                 return
             }
             t.ear = id
-            t.ear_note = erle.said(line, "name") ?? ""
-            t.near = erle.said(line, "near") ?? ""
+            t.ear_note = plug.said(line, "name") ?? ""
+            t.near = plug.said(line, "near") ?? ""
             t.says.push("{\"id\": $id, \"level\": 0}")
             t.says.push("{\"id\": $id, \"level\": 0.5}")
         } else if t.ear == 0 {
@@ -130,48 +130,48 @@ fn Toy.hears(mut t: Toy, line: str) {
         } else {
             t.ear = 0
             if t.deaf {
-                t.says.push("{\"id\": $id, \"text\": ${erle.q(t.notes.get(t.ear_note) ?? "")}, \"stamp\": \"3\", \"later\": true}")
+                t.says.push("{\"id\": $id, \"text\": ${plug.q(t.notes.get(t.ear_note) ?? "")}, \"stamp\": \"3\", \"later\": true}")
                 return
             }
             let text = said_after(t.notes.get(t.ear_note) ?? "", t.near)
             let _ = t.notes.insert(t.ear_note.clone(), text.clone())
-            t.says.push("{\"id\": $id, \"text\": ${erle.q(text)}, \"stamp\": \"3\"}")
+            t.says.push("{\"id\": $id, \"text\": ${plug.q(text)}, \"stamp\": \"3\"}")
         }
     } else if word_in(line, "notes", "") is .Some(_) {
         let all = Vec.new<str>()
-        for name in t.notes.keys() { all.push("{\"name\": ${erle.q(name)}, \"changed\": \"1\"}") }
+        for name in t.notes.keys() { all.push("{\"name\": ${plug.q(name)}, \"changed\": \"1\"}") }
         t.says.push("{\"id\": $id, \"notes\": [${std.text.join(all, ", ")}], \"templates\": []}")
-    } else if erle.said(line, "find") is .Some(words) {
+    } else if plug.said(line, "find") is .Some(words) {
         let hits = Vec.new<str>()
         for name in t.notes.keys() {
             for one in (t.notes.get(name) ?? "").split("\n") {
                 if one.lower().contains(words.lower()) {
-                    hits.push("{\"name\": ${erle.q(name)}, \"line\": ${erle.q(one)}}")
+                    hits.push("{\"name\": ${plug.q(name)}, \"line\": ${plug.q(one)}}")
                     break
                 }
             }
         }
         t.says.push("{\"id\": $id, \"found\": [${std.text.join(hits, ", ")}]}")
-    } else if erle.said(line, "new") is .Some(name) {
+    } else if plug.said(line, "new") is .Some(name) {
         if t.notes.contains(name) { t.says.push("{\"id\": $id, \"taken\": true}") } else {
             let _ = t.notes.insert(name.clone(), "")
-            t.says.push("{\"id\": $id, \"name\": ${erle.q(name)}, \"text\": \"\", \"stamp\": \"1\"}")
+            t.says.push("{\"id\": $id, \"name\": ${plug.q(name)}, \"text\": \"\", \"stamp\": \"1\"}")
         }
     } else if word_in(line, "words", "") is .Some(_) {
         t.says.push("{\"id\": $id, \"words\": ${t.list(line, "words")}}")
     } else if word_in(line, "left", "") is .Some(_) {
         t.says.push("{\"id\": $id, \"left\": ${t.list(line, "left")}}")
-    } else if erle.said(line, "changed") is .Some(name) {
+    } else if plug.said(line, "changed") is .Some(name) {
         // The list is the rest of the line, as it was written.
         let at = line.find("\"changes\": ") catch { _ => return }
         let _ = t.changes.insert(name.clone(), line[at + 11..line.len() - 1].clone())
         t.says.push("{\"id\": $id}")
-    } else if erle.said(line, "changes") is .Some(name) {
+    } else if plug.said(line, "changes") is .Some(name) {
         t.says.push("{\"id\": $id, \"changes\": ${t.changes.get(name) ?? "[]"}}")
-    } else if erle.said(line, "keep") is .Some(key) {
-        let _ = t.looks.insert(key.clone(), erle.number_in(line, "value"))
+    } else if plug.said(line, "keep") is .Some(key) {
+        let _ = t.looks.insert(key.clone(), plug.number_in(line, "value"))
         t.says.push("{\"id\": $id}")
-    } else if erle.said(line, "kept") is .Some(key) {
+    } else if plug.said(line, "kept") is .Some(key) {
         t.says.push(if t.looks.contains(key) { "{\"id\": $id, \"value\": ${t.looks.get(key) ?? 0}}" } else { "{\"id\": $id, \"value\": null}" })
     }
 }
@@ -223,7 +223,7 @@ fn second(mut d: Desk, mut t: Toy) {
     computer(mut d, mut t)
 }
 
-fn writes(t: Toy) -> u64 { t.asked.filter({ line => erle.said(line, "write") is .Some(_) }).len() }
+fn writes(t: Toy) -> u64 { t.asked.filter({ line => plug.said(line, "write") is .Some(_) }).len() }
 
 test "while a note is being opened nothing is handed, least of all an empty page" {
     let t = Toy.with("Work/Boat", "Blåbær\r\n")
@@ -232,7 +232,7 @@ test "while a note is being opened nothing is handed, least of all an empty page
     d.open_note("Work/Boat", "w1")
     computer(mut d, mut t)
     // The desk has been asked, and has not answered. A pause and a second hand it nothing.
-    assert d.box.text == "" && t.asked.len() == 1 && erle.said(t.asked[0], "read") == .Some("Work/Boat")
+    assert d.box.text == "" && t.asked.len() == 1 && plug.said(t.asked[0], "read") == .Some("Work/Boat")
     d.pause_note()
     second(mut d, mut t)
     assert writes(t) == 0
@@ -267,7 +267,7 @@ test "keys before the note has come are kept and not shown, and when it comes th
     assert d.box.text == "One. two" && d.box.caret == 8 && d.editor.text == d.box.text
     pause(mut d, mut t)
     assert t.note("Work/Boat") == "One. two" && d.kept()
-    assert erle.said(t.asked[t.asked.len() - 1], "was") == .Some("One.")
+    assert plug.said(t.asked[t.asked.len() - 1], "was") == .Some("One.")
 }
 
 test "a note opens with the caret at its start, and what was typed before it came goes in there" {
@@ -314,7 +314,7 @@ test "after a pause the desk gets what was typed, with the note's own line ends,
     pause(mut d, mut t)
     assert t.note("Work/Boat") == "Blåbær\r\nog rømme 🫐" && d.kept() && d.editor.panel == .None
     let hand = t.asked[t.asked.len() - 1]
-    assert erle.said(hand, "was") == .Some("Blåbær\r\n") && erle.said(hand, "now") == .Some("Blåbær\r\nog rømme 🫐")
+    assert plug.said(hand, "was") == .Some("Blåbær\r\n") && plug.said(hand, "now") == .Some("Blåbær\r\nog rømme 🫐")
 }
 
 test "Show: what the phone wrote comes on the page within a second, and the caret stays where it was" {
@@ -347,7 +347,7 @@ test "NobodyOverwritten: both wrote, the desk puts it together, and the page has
     assert t.note("Work/Boat") == "one\ntheirs\nmine" && d.box.text == "one\ntheirs\nmine" && d.kept()
     // The window never sent the note whole: it said how it read before, and how it reads now.
     let hand = t.asked[t.asked.len() - 1]
-    assert erle.said(hand, "was") == .Some("one\n") && erle.said(hand, "now") == .Some("one\nmine")
+    assert plug.said(hand, "was") == .Some("one\n") && plug.said(hand, "now") == .Some("one\nmine")
     assert d.editor.panel == .None
 }
 
@@ -366,7 +366,7 @@ test "Take: a letter typed while the desk is answering stays, and is handed afte
     pause(mut d, mut t)
     assert t.note("Work/Boat") == "one\ntwo three" && d.kept() && writes(t) == 2
     let hand = t.asked[t.asked.len() - 1]
-    assert erle.said(hand, "was") == .Some("one\ntwo")
+    assert plug.said(hand, "was") == .Some("one\ntwo")
 }
 
 test "a desk that is killed is started again, and is handed once more what it had not answered" {
@@ -381,7 +381,7 @@ test "a desk that is killed is started again, and is handed once more what it ha
     t.slow = false
     second(mut d, mut t)
     assert t.starts == 2 && writes(t) == 2 && d.kept()
-    assert erle.said(t.asked[1], "once") == erle.said(t.asked[t.asked.len() - 2], "once")
+    assert plug.said(t.asked[1], "once") == plug.said(t.asked[t.asked.len() - 2], "once")
     assert t.note("Work/Boat") == "one\ntwo" && d.box.text == "one\ntwo"
 }
 
@@ -400,7 +400,7 @@ test "WrittenIsKept: a window that is killed takes only what was typed since the
     type_all(mut next, "\nthree")
     pause(mut next, mut t)
     assert t.note("Work/Boat") == "one\ntwo\nthree"
-    assert erle.said(t.asked[t.asked.len() - 1], "once") != erle.said(t.asked[1], "once")
+    assert plug.said(t.asked[t.asked.len() - 1], "once") != plug.said(t.asked[1], "once")
 }
 
 test "the window that is closed hands what is on the page, pause or not" {
@@ -431,8 +431,8 @@ test "B6: only what is about the note goes to the desk with words in it, and the
     // What was typed is a change too, and the list of changes is handed with its words in it.
     let (others, changed) = (0u64, 0u64)
     for line in t.all {
-        if erle.said(line, "read") is .Some(_) || erle.said(line, "write") is .Some(_) { continue }
-        if erle.said(line, "changed") is .Some(_) { changed += 1 } else {
+        if plug.said(line, "read") is .Some(_) || plug.said(line, "write") is .Some(_) { continue }
+        if plug.said(line, "changed") is .Some(_) { changed += 1 } else {
             others += 1
             assert !line.contains("gooseberry")
         }
@@ -627,7 +627,7 @@ test "L3: what was said while nothing can hear is kept for later, and the window
     computer(mut d, mut t)
     assert d.box.text == "One.\n" && d.seam.ear == .Off
     // Not a toast that asks to be read: small in the corner, as what is not sent yet.
-    assert d.editor.says.is_empty() && d.waiting_words() == erle.NOT_HEARD
+    assert d.editor.says.is_empty() && d.waiting_words() == plug.NOT_HEARD
 }
 
 test "L3: a window with no note does not speak, and a second press while it ends asks nothing more" {
@@ -642,7 +642,7 @@ test "L3: a window with no note does not speak, and a second press while it ends
     speak_key(mut d)
     speak_key(mut d)
     computer(mut d, mut t)
-    assert t.all.filter({ line => erle.said(line, "hear") is .Some(_) }).len() == 2
+    assert t.all.filter({ line => plug.said(line, "hear") is .Some(_) }).len() == 2
 }
 
 fn notes_key(mut d: Desk) { d.did(.Key { key: .Char { ch: 112 }, mods: ui.Mods { cmd: true }, to: 0 }, 0.0) }
@@ -663,10 +663,10 @@ test "L1: Ctrl+P opens the list of notes, what is typed finds one, and the windo
     assert d.seam.open == .Notes && d.seam.rows().len() == 3 && field_now(d) == .Some(.Notes)
     // By name at once, and in the notes when the desk has looked.
     seek_note(mut d, "pric")
-    assert d.seam.rows() == [erle.Found { name: "Pricing", line: "" }]
+    assert d.seam.rows() == [plug.Found { name: "Pricing", line: "" }]
     seek_note(mut d, "friday")
     computer(mut d, mut t)
-    assert d.seam.rows() == [erle.Found { name: "Pricing", line: "The list goes out on Friday." }]
+    assert d.seam.rows() == [plug.Found { name: "Pricing", line: "The list goes out on Friday." }]
     // Something is typed in the first note, and Enter in the field comes before any pause.
     d.seam.open = .None
     d.box.caret = 4

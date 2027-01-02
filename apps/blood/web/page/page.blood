@@ -1,6 +1,6 @@
 /// Penpal's editor on Erle's page. The editor (`mix`) gives the orders it gives Penpal's web page, and here they are sorted:
 /// what is for the text box goes on to the page as it is. Where Penpal's page would keep something in the browser or ask
-/// its checker, Erle's seam (`erle`) and the app are asked, in lines. Nothing here reaches the browser or the phone.
+/// its checker, the plug (`plug`) and the app are asked, in lines. Nothing here reaches the browser or the phone.
 namespace page
 
 /// The clock for the seam, and the moment after the page was first drawn. The editor's own clocks count up from one.
@@ -18,8 +18,8 @@ struct Early { id: u32, key: str }
 
 pub struct Page {
     editor: mix.Editor
-    seam: erle.Seam = erle.Seam.open("", "")
-    checking: erle.Checking = erle.Checking {}
+    seam: plug.Seam = plug.Seam.open("", "")
+    checking: plug.Checking = plug.Checking {}
     /// What else Penpal's page keeps in the browser (its list of texts, the place in one) is kept here, and only while the
     /// page is open. How the page looks and what the writer taught are the app's to keep (`taught.blood`).
     kept: Vec<Kept> = []
@@ -201,7 +201,7 @@ fn Page.sort(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) {
     }
 }
 
-fn Page.checked(mut p: Page, move done: erle.Checked) {
+fn Page.checked(mut p: Page, move done: plug.Checked) {
     for line in done.lines { p.out.port("engine", line) }
     for one in done.says { p.port(one.what, one.data) }
 }
@@ -257,7 +257,7 @@ fn Page.run(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
 }
 
 /// The seam's orders.
-fn Page.orders(mut p: Page, move all: Vec<erle.Order>) {
+fn Page.orders(mut p: Page, move all: Vec<plug.Order>) {
     for one in all {
         match one {
             .Line(line) => p.out.port("engine", line)
@@ -282,7 +282,7 @@ fn Page.page_is(mut p: Page, text: str) {
     }
     let now = p.text()
     if text == now { return }
-    let (a, z, new) = erle.changed_part(now, text)
+    let (a, z, new) = plug.changed_part(now, text)
     let (start, end) = (mix.units(now[0..a]), mix.units(now[0..z]))
     p.out.port("text", "put\n$start\n$end\n$start $end ${mix.units(new)}\n$new")
     p.coming = .Some(text.clone())
@@ -304,14 +304,14 @@ fn Page.looks(mut p: Page, key: str, value: Option<u64>) {
 /// A line from the app.
 fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     // The phone's own key for going back closes what is open, the innermost first, and then the page.
-    if erle.said(line, "key") == .Some("back") { return p.back(mut cmds) }
+    if plug.said(line, "key") == .Some("back") { return p.back(mut cmds) }
     // The app presses the button for speaking: the microphone was just allowed.
-    if erle.said(line, "key") == .Some("speak") {
+    if plug.said(line, "key") == .Some("speak") {
         if p.seam.ear == .Off { p.speak() }
         return false
     }
     // The laptop no longer has the note. It is said once; what is written goes to the app as ever, which keeps it.
-    if erle.said(line, "note") == .Some("gone") {
+    if plug.said(line, "note") == .Some("gone") {
         if !p.gone_said {
             p.gone_said = true
             p.says(GONE)
@@ -319,11 +319,11 @@ fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> 
         return false
     }
     // Who wrote down what was said. It answers no question, and the words themselves come in the note.
-    if erle.said(line, "heard") is .Some(who) {
+    if plug.said(line, "heard") is .Some(who) {
         p.wrote_by(who)
         return false
     }
-    if erle.number_in(line, "id") > erle.CHECKS {
+    if plug.number_in(line, "id") > plug.CHECKS {
         p.checked(p.checking.heard(line, p.editor))
         return false
     }
@@ -333,7 +333,7 @@ fn Page.desk_said(mut p: Page, line: str, mut cmds: web.Cmds<mix.EditorMsg>) -> 
 
 fn Page.back(mut p: Page, mut cmds: web.Cmds<mix.EditorMsg>) -> bool {
     if p.seam.escape() { return true }
-    if erle.brain_open(p.editor) { return mix.editor_on(mut p.editor, .Close, web.Event.empty(), mut cmds) }
+    if plug.brain_open(p.editor) { return mix.editor_on(mut p.editor, .Close, web.Event.empty(), mut cmds) }
     p.leave()
     false
 }
@@ -374,7 +374,7 @@ pub fn page_hear(mut p: Page, move event: web.HostEvent, mut cmds: web.Cmds<mix.
             let (find, find_line) = first_line(looked)
             p.find = find.clone()
             p.find_line = find_line.clone()
-            p.seam = erle.Seam.open(name, seed)
+            p.seam = plug.Seam.open(name, seed)
             // What the writer taught the editor is asked of the app first: their own words are to be here before anything is checked.
             p.orders(p.seam.taught())
             p.orders(p.seam.started(p.text()))

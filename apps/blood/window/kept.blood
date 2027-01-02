@@ -1,5 +1,5 @@
 /// What Penpal's editor keeps in the browser, and Erle's desk keeps here: the writer's own words, what they left alone, the
-/// changes in the note, and how the page looks. The editor asks for each by a name and writes each down whole; `erle/taught.blood`
+/// changes in the note, and how the page looks. The editor asks for each by a name and writes each down whole; `plug/taught.blood`
 /// makes lines of that. The window has no file of its own. The text itself is the note, and is handed as the seam says.
 namespace window
 
@@ -98,7 +98,7 @@ fn Desk.given_changes(mut d: Desk, kept: str) {
 }
 
 /// One of the writer's lists, as the desk has it: the editor gets it as the answer to what it asked at the start.
-fn Desk.taught(mut d: Desk, list: erle.List, all: Vec<str>) {
+fn Desk.taught(mut d: Desk, list: plug.List, all: Vec<str>) {
     let text = std.text.join(all, "\n")
     let id = if list == .Words { d.shelf.words } else { d.shelf.left }
     if id == 0 {

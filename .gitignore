@@ -2,3 +2,6 @@ target/
 spec/*_TTrace_*
 spec/states
 __pycache__/
+# Penpal's editor, as apps/blood/get-editor.sh gets it.
+/apps/blood/penpal-editor/
+/apps/blood/penpal-editor.git/

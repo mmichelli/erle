@@ -1,5 +1,5 @@
 /// What Penpal's editor keeps in the browser, and the app keeps here: the writer's own words, what they left alone, and the
-/// changes in the note. The editor asks for each by a name and writes each down whole; `erle/taught.blood` makes lines of
+/// changes in the note. The editor asks for each by a name and writes each down whole; `plug/taught.blood` makes lines of
 /// that, and the app answers them from its own files. Nothing of it is the page's to keep. As in the laptop's window
 /// (`window/kept.blood`).
 namespace page
@@ -60,7 +60,7 @@ fn Page.learn(mut p: Page) {
 }
 
 /// One of the writer's lists, as the app has it.
-fn Page.taught(mut p: Page, list: erle.List, all: Vec<str>) {
+fn Page.taught(mut p: Page, list: plug.List, all: Vec<str>) {
     let text = std.text.join(all, "\n")
     let id = if list == .Words { p.words_id } else { p.left_id }
     if id == 0 {

@@ -1,5 +1,5 @@
 /// The list of notes, as Penpal's "Your texts": a field to find or make one in, and the notes under it. The desk has the
-/// list (`erle/notes.blood`). A window has one note at a time: it goes to another when the desk has all that was typed
+/// list (`plug/notes.blood`). A window has one note at a time: it goes to another when the desk has all that was typed
 /// in this one, as it does before it closes.
 namespace window
 

@@ -1,4 +1,4 @@
-/// The note in the window. The desk has it, and the window only asks: `erle/seam.blood` decides what is asked and what is
+/// The note in the window. The desk has it, and the window only asks: `plug/seam.blood` decides what is asked and what is
 /// done with the answers, and here its orders are obeyed. Nothing in this file reaches the computer either.
 namespace window
 
@@ -31,14 +31,14 @@ pub fn Desk.page(d: Desk) -> str { if d.turning { "" } else if d.opening { d.com
 
 /// This window is for the note with this name. `seed` is a name that no other window ever had.
 pub fn Desk.open_note(mut d: Desk, name: str, seed: str) {
-    d.seam = erle.Seam.open(name, seed)
+    d.seam = plug.Seam.open(name, seed)
     d.shown = false
     // What the writer taught the editor is asked of the desk as soon as there is one.
     d.orders(d.seam.taught())
     d.todo.push(.Start)
 }
 
-fn Desk.orders(mut d: Desk, move all: Vec<erle.Order>) {
+fn Desk.orders(mut d: Desk, move all: Vec<plug.Order>) {
     for one in all {
         match one {
             .Line(line) => d.todo.push(.Line(line.clone()))
@@ -48,7 +48,7 @@ fn Desk.orders(mut d: Desk, move all: Vec<erle.Order>) {
                 d.typed()
             }
             // That it is kept for later is said small in the corner for as long as it is, and not once in a line that goes.
-            .Tell(what) => if what != erle.NOT_HEARD { d.says(what) }
+            .Tell(what) => if what != plug.NOT_HEARD { d.says(what) }
             .Start => d.todo.push(.Start)
             .Kept { key, value } => d.looks(key, value)
         }
@@ -137,10 +137,10 @@ fn Desk.led_blind(d: Desk, key: ui.KeyIn, ctrl: bool) -> u64 {
 }
 
 fn Desk.follow_note(mut d: Desk, text: str) {
-    let (a, z, new) = erle.changed_part(d.box.text, text)
+    let (a, z, new) = plug.changed_part(d.box.text, text)
     let (caret, from) = (d.box.caret, d.box.from)
     d.box.put(a, z, new, false)
-    d.box.choose(erle.place_after(from, a, z, new.len()), erle.place_after(caret, a, z, new.len()))
+    d.box.choose(plug.place_after(from, a, z, new.len()), plug.place_after(caret, a, z, new.len()))
     d.typed()
     d.follow = false
 }
@@ -148,7 +148,7 @@ fn Desk.follow_note(mut d: Desk, text: str) {
 pub const NOT_SENT: str = "Not sent yet. It is kept on this computer."
 
 /// What waits: the desk keeps something of the note that the service has not got. Said small in the corner.
-pub fn Desk.waiting_words(d: Desk) -> str { if !d.shown || !d.seam.later { "" } else if d.seam.unheard { erle.NOT_HEARD } else { NOT_SENT } }
+pub fn Desk.waiting_words(d: Desk) -> str { if !d.shown || !d.seam.later { "" } else if d.seam.unheard { plug.NOT_HEARD } else { NOT_SENT } }
 
 /// The last part of a note's name: "Work/Plan" is "Plan".
 pub fn name_in(name: str) -> str {
@@ -163,7 +163,7 @@ pub fn Desk.pause_note(mut d: Desk) { d.orders(d.seam.paused(d.page())) }
 pub fn Desk.second(mut d: Desk) {
     d.orders(d.seam.tick(d.page()))
     // Somebody types and sees nothing: it is said why.
-    if !d.shown && !d.early.is_empty() && d.editor.says.is_empty() { d.says(erle.NO_TEXT) }
+    if !d.shown && !d.early.is_empty() && d.editor.says.is_empty() { d.says(plug.NO_TEXT) }
 }
 
 /// A line from the desk.

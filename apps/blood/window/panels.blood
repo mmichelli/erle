@@ -1,4 +1,4 @@
-/// What floats over the text when it is asked for: the texts, find, and the menu with how it looks and the keys. The editor in ../../mix lets only one be open.
+/// What floats over the text when it is asked for: the texts, find, and the menu with how it looks and the keys. The editor in ../mix lets only one be open.
 namespace window
 
 /// The fields to write in. Only one of a name is there at a time.
@@ -86,22 +86,22 @@ fn panel(d: Desk, mut v: ui.View<Msg>, p: Paint, w: f32, h: f32) {
 
 fn menu(d: Desk, mut v: ui.View<Msg>, p: Paint) {
     let s = d.editor
-    let all = mix.words(mix.count_words(s.text))
+    let all = mix.words(s, mix.count_words(s.text))
     let chosen = s.until > s.caret
-    heading(mut v, p, "This text", if chosen { "${mix.count_words(mix.cut(s.text, s.caret, s.until))} of $all" } else { all })
-    item(d, mut v, p, "copy", mix.COPY, .Soft, "Copy the text", .Fill, false, .Copy)
+    heading(mut v, p, mix.t(d.editor, "This text"), if chosen { "${mix.count_words(mix.cut(s.text, s.caret, s.until))} of $all" } else { all })
+    item(d, mut v, p, "copy", mix.COPY, .Soft, mix.t(d.editor, "Copy the text"), .Fill, false, .Copy)
     rule(mut v, p, "page-line")
-    heading(mut v, p, "The page", "")
-    item(d, mut v, p, "look", mix.LOOKS, .Soft, "How it looks", .Fill, false, .Open(.Look))
-    item(d, mut v, p, "keys", mix.KEYS, .Soft, "Keys", .Fill, false, .Open(.Keys))
+    heading(mut v, p, mix.t(d.editor, "The page"), "")
+    item(d, mut v, p, "look", mix.LOOKS, .Soft, mix.t(d.editor, "How it looks"), .Fill, false, .Open(.Look))
+    item(d, mut v, p, "keys", mix.KEYS, .Soft, mix.t(d.editor, "Keys"), .Fill, false, .Open(.Keys))
     if !s.own.is_empty() {
         rule(mut v, p, "own-line")
-        heading(mut v, p, "Your dictionary", "")
+        heading(mut v, p, mix.t(d.editor, "Your dictionary"), "")
         for i in 0..s.own.len() {
             let ink = v.style(ui.Style { color: .Some(p.ink), font: normal(BODY) })
             v.row("own-$i", ui.Box { w: .Fill, h: .Fixed(ROW), align: .Center, pad: ui.Insets { left: LEFT, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.text_box("word", s.own[i], .Fill, .Hug, ink)
-                icon_button(d, mut v, p, "forget", "Take ${s.own[i]} out of your dictionary", mix.BIN, .Soft, ICON, ROW, false, .Forget(i))
+                icon_button(d, mut v, p, "forget", mix.fill(mix.t(d.editor, "Take {word} out of your dictionary"), "word", s.own[i]), mix.BIN, .Soft, ICON, ROW, false, .Forget(i))
             }
         }
     }
@@ -125,36 +125,40 @@ fn few(mut v: ui.View<Msg>, p: Paint, name: str, of: Vec<str>, now: u64, msg: (u
 
 fn look_panel(d: Desk, mut v: ui.View<Msg>, p: Paint) {
     let now = d.editor.look
-    item(d, mut v, p, "menu", mix.BACK, .Soft, "Menu", .Fill, false, .Open(.More))
+    item(d, mut v, p, "menu", mix.BACK, .Soft, mix.t(d.editor, "Menu"), .Fill, false, .Open(.More))
     rule(mut v, p, "line")
-    heading(mut v, p, "How it looks", "")
-    setting(mut v, p, "Size") { mut v =>
+    heading(mut v, p, mix.t(d.editor, "How it looks"), "")
+    setting(mut v, p, mix.t(d.editor, "Size")) { mut v =>
         button(mut v, p, "less", "A−", .Plain, 36.0, .Size(if now.size == 0 { 0 } else { now.size - 1 }))
         button(mut v, p, "more", "A+", .Plain, 36.0, .Size(std.num.min(now.size + 1, 5)))
     }
-    few(mut v, p, "Space", ["Close", "Roomy", "Open"], now.space, { n => mix.EditorMsg.Space(n) })
-    few(mut v, p, "Lines", ["Short", "Middle", "Long"], now.wide, { n => mix.EditorMsg.Wide(n) })
-    few(mut v, p, "Colours", ["Auto", "Light", "Dark"], now.light, { n => mix.EditorMsg.Light(n) })
-    setting(mut v, p, "Focus") { mut v => button(mut v, p, "one", "Only this paragraph", if now.focus == 1 { .Chosen } else { .Plain }, 36.0, .Focus) }
+    few(mut v, p, mix.t(d.editor, "Space"), [mix.t_as(d.editor, "Close", "space"), mix.t(d.editor, "Roomy"), mix.t_as(d.editor, "Open", "space")], now.space, { n => mix.EditorMsg.Space(n) })
+    few(mut v, p, mix.t(d.editor, "Lines"), [mix.t(d.editor, "Short"), mix.t(d.editor, "Middle"), mix.t(d.editor, "Long")], now.wide, { n => mix.EditorMsg.Wide(n) })
+    few(mut v, p, mix.t(d.editor, "Colours"), [mix.t(d.editor, "Auto"), mix.t(d.editor, "Light"), mix.t(d.editor, "Dark")], now.light, { n => mix.EditorMsg.Light(n) })
+    rule(mut v, p, "line-language")
+    heading(mut v, p, mix.t(d.editor, "Language"), "")
+    few(mut v, p, mix.t(d.editor, "The text"), [mix.t(d.editor, "Find out"), "English", "Norsk"], d.editor.tongue.to_u64(), { n => mix.EditorMsg.Tongue(n) })
+    few(mut v, p, mix.t(d.editor, "The menus"), [mix.t(d.editor, "Auto"), "English", "Norsk"], d.editor.words.to_u64(), { n => mix.EditorMsg.Words(n) })
+    setting(mut v, p, mix.t(d.editor, "Focus")) { mut v => button(mut v, p, "one", mix.t(d.editor, "Only this paragraph"), if now.focus == 1 { .Chosen } else { .Plain }, 36.0, .Focus) }
 }
 
 fn keys(d: Desk, mut v: ui.View<Msg>, p: Paint) {
-    item(d, mut v, p, "menu", mix.BACK, .Soft, "Menu", .Fill, false, .Open(.More))
+    item(d, mut v, p, "menu", mix.BACK, .Soft, mix.t(d.editor, "Menu"), .Fill, false, .Open(.More))
     let key = v.style(ui.Style { color: .Some(p.ink), font: strong(BODY), pad: ui.Insets.xy(LEFT, 0.0) })
     let does = v.style(ui.Style { color: .Some(p.ink), font: normal(BODY) })
-    for group in [
-        "Mistakes\nCtrl B|Show or hide the list\nCtrl Shift M|The same\nF8|The next word to look at\nShift F8|The one before\nCtrl .|Open it, or take what is suggested\nCtrl Shift .|Ignore it\nEsc|Back to the text"
-        "Writing\nCtrl Z|Undo\nCtrl Shift Z|Redo\nAlt ↑ ↓|Move the line\nShift Alt ↑ ↓|Copy the line\nCtrl L|Choose the line\nCtrl X|Cut the line, if nothing is chosen\nCtrl Enter|A new line below\nCtrl Shift K|Delete the line"
-        "Going places\nCtrl P|Your texts\nCtrl N|New text\nCtrl O|Open a file\nCtrl S|Save as a file\nF2|A new name for it\nCtrl F|Find\nCtrl H|Find and replace\nF3|The next\nCtrl ,|How it looks\nCtrl + −|Bigger and smaller text\nF1|More"
-    ] {
-        let lines = group.split("\n")
-        rule(mut v, p, "line-${lines[0]}")
-        heading(mut v, p, lines[0], "")
-        for n in 1..lines.len() {
-            let part = lines[n].split("|")
-            v.row("key-${part[0]}", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center }) { mut v =>
-                v.text_box("key", part[0], .Fixed(134.0), .Hug, key)
-                v.text("does", part[1], does)
+    let groups: Vec<Vec<str>> = [
+        [mix.t(d.editor, "Mistakes"), "Ctrl B", mix.t(d.editor, "Show or hide the list"), "Ctrl Shift M", mix.t(d.editor, "The same"), "F8", mix.t(d.editor, "The next word to look at"), "Shift F8", mix.t(d.editor, "The one before"), "Ctrl .", mix.t(d.editor, "Open it, or take what is suggested"), "Ctrl Shift .", mix.t(d.editor, "Ignore it"), "Esc", mix.t(d.editor, "Back to the text")]
+        [mix.t(d.editor, "Writing"), "Ctrl Z", mix.t(d.editor, "Undo"), "Ctrl Shift Z", mix.t(d.editor, "Redo"), "Alt ↑ ↓", mix.t(d.editor, "Move the line"), "Shift Alt ↑ ↓", mix.t(d.editor, "Copy the line"), "Ctrl L", mix.t(d.editor, "Choose the line"), "Ctrl X", mix.t(d.editor, "Cut the line, if nothing is chosen"), "Ctrl Enter", mix.t(d.editor, "A new line below"), "Alt Enter", mix.t(d.editor, "Tick the box of the line"), "Ctrl Shift K", mix.t(d.editor, "Delete the line")]
+        [mix.t(d.editor, "Going places"), "Ctrl P", mix.t(d.editor, "Your texts"), "Ctrl N", mix.t(d.editor, "New text"), "Ctrl O", mix.t(d.editor, "Open a file"), "Ctrl S", mix.t(d.editor, "Save as a file"), "F2", mix.t(d.editor, "A new name for it"), "Ctrl F", mix.t(d.editor, "Find"), "Ctrl H", mix.t(d.editor, "Find and replace"), "F3", mix.t(d.editor, "The next"), "Ctrl ,", mix.t(d.editor, "How it looks"), "Ctrl + −", mix.t(d.editor, "Bigger and smaller text"), "F1", mix.t(d.editor, "More")]
+    ]
+    for group in groups {
+        rule(mut v, p, "line-${group[0]}")
+        heading(mut v, p, group[0], "")
+        for n in 0..(group.len() - 1) / 2 {
+            let (keys, what) = (group[1 + n * 2].clone(), group[2 + n * 2].clone())
+            v.row("key-$keys", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center }) { mut v =>
+                v.text_box("key", keys, .Fixed(134.0), .Hug, key)
+                v.text("does", what, does)
             }
         }
     }
@@ -164,24 +168,24 @@ fn find(d: Desk, mut v: ui.View<Msg>, p: Paint, room: f32) {
     let f = d.editor.find
     let soft = v.style(ui.Style { color: .Some(p.soft), font: normal(NOTE), text_align: .Some(.Center) })
     v.row("top", ui.Box { w: .Fill, h: .Fixed(ROW), align: .Center }) { mut v =>
-        field(d, mut v, p, "find", "Find", d.field, .Find, room - 72.0 - ROW * 3.0, LEFT)
-        v.text_box("many", if f.what.trim().is_empty() { "" } else if f.many == 0 { "None" } else { "${f.at} of ${f.many}" }, .Fixed(72.0), .Hug, soft)
-        icon_button(d, mut v, p, "back", "The one before", mix.UP, .Ink, 24.0, ROW, false, .SeekBack)
-        icon_button(d, mut v, p, "next", "The next one", mix.DOWN, .Ink, 24.0, ROW, false, .SeekNext)
-        icon_button(d, mut v, p, "close", "Close", mix.CROSS, .Ink, 24.0, ROW, false, .Close)
+        field(d, mut v, p, "find", mix.t(d.editor, "Find"), d.field, .Find, room - 72.0 - ROW * 3.0, LEFT)
+        v.text_box("many", if f.what.trim().is_empty() { "" } else if f.many == 0 { mix.t(d.editor, "None") } else { "${f.at} of ${f.many}" }, .Fixed(72.0), .Hug, soft)
+        icon_button(d, mut v, p, "back", mix.t(d.editor, "The one before"), mix.UP, .Ink, 24.0, ROW, false, .SeekBack)
+        icon_button(d, mut v, p, "next", mix.t(d.editor, "The next one"), mix.DOWN, .Ink, 24.0, ROW, false, .SeekNext)
+        icon_button(d, mut v, p, "close", mix.t(d.editor, "Close"), mix.CROSS, .Ink, 24.0, ROW, false, .Close)
     }
     if f.replacing {
         v.row("replace", ui.Box { w: .Fill, h: .Fixed(ROW), align: .Center }) { mut v =>
-            field(d, mut v, p, "with", "Replace with", d.with, .With, room - 72.0 - ROW * 3.0, LEFT)
+            field(d, mut v, p, "with", mix.t(d.editor, "Replace with"), d.with, .With, room - 72.0 - ROW * 3.0, LEFT)
             v.spacer("between", .Fill, .Fixed(1.0))
-            button(mut v, p, "one", "Replace", .Plain, 36.0, .Replace)
-            button(mut v, p, "all", "All", .Plain, 36.0, .ReplaceAll)
+            button(mut v, p, "one", mix.t(d.editor, "Replace"), .Plain, 36.0, .Replace)
+            button(mut v, p, "all", mix.t(d.editor, "All"), .Plain, 36.0, .ReplaceAll)
         }
     }
     v.row("ways", ui.Box { w: .Fill, h: .Fixed(ROW), align: .Center }) { mut v =>
-        if !f.replacing { button(mut v, p, "replacing", "Replace…", .Small, 36.0, .Replacing) }
-        button(mut v, p, "whole", "Whole word", if f.whole { .SmallChosen } else { .Small }, 36.0, .Whole)
-        button(mut v, p, "caps", "Same capitals", if f.caps { .SmallChosen } else { .Small }, 36.0, .Caps)
+        if !f.replacing { button(mut v, p, "replacing", mix.t(d.editor, "Replace…"), .Small, 36.0, .Replacing) }
+        button(mut v, p, "whole", mix.t(d.editor, "Whole word"), if f.whole { .SmallChosen } else { .Small }, 36.0, .Whole)
+        button(mut v, p, "caps", mix.t(d.editor, "Same capitals"), if f.caps { .SmallChosen } else { .Small }, 36.0, .Caps)
     }
 }
 
@@ -190,7 +194,7 @@ fn texts(d: Desk, mut v: ui.View<Msg>, p: Paint, room: f32) {
     // Where the words begin, after an icon.
     let after = LEFT + ICON + GAP
     if s.notes.len() > 1 && s.renaming == 0 {
-        field(d, mut v, p, "search", "Search in your texts", d.field, .Search, room, after)
+        field(d, mut v, p, "search", mix.t(d.editor, "Search in your texts"), d.field, .Search, room, after)
     }
     item(d, mut v, p, "new", mix.PLUS, .Purple, "New text", .Fill, false, .NewText)
     let any = false
@@ -209,16 +213,16 @@ fn texts(d: Desk, mut v: ui.View<Msg>, p: Paint, room: f32) {
         }
         // The text that is open is renamed with a click on its name.
         let here = n.id == s.note
-        let name = fitting(mut v, mix.name_of(n), if here { strong(BODY) } else { normal(BODY) }, room - ROW - after - LEFT)
+        let name = fitting(mut v, mix.shown_name(d.editor, n), if here { strong(BODY) } else { normal(BODY) }, room - ROW - after - LEFT)
         v.row("text-${n.id}", ui.Box { w: .Fill, h: .Fixed(ROW), align: .Center }) { mut v =>
             item(d, mut v, p, "open", mix.TEXTS, .Soft, name, .Fill, here, if here { .Rename(n.id) } else { .GoTo(n.id) })
-            icon_button(d, mut v, p, "drop", "Delete ${mix.name_of(n)}", mix.BIN, .Soft, ICON, ROW, false, .Drop(n.id))
+            icon_button(d, mut v, p, "drop", mix.fill(mix.t(d.editor, "Delete {name}"), "name", mix.shown_name(d.editor, n)), mix.BIN, .Soft, ICON, ROW, false, .Drop(n.id))
         }
         if !line.is_empty() {
             let shown = fitting(mut v, line, normal(NOTE), room - after - LEFT)
             v.stack("line-${n.id}", ui.Box { w: .Fill, h: .Fixed(26.0) }) { mut v => let _ = say(mut v, shown, after, 0.0, 19.0, normal(NOTE), p.soft) }
         }
     }
-    if !any { v.stack("none", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v => let _ = say(mut v, "None", after, 0.0, ROW, normal(BODY), p.soft) } }
-    note(mut v, p, "where", "Your texts are only on this computer.")
+    if !any { v.stack("none", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v => let _ = say(mut v, mix.t(d.editor, "None"), after, 0.0, ROW, normal(BODY), p.soft) } }
+    note(mut v, p, "where", mix.t(d.editor, "Your texts are only on this computer."))
 }

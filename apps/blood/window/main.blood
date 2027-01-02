@@ -1,5 +1,5 @@
 /// `erle-note Boat` opens one note of Erle's in Penpal's editor. The window has no folder, no key and no connection: it asks
-/// Erle's desk, a program of its own, a line at a time. What is asked and when is decided in `../erle`; here it is carried.
+/// Erle's desk, a program of its own, a line at a time. What is asked and when is decided in the plug (`plug`); here it is carried.
 namespace window
 
 const MS: u64 = 1000 * 1000
@@ -185,6 +185,19 @@ fn Shelf.get(s: Shelf, key: str) -> str { s.held.get(key) ?? "" }
 
 fn Shelf.set(mut s: Shelf, key: str, value: str) { let _ = s.held.insert(key.clone(), value.clone()) }
 
+/// The language the computer is set to, as it says it: "nb_NO.UTF-8", or "nb-NO" on Windows.
+pub fn system_language() -> str needs { std.sys.Env, std.sys.Process } {
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let said = std.os.env(name) ?? ""
+        if !said.trim().is_empty() { return said.trim().clone() }
+    }
+    if (std.os.env("LOCALAPPDATA") ?? "").is_empty() { return "" }
+    // Windows keeps it as the last word of a line: "    LocaleName    REG_SZ    nb-NO".
+    let said = words(ask("reg", ["query", "HKCU\\Control Panel\\International", "/v", "LocaleName"])).trim().clone()
+    let part = said.split(" ")
+    part[part.len() - 1].clone()
+}
+
 fn prefers_dark() -> bool needs { std.sys.Process } {
     if std.os.windows() {
         let said = words(ask("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme"]))
@@ -249,6 +262,7 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
     let shelf = Shelf { held: Map.new() }
     let d = Desk.open(rules)
     d.dark = prefers_dark()
+    d.port("speaks", system_language())
     d.begin()
     // A name that no other window has or had: every hand to the desk is named after it.
     d.open_note(note, "${std.os.current_pid()}-${std.sys.Clock.wall().ns / 1000000}")
@@ -448,7 +462,7 @@ fn show(at: Places, note: str, told: std.sys.SignalWatcher) needs { std.sys.Env,
                         if wire is .Some(_) { d.desk_started() } else if !missed {
                             // Said once. It is tried again every second, and what is written stays on the page meanwhile.
                             missed = true
-                            d.says(if d.shown { NO_DESK } else { erle.NO_TEXT })
+                            d.says(if d.shown { NO_DESK } else { plug.NO_TEXT })
                         }
                     }
                 }

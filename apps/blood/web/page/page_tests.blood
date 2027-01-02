@@ -52,7 +52,7 @@ fn World.serve(mut w: World) {
     while w.app.done < w.lines.len() {
         let line = w.lines[w.app.done].clone()
         w.app.done += 1
-        let id = erle.number_in(line, "id")
+        let id = plug.number_in(line, "id")
         if line.contains("\"words\": {") {
             w.app.words = stepped(w.app.words, line)
             w.port("desk", "{\"id\": $id, \"words\": ${listed(w.app.words)}}")
@@ -158,7 +158,7 @@ fn opened_with(text: str, move app: App) -> World {
     w.port("note", "seed\nPlan")
     w.hear(.Timeout(BEGIN))
     w.serve()
-    w.port("desk", "{\"id\": 4, \"name\": \"Plan\", \"text\": ${erle.q(text)}, \"stamp\": null}")
+    w.port("desk", "{\"id\": 4, \"name\": \"Plan\", \"text\": ${plug.q(text)}, \"stamp\": null}")
     w.serve()
     move w
 }
@@ -181,12 +181,12 @@ test "the note is on the page when the desk has said how it reads, and not befor
     w.obey(cmds)
     w.hear(.Timeout(BEGIN))
     // The checker is told which words are the writer's own: none yet. Nothing else is asked before the note is known.
-    assert !w.page.begun && w.lines == ["{\"id\": ${erle.CHECKS + 1}, \"names\": \"\"}"]
+    assert !w.page.begun && w.lines == ["{\"id\": ${plug.CHECKS + 1}, \"names\": \"\"}"]
     w.port("note", "seed\nWork/Plan")
     assert w.lines[4] == "{\"id\": 4, \"read\": \"Work/Plan\"}"
     // The desk is away: the page says so once, waits, and asks again.
     w.port("desk", "{\"id\": 4, \"away\": true}")
-    assert !w.page.begun && w.page.editor.says == erle.NO_TEXT
+    assert !w.page.begun && w.page.editor.says == plug.NO_TEXT
     w.hear(.Timeout(TICK))
     assert w.last() == "{\"id\": 10, \"read\": \"Work/Plan\"}"
     w.port("desk", "{\"id\": 10, \"name\": \"Work/Plan\", \"text\": \"One.\\n\\nBlåbær 🫐\\n\", \"stamp\": 12}")
@@ -225,24 +225,24 @@ test "what was written elsewhere comes into the text box as if it was typed, and
 
 test "the checker is the app's: a line of the note is asked about in a line, and the marks are the editor's" {
     let w = opened("We hold teh deals")
-    assert w.last() == "{\"id\": ${erle.CHECKS + 2}, \"check\": \"We hold teh deals\"}"
-    w.port("desk", "{\"id\": ${erle.CHECKS + 2}, \"found\": [{\"start\": 8, \"end\": 11, \"kind\": \"spelling\", \"why\": \"Spelling\", \"offers\": [\"the\", \"tea\", \"tech\"], \"sure\": false}], \"passives\": []}")
+    assert w.last() == "{\"id\": ${plug.CHECKS + 2}, \"check\": \"We hold teh deals\"}"
+    w.port("desk", "{\"id\": ${plug.CHECKS + 2}, \"found\": [{\"start\": 8, \"end\": 11, \"kind\": \"spelling\", \"why\": \"Spelling\", \"offers\": [\"the\", \"tea\", \"tech\"], \"sure\": false}], \"passives\": []}")
     assert w.page.editor.lines.len() == 1
     assert w.page.editor.lines[0].found.len() == 1
     assert w.page.editor.lines[0].found[0].offers[0] == "the"
     assert w.page.editor.lines[0].read == mix.ALL
     // The words that are the writer's own were told before anything was checked.
-    assert w.lines.contains("{\"id\": ${erle.CHECKS + 1}, \"names\": \"\"}")
-    w.port("desk", "{\"id\": ${erle.CHECKS + 1}}")
+    assert w.lines.contains("{\"id\": ${plug.CHECKS + 1}, \"names\": \"\"}")
+    w.port("desk", "{\"id\": ${plug.CHECKS + 1}}")
     assert w.page.checking.idle()
 }
 
 test "Back closes what is open first, and then the page, which hands over what was typed" {
     let w = opened("One.\n")
     w.press(.Open(.Look))
-    assert erle.brain_open(w.page.editor)
+    assert plug.brain_open(w.page.editor)
     w.port("desk", "{\"key\": \"back\"}")
-    assert !erle.brain_open(w.page.editor) && !w.left
+    assert !plug.brain_open(w.page.editor) && !w.left
     w.write("One.\nTwo")
     w.port("desk", "{\"key\": \"back\"}")
     assert w.left && w.last().contains("\"write\": \"Plan\"") && w.last().contains("\"now\": \"One.\\nTwo\"")
@@ -368,7 +368,7 @@ test "when it cannot listen the page says why in one line, the app can press the
     w.port("desk", "{\"id\": 12, \"later\": true}")
     assert w.page.editor.says.contains("kept") && !w.shows().contains("Written down")
     // The panel is still open.
-    assert erle.brain_open(w.page.editor) && !w.shows().contains("id=\"say\"")
+    assert plug.brain_open(w.page.editor) && !w.shows().contains("id=\"say\"")
     w.press(.Close)
     assert w.shows().contains("aria-label=\"Speak\"")
 }
@@ -458,7 +458,7 @@ fn found(text: str, word: str, line: str) -> World {
     w.obey(cmds)
     w.port("note", "seed\nPlan\n$word\n$line")
     w.hear(.Timeout(BEGIN))
-    w.port("desk", "{\"id\": 4, \"name\": \"Plan\", \"text\": ${erle.q(text)}, \"stamp\": null}")
+    w.port("desk", "{\"id\": 4, \"name\": \"Plan\", \"text\": ${plug.q(text)}, \"stamp\": null}")
     move w
 }
 
