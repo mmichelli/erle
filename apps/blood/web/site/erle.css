@@ -20,3 +20,5 @@
 #near, #say, #ask { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); }
 @media (max-width: 760px) { #checks { box-shadow: 0 6px 20px light-dark(color-mix(in srgb, #18233A 14%, transparent), #0007); } }
 #text::selection { background: light-dark(#D5E0F0, #2C405F); }
+/* In a note with Markdown the letters are drawn under the text box, so what is chosen lies over them and is thin. */
+@media screen and (forced-colors: none) { :root:not(.late) .md #text::selection { color: transparent; background: light-dark(#2F63B033, #8FB1EA4D); } }

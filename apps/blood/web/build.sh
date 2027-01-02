@@ -21,15 +21,21 @@ done
 mkdir -p "$work/out" "$work/fonts"
 "$here/../get-editor.sh"
 editor="$here/../penpal-editor"
-rm -rf "${work:?}/erle"
 for part in mix checker plug; do
     rm -rf "${work:?}/$part"
     cp -r "$editor/$part" "$work/$part"
 done
-for part in page site vendor; do
+for part in page site; do
     rm -rf "${work:?}/$part"
     cp -r "$here/$part" "$work/$part"
 done
+rm -rf "$work/vendor"
+cp -r "$editor/vendor" "$work/vendor"
+# The editor's own page. Its script is used without what only Penpal's site does (site/write.patch): when a newer editor no
+# longer fits the patch, the build stops here.
+cp "$editor/page/editor.css" "$editor/page/voice.js" "$editor/page/write.js" "$work/site/"
+patch -s -F0 --no-backup-if-mismatch "$work/site/write.js" "$here/site/write.patch" \
+    || { echo "site/write.patch does not fit this version of the editor: see README.md, \"The editor's script\"" >&2; exit 1; }
 # What the words mean, with their drawings, and the letters: Erle's own.
 cp "$root/crates/writing/src/meanings.txt" "$work/meanings.txt"
 cp "$root/design/fonts/inter-400.woff2" "$root/design/fonts/inter-600.woff2" "$root/design/fonts/space-grotesk-700.woff2" "$work/fonts/"
