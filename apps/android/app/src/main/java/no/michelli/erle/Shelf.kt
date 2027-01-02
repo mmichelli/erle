@@ -331,7 +331,7 @@ object Shelf {
         settle(c)
         synchronized(this) {
             dir(c, "notes").listFiles()?.forEach { it.delete() }
-            Taught.forgetChanges(c)
+            Taught.forgetNotes(c)
             File(c.filesDir, "docs.json").delete()
             sheets.clear()
             seen.clear()

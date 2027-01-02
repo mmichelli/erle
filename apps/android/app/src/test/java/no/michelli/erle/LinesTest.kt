@@ -453,6 +453,25 @@ class LinesTest {
 
     // ── what the file does not say, and a phone needs ───────────────────────
 
+    @Test fun `the language of a note is in the phone's own files and in no setting, and is gone with the note`() {
+        world()
+        val of = "text-language:Work/Plan"
+        fun language() = ask("""{"kept": "$of"}""").opt("value")
+        assertEquals(JSONObject.NULL, language())
+        assertEquals(0, ask("""{"keep": "$of", "value": "nb"}""").length())
+        assertEquals("nb", language())
+        assertTrue("${kept.keys}", kept.keys.none { "Plan" in it })
+        assertTrue(File(disk, "taught").walkTopDown().none { "Plan" in it.name })
+        for (no in listOf("\"Hei\"", "2")) assertEquals(no, "not kept", ask("""{"keep": "$of", "value": $no}""").optString("error"))
+        assertEquals("nb", language())
+        // "Find out" is nothing kept, and so is a note that is gone, or is in another laptop's folder.
+        for (gone in listOf<() -> Unit>({ ask("""{"keep": "$of", "value": ""}""") }, { Taught.forget(phone, "Work/Plan") }, { Taught.forgetNotes(phone) })) {
+            ask("""{"keep": "$of", "value": "nb"}""")
+            gone()
+            assertEquals(JSONObject.NULL, language())
+        }
+    }
+
     @Test fun `what the writer taught is in the phone's own files and in no setting, under no note's name, and only the newest`() {
         world()
         put("Work/Plan", "my friend\n")
@@ -480,7 +499,7 @@ class LinesTest {
         // A word is one word, and not one that begins with a space.
         for (no in listOf(" led", "tab\tbed", "x".repeat(41))) assertEquals(no, "not kept", ask(JSONObject().put("words", JSONObject().put("add", no)).toString()).optString("error"))
         // Another laptop has other notes: what was changed in these is gone, and the writer's own lists are the person's.
-        Taught.forgetChanges(phone)
+        Taught.forgetNotes(phone)
         assertEquals(0, ask("""{"changes": "Work/Plan"}""").getJSONArray("changes").length())
         assertEquals(1, ask("""{"words": {}}""").getJSONArray("words").length())
         // An empty list is no file.

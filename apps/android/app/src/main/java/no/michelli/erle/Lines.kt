@@ -116,10 +116,16 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
     private fun settings() = c.getSharedPreferences("page", Context.MODE_PRIVATE)
 
     private fun kept(key: String): Any =
-        settings().getString(key, null)?.let { try { JSONTokener(it).nextValue() } catch (e: Exception) { null } } ?: JSONObject.NULL
+        if (key.startsWith(LANGUAGE_OF)) Taught.language(c, key.removePrefix(LANGUAGE_OF)) ?: JSONObject.NULL
+        else settings().getString(key, null)?.let { try { JSONTokener(it).nextValue() } catch (e: Exception) { null } } ?: JSONObject.NULL
 
     /** A number, yes or no, or a short word: never a note's words. */
     private fun keep(key: String, value: Any?): JSONObject {
+        // Under a note's name, so it is beside the changes in the note and not among the settings.
+        if (key.startsWith(LANGUAGE_OF)) {
+            val name = key.removePrefix(LANGUAGE_OF)
+            return if (named(name) && Taught.keepLanguage(c, name, value)) JSONObject() else no("not kept", "That can’t be kept")
+        }
         val small = when (value) {
             null, JSONObject.NULL -> null
             is Number, is Boolean -> value.toString()
@@ -304,6 +310,8 @@ class Lines(c: Context, checker: ((JSONObject, String) -> String?)? = null, priv
 
     private companion object {
         val CHECKING = listOf("check", "turn", "others", "learnt", "names")
+        /** The setting that is one note's: which language it is in. */
+        const val LANGUAGE_OF = "text-language:"
         val NOT_HERE = listOf("notes", "find", "new", "back")
         val ONCE = Regex("[A-Za-z0-9-]{8,64}")
         const val REMEMBERED = 500
