@@ -4,20 +4,22 @@ Penpal's editor as one web page, with Erle's seam in it. The Android app shows i
 `Blood.kt`), and answers its lines (`Lines.kt`). It is step 2 of [docs/blood.md](../../../docs/blood.md).
 
     ./build.sh          makes out/index.html (out/ is not in git; Gradle copies it into the app)
-    ./build.sh test     the tests of mix, erle, page and site
+    ./build.sh test     the tests of mix, plug, erle, page and site
+    node test/chrome.mjs     Norwegian and Markdown on the built page, in a Chrome nobody sees
 
-Nothing is fetched. The build needs Blood 0.0.25 and blood-web where Penpal's own build leaves them on a machine
+Nothing is fetched but the editor, and not that where a clone of it is beside Erle (`../get-editor.sh`). The build needs Blood 0.0.25 and blood-web where Penpal's own build leaves them on a machine
 (`~/.cache/easy-to-mix-up-blood/v/blood`, and the package cache under `~/.cache/blood`): it stops if they are not there.
 
 ## What is in it
 
 | | |
 |---|---|
-| `../mix`, `../checker` | Penpal's editor and its rules, unchanged (see [../README.md](../README.md)) |
-| `../erle` | the seam; `checking.blood` turns what the editor asks its checker into Erle's lines and back |
+| `mix`, `checker` | from `../penpal-editor`: the editor and its rules, unchanged (see [../README.md](../README.md)) |
+| `plug` | from there too: the seam; `checking.blood` turns what the editor asks its checker into lines and back |
+| `../erle` | Erle's own: its Norwegian words, and the languages that are kept at the desk |
 | `page/` | the two joined for a browser: what the editor would keep in the browser or ask a worker is asked of the app |
-| `site/` | Penpal's page, copied; `desk.js`, `erle.css` and `desk.css` are Erle's |
-| `vendor/blood-web/` | blood-web's script for the browser, unchanged, with its licence |
+| `site/` | the frame of the page; `desk.js`, `erle.css` and `desk.css` are Erle's. `editor.css`, `voice.js` and `write.js` come from `../penpal-editor/page` when it is built |
+| `vendor/blood-web/` | from `../penpal-editor` too: blood-web's script for the browser, with its licence |
 
 The words with their drawings are Erle's own list, `crates/writing/src/meanings.txt`, and the letters are
 `design/fonts`.
@@ -84,27 +86,22 @@ What the writer taught the editor is the app's to keep too (`page/taught.blood`,
 The page asks for them with the lines `words`, `left` and `changes` when it is told its note, and hands each change on.
 The app answers from its own files (`Taught.kt`), so they are there after the page is closed and after the app is killed.
 
-## Copied from Penpal
+## The editor's script
 
-From `github.com/mmichelli/easy-to-mix-up`, `app/` at `e47cd5e` (the version [../README.md](../README.md) names):
+`editor.css` and `voice.js` are used as they are. `write.js` does some things that only Penpal's own site wants, and
+`site/write.patch` takes them out while building (92 lines):
 
-| File | Changed |
-|---|---|
-| `site/editor.css`, `site/voice.js` | nothing |
-| `vendor/blood-web/*` | nothing |
-| `site/base.css` | Inter is two files in Erle (400 and 600) where Penpal has one |
-| `site/page.html` | Penpal's name, sign, address and colour in the head are out |
-| `site/write.js` | see below |
-| `site/site.blood`, `site/package.blood` | only the editor's page is built, with Erle's words, letters and scripts |
-
-`write.js`, 92 lines differ:
-
-- the lines that register Penpal's offline worker, move an old address, and ask the browser to keep its storage are out;
-- the checker worker, and the fetched list of other words, are out (67 lines): the `engine` hook is one line, `window.erle.line(data)`;
-- `const app = null` where Penpal looks for its own Android app;
+- the lines that register Penpal's offline worker, move an old address, and ask the browser to keep its storage;
+- the checker worker, and the fetched list of other words: the `engine` hook is one line, `window.erle.line(data)`;
+- `window.penpal`, where Penpal looks for its own Android app;
 - where the text box is ready it calls `desk()` (in `desk.js`) where Penpal tidied the browser's list of texts.
 
-To take a newer Penpal: copy the files again, make these changes again, run the tests.
+The patch has to fit exactly. When a newer editor changed the script at one of these places, `build.sh` stops. Then make
+the same changes to the new `write.js` by hand, write the difference down as the new patch, and run the tests. The patch
+can go when the editor has a place for a host's own engine and storage: that is asked for.
+
+Two files are still copies of the editor's, changed by hand: `site/base.css` (Inter is two files in Erle, 400 and 600,
+where Penpal has one) and `site/page.html` (Penpal's name, sign, address and colour in the head are out).
 
 ## The colours
 

@@ -1,22 +1,25 @@
 # Erle's editor in Blood
 
-`erle-note Plan` opens one note in a window that Blood draws itself. The editor is Penpal's, copied from
-`easy-to-mix-up/app` at `e47cd5e`: `mix/` (what the editor knows and decides), `checker/` (the short list of
-rules) and `native/window` (the window). Nothing here is used by Erle yet. `docs/blood.md` says what it has to
+`erle-note Plan` opens one note in a window that Blood draws itself. The editor is Penpal's. It has a repository of
+its own, [penpal-editor](https://github.com/mmichelli/penpal-editor), and `get-editor.sh` brings it into
+`penpal-editor/` (not in git) at the one version written there. Nothing here is used by Erle yet. `docs/blood.md` says what it has to
 do before it is.
 
 The window has no notes folder, no key and no connection. It asks Erle's desk, a program of its own, one line
 at a time over its stdin and stdout. The lines are in `spec/desk-lines.txt`. The real desk is `erle-desk`
 (`crates/desk`), and `ERLE_NOTE_DESK` says where it is. `try/window-desk-test.sh` runs the window with it and with
 the real service on a folder of its own (`crates/desk/examples/stand-in-service.rs`: the world of the desk's own
-tests, with a recogniser and an AI editor that are stand-ins). The other tests use `try/desk-stand-in.py`, which
+tests, with a recogniser and an AI editor that are stand-ins). The other tests use the editor's own `try/desk-stand-in.py`, which
 answers the same lines from a folder, needs no service and can be slow.
 
 ## What is where
 
-- `mix/`, `checker/`: Penpal's, as they are. Not changed here.
-- `erle/`: Erle's own part, and the only place that decides anything about the note. It reaches nothing: it is
-  told what happened and gives orders.
+- `get-editor.sh`: one line `rev=`, the version of the editor. It uses a clone beside Erle's repository when there is
+  one, or `PENPAL_EDITOR`, and else fetches it. A newer editor: change the line, run `scripts/blood.sh test`.
+- `penpal-editor/mix`, `penpal-editor/checker`: what the editor knows and decides, and the short list of rules. Nothing
+  in `penpal-editor/` is changed here: what Erle needs and it lacks is written beside it, or asked for there.
+- `penpal-editor/plug`: the seam, and the only place that decides anything about the note. It was written here as
+  `erle/`. It reaches nothing: it is told what happened and gives orders.
   - `seam.blood`: the window's end of the seam. The note (it hands after a pause, takes the answer, shows news
     only when nothing is unhanded, and hands again to a desk that was killed: the rule is `spec/Window.tla`'s,
     with the same names), speaking at the caret, the AI editor that only offers, what is kept, and one thing
@@ -32,6 +35,9 @@ answers the same lines from a folder, needs no service and can be slow.
     `WrittenIsKept` and `InTheEnd`, B2 `NobodyOverwritten`, B3 `SaidIsKept`, `HeardOnce`, `SaidWhereAsked` and
     `InTheEnd`, B5, B6 and B7. Each has a twin, "would notice …", that breaks the window or the world on
     purpose (`Fault` in `world_tests.blood`), and the promise has to fail then.
+- `erle/`: Erle's own, beside the editor.
+  - `norsk.blood`: the Norwegian for what Erle says itself. `erle.t` asks this table first and then the editor's.
+  - `language.blood`: which language the editor speaks and which the note is in, kept at the desk.
 - `window/`: the program.
   - `main.blood`: starts the desk and the checker, carries the lines both ways, and never waits for either.
     What the desk is to be told waits in the window until the desk takes it.
@@ -41,19 +47,20 @@ answers the same lines from a folder, needs no service and can be slow.
     handed. When the text comes they are put in at the caret, in the order typed. A note opens with the caret
     at its start.
   - `note_tests.blood`: the same promises on the window itself, against a toy desk.
-  - `desk.blood`, `look.blood`, `panels.blood`: Penpal's window, without its list of texts and without its
-    files. One window is one note.
+  - `desk.blood`, `look.blood`, `panels.blood`, `grid.blood`: still Erle's copies of Penpal's window, without its list
+    of texts and without its files, brought up to the version in `get-editor.sh` by hand. One window is one note.
+    The parts that are the same in both (`ask`, `box`, `help`, `rows`, `side`) are taken from `penpal-editor/window`.
 - `web/`: the same editor as one web page, for the phone: see [web/README.md](web/README.md).
-- `try/`: what tries the real program. `desk-stand-in.py`, and `stand-in-lines.py`, which holds it to
-  `spec/desk-lines.txt` for the lines that need nothing behind the desk; `hidden.sh`, a desktop nobody sees (sway without a
+- `try/`: what tries the real program. `words.py`, which fails when a text Erle shows has no Norwegian; `hidden.sh`, a desktop nobody sees (sway without a
   screen, a home of its own, never the NVIDIA card); `window-test.sh`; `speed.sh`; `key-to-frame.py`, which
   reads a `WAYLAND_DEBUG=1` log and says how long each key took to become a frame; `screen-reader.py`, which
-  lists what a screen reader can see.
+  lists what a screen reader can see. The stand-in for the desk, and what holds it to the lines, are in
+  `penpal-editor/try`.
 
 Speaking into the note: Ctrl+Shift+Space or the button with the microphone in the bar (`window/speak.blood`).
 While it listens the corner says so, with a line as long as it is loud.
 
-The notes: Ctrl+P or the button at the left of the bar opens the list (`window/notes.blood`, `erle/notes.blood`).
+The notes: Ctrl+P or the button at the left of the bar opens the list (`window/notes.blood`, `plug/notes.blood`).
 What is typed finds a note by its name or by what is in it, Enter goes to the first, and a name that no note has
 can be made. The window goes there when the desk has all that was typed in the note it leaves.
 
@@ -61,15 +68,15 @@ Not there yet: a key, a menu entry and a card for the AI editor (the seam has th
 them), B8 and B9.
 
 The window has no file of its own. What Penpal's editor keeps in the browser, the desk keeps here
-(`window/kept.blood`, `erle/taught.blood`): the writer's own words and what they left alone are with the person,
+(`window/kept.blood`, `plug/taught.blood`): the writer's own words and what they left alone are with the person,
 the changes in a note are with the note, how the page looks is five numbers among the settings, the same five as
-on the phone. The editor's own copy of the text lasts as long as the window.
+on the phone, and two languages (`erle/language.blood`). The editor's own copy of the text lasts as long as the window.
 
 ## Build and test
 
-Nothing is fetched. Blood 0.0.25, its `pkg` folder and wgpu-native 29.0.1.1 have to be on the machine.
+Nothing is fetched but the editor, and not that where a clone of it is beside Erle. Blood 0.0.25, its `pkg` folder and wgpu-native 29.0.1.1 have to be on the machine.
 
-    scripts/blood.sh test      # all of it: mix, erle, window, and the real window on the hidden desktop
+    scripts/blood.sh test      # all of it: mix, plug, erle, window, and the real window on the hidden desktop
     scripts/blood.sh speed     # B4: every key a frame within 50 ms
     scripts/blood.sh build     # ~/.cache/erle-blood-target/bin/erle-note
 
@@ -77,13 +84,13 @@ Nothing is fetched. Blood 0.0.25, its `pkg` folder and wgpu-native 29.0.1.1 have
 
     BLOOD=~/.cache/easy-to-mix-up-blood/v/blood \
     KIT=~/.local/share/penpal-dev/blood-0.0.25/pkg \
-    WGPU=~/.local/share/penpal-dev/wgpu-29.0.1.1 ./build.sh test erle -k NobodyOverwritten
+    WGPU=~/.local/share/penpal-dev/wgpu-29.0.1.1 ./build.sh test plug -k NobodyOverwritten
 
 The checker, the fonts and the rules are not built here. They are taken from a built Penpal:
 
     P=~/code/easy-to-mix-up/app/out/penpal
     ERLE_NOTE_SHARE=$P/share/penpal ERLE_NOTE_CHECKER=$P/bin/penpal-checker \
-    ERLE_NOTE_DESK=$PWD/try/desk-stand-in.py ERLE_DESK_FOLDER=/tmp/some-notes \
+    ERLE_NOTE_DESK=$PWD/penpal-editor/try/desk-stand-in.py ERLE_DESK_FOLDER=/tmp/some-notes \
     ~/.cache/erle-blood-target/bin/erle-note Plan
 
 `ERLE_DESK_SLOW=2` makes the stand-in take two seconds for every answer about a note.

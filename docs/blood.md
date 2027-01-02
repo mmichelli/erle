@@ -10,10 +10,13 @@ until its test is green.
 ## In short
 
 - **One brain.** Penpal's editor (`mix`: the text, the marks, what happens, the history, why a word
-  is wrong) is taken as it is, at one version, the way Penpal takes Erle's checker. Erle does not
-  change it. What Erle needs and Penpal lacks is written beside it, in `apps/blood/erle`.
+  is wrong) has a repository of its own, [penpal-editor](https://github.com/mmichelli/penpal-editor).
+  Erle takes it from there as it is, at the one version in `apps/blood/get-editor.sh`, the way Penpal
+  takes Erle's checker. Erle does not change it. What Erle needs and the editor lacks is written beside
+  it, in `apps/blood/erle`.
 - **One seam.** The brain never reaches the computer. It gives small orders, and a desk obeys them.
-  Erle's desk is one helper program that answers one line for each line it is asked.
+  Erle's desk is one helper program that answers one line for each line it is asked. The editor's
+  end of the seam (`plug`) was written here and is in penpal-editor now, for every app.
 - **Thin shells.** What a system starts itself stays in that system's language, and does nothing
   but pass lines on.
 
@@ -40,7 +43,7 @@ read in the kit, version 0.0.25. Penpal's app for Linux has the same two gaps to
 |---|---|---|---|
 | A screen reader sees nothing | Linux. The kit builds the tree and has the AT-SPI part (`pkg/ui/linux/a11y_linux.c`), and keeps it switched off as unfinished. Windows and the Mac have theirs (`uia_win.c`, `a11y_mac.m`); not tried here | B8 cannot pass on Linux | The GTK editor stays on Linux until it can. Windows is tried in the VM |
 | Arabic, Chinese and emoji are drawn as blanks | Linux. The kit has one spare font, DejaVu Sans or else Noto Sans (`pkg/ui/linux/text_linux.c`). Without DejaVu, as on the laptop it was tried on, Arabic is blank too | A pupil who writes a word in Arabic sees nothing. The file is right | Three jobs of different size, all in the kit's `text_linux.c`. Chinese: ask Fontconfig for a font that has the letter; small. Emoji: that, and colour in the glyph atlas; medium. Arabic: the letters have to be joined and set from right to left, so the run has to be shaped in its own font, and the caret has to know; large. Each is kept as a patch the way Harper's is, and offered to Blood. Until then the page in a browser and on the phone shows all three |
-| Markdown is shown as it is typed | everywhere | `**bold**` with its stars | Erle's, to write: see the list below |
+| Markdown is shown as it is typed | the window. The phone's page draws it, with its signs in grey | `**bold**` with its stars. A list that goes on at Enter and a tick box that is pressed work in the window too | The editor's: `spec/markdown.md` in penpal-editor says what the window still needs |
 | Light and dark change only at the start | Linux | | Small |
 
 What the try measured in a note of 20,000 letters: a key is on the screen in 5 to 7 ms, at worst 11;
@@ -51,7 +54,8 @@ the window is there in a quarter of a second; 78 MB, and 224 MB for the checker.
 The desk is a program, `erle-desk`, started by the window. On the phone the Kotlin side answers the
 same lines. One line in, one line back, in JSON, as `erle-phone` already does. `spec/desk-lines.txt`
 has an example of every line with its answer; the Rust side and the Kotlin side are both tried
-against that one file, so they cannot drift apart.
+against that one file, so they cannot drift apart. penpal-editor has the same lines in its `spec/lines.txt`,
+and `scripts/blood.sh test` stops when the two differ.
 
 | Asked | Answer | What it is for |
 |---|---|---|
@@ -64,7 +68,7 @@ against that one file, so they cannot drift apart.
 | `{"hear": "start", "name", "near"}` and `{"hear": "stop"}` | `{"level"}` while it listens; then the note as it stands now, `{"text", "stamp"}`, or `{"later": true}` | Speaking into the page. What was said comes back in the note and never by itself: a window that put the words in too would have them twice |
 | `{"ask": text, "marks", "note"}` | `{"suggestions": […]}` or `{"none": why}` | The AI editor, about the words that are marked. The places (`start`, `end`, `to`), both ways, are counted as the page counts: in UTF-16 units. The service counts in characters (an emoji is one there and two here), and the desk counts over |
 | `{"back": name}` | the note after the service's own undo, which takes back what the AI editor or what was said did, never typing | Undo of what was not typed |
-| `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words: a value of more than 40 letters is refused |
+| `{"keep": key, "value"}` and `{"kept": key}` | `{}` and `{"value"}` | Text size and the like. Never a note's words: a value of more than 40 letters is refused. Two of them are languages: `language`, which the editor speaks, and `text-language:<name>`, which one note is in; "en", "nb", or nothing where the editor finds out by itself. The second has a note's name in it, so it is kept with the changes in the note, under a file name that does not say the note's, and is gone with the note |
 | `{"words": {}}`, with `"add": word` or `"drop": word` | `{"words": […]}`, the list as it is then | The writer's own words, their dictionary. **With the person, on this device**, in `words.txt` beside `names.txt` in Erle's settings folder, one word a line. Penpal keeps them for the person and not for a text (`write.words`), Erle keeps the person's names and spellings there already, and B6 says they stay on this device. The desk only keeps them; whoever checks tells the checker |
 | `{"left": {}}`, with `"add": entry` or `"drop": entry` | `{"left": […]}` | What was chosen to be left alone ("Keep"). **With the person, on this device** too: Penpal's editor has one list for all texts, so a word left alone in one note is left alone in all. An entry is words of a note (a misspelt word, the words around a mark, a sentence that is fine), so it is not in the settings and not in the folder: it is in the desk's own folder, for this person alone to read, beside what waits for the service |
 | `{"changes": name}` and `{"changed": name, "changes": […]}` | `{"changes": […]}` and `{}` | What was changed in a note, so that each can be taken back tomorrow. **With the note**, under its name: a change is a place in that note's text. It is at the desk and not in the folder, where a file beside the note would be a note to the service and the phone, and the service has no place for it. Handed whole each time: it is one window's list, and whoever reads it drops what no longer fits the text. Gone with the note |
@@ -88,8 +92,8 @@ service (`merge.rs`).
 
 ## What it promises
 
-Penpal's eight promises hold, because it is the same brain, and Penpal's own tests are run on
-Erle's copy of it. These are Erle's, on top.
+Penpal's eight promises hold, because it is the same brain, and its own tests are run here on the
+version Erle takes. These are Erle's, on top.
 
 Where three programs have to agree (the window, the desk and the service), the promise is written
 in TLA+ first, in `spec/Window.tla`, and TLC tries every order things can happen in: a key during
@@ -107,7 +111,7 @@ things, by the same names.
 | B6 | **No words where they do not belong.** No text of a note in a log, a crash report or the settings. Only the lines that have to carry words do (`write`, `read`, `new`, `find`, `ask`, `hear` with the paragraph it is near, the checking, and `words`, `left`, `changes` and `changed`, which carry the words somebody taught it or changed), and `keep` never does. Nothing leaves the device but to the writer's own service. The words somebody taught it are their dictionary, kept on this device as such. | Every line to the desk, the log and what `keep` holds are searched for a word that was written. On Android the page has no network of its own. |
 | B7 | **One thing open at a time.** One panel. The list at the side and the card of the word it points at belong together, as in Penpal; nothing of Erle's is open beside something of Penpal's. Escape or Back closes what is open, the innermost first, and then the text has the keys again. | `verify`, any presses in any order. |
 | B8 | **It can be used without a mouse, and read aloud.** Every action has a key; every control has a name a screen reader gets. | Listed and counted from the window. Where Blood cannot do it yet, it is written here as not done. |
-| B9 | **It looks like Penpal's editor.** The same grid, sizes, buttons and panels, from Penpal's one file (`window/grid.blood`), which Erle does not change. Only the name, the icon and the colours are Erle's, and the colours are in one file. Light and dark. | The colours are compared with `design/tokens.css`; pictures of every screen beside Penpal's. |
+| B9 | **It looks like Penpal's editor.** The same grid, sizes, buttons and panels, from one file (`window/grid.blood`). Only the name, the icon and the colours are Erle's, and the colours are in one file. Light and dark. | The colours are compared with `design/tokens.css`; pictures of every screen beside Penpal's. |
 
 Each promise has a second test that breaks the editor or the world on purpose, and the promise has
 to notice. A promise that cannot be broken by its own test is not tested.
@@ -155,7 +159,7 @@ Still open, found while building the Blood side:
   note comes to an empty page as the first did. Its own list of texts grows by one each time, for
   as long as the window is open; nobody sees it, and it is in no file.
 - `spec/Window.tla` has a desk that is killed and back at once, and none that hangs. The small
-  world in `apps/blood/erle` has one that hangs, and one that is away.
+  world in `plug` (penpal-editor) has one that hangs, and one that is away.
 - B4 was 5 to 8 ms a key, at worst 16, with the desk two seconds slow, hung, and killed. One run
   of five, on a machine at load 18 just after a build, had three keys over 50 ms. To be measured
   again on a quiet machine before it is called green.
@@ -203,6 +207,19 @@ Android 15, no laptop set up):
 What it does not promise: anything on the Mac, and a note that two people change in the same words
 at the same moment. There the service keeps both, one after the other, and a person chooses.
 
+## Norwegian
+
+The editor speaks Norwegian where the computer or the phone does, or where the writer chooses it under
+"How it looks", and each note can be told which language it is in. All of that is the editor's
+(`spec/language.md` in penpal-editor). A Norwegian note is not sent to the checker, which knows English only: what
+is marked there is what the editor finds itself, such as the same word twice and a space before a comma.
+
+What Erle says itself has its Norwegian in `apps/blood/erle/norsk.blood`. `try/words.py` fails when a text in the window
+or on the page has none. No teacher has read these lines yet.
+
+Still English on a Norwegian screen: the sentences that come from behind the seam (`say` in an answer: the desk, the
+service, the checker and `Lines.kt`), and every screen that is not written in Blood.
+
 ## What it has to do
 
 As Penpal's editor, and looking as it does: marks and their reasons, "Which one?" with the drawings
@@ -237,7 +254,7 @@ and the old editor goes when every row of its system is green.
 ## How to run it
 
 `spec/check.sh` checks `spec/Window.tla` with the others, and `spec/mutants.py` breaks it.
-`scripts/blood.sh test` runs the rest: Penpal's promises on the brain, Erle's promises, the lines
+`scripts/blood.sh test` gets the editor (from a clone beside Erle, or from GitHub) and runs the rest: Penpal's promises on the brain, Erle's promises, the lines
 against the service, the window, and the page for the phone. `scripts/blood.sh page` builds that
 page, and the Android build puts it in the app; `LinesTest` there holds the Kotlin side to
 `spec/desk-lines.txt`. `scripts/blood.sh speed` measures B4. It is part of what
