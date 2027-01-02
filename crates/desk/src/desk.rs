@@ -174,6 +174,12 @@ impl Desk {
             self.at.tell(&id, answer);
         } else if let Some(name) = text("changes") {
             self.at.tell(&id, if is_name(name) { json!({"changes": kept::changes(&self.at.places.taught, name)}) } else { own("name") });
+        } else if let Some(name) = text("keep").and_then(|key| key.strip_prefix(LANGUAGE_OF)) {
+            // Under a note's name, so it is beside the changes in the note and not among the settings.
+            let kept = is_name(name) && kept::keep_language(&self.at.places.taught, name, asked.get("value").unwrap_or(&Value::Null));
+            self.at.tell(&id, if kept { json!({}) } else { own("not kept") });
+        } else if let Some(name) = text("kept").and_then(|key| key.strip_prefix(LANGUAGE_OF)) {
+            self.at.tell(&id, json!({"value": kept::language(&self.at.places.taught, name)}));
         } else if let Some(key) = text("keep") {
             let kept = kept::keep(&self.at.places.settings, key, asked.get("value").unwrap_or(&Value::Null));
             self.at.tell(&id, if kept { json!({}) } else { own("not kept") });
@@ -412,6 +418,9 @@ fn is_name(name: &str) -> bool {
     !name.is_empty() && !name.contains('\\') && !name.chars().any(char::is_control) && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && part.trim() == part)
 }
 
+/// The setting that is one note's: which language it is in.
+const LANGUAGE_OF: &str = "text-language:";
+
 /// What the desk itself refuses, as the service says what it refuses.
 fn own(code: &str) -> Value {
     json!({"error": code, "say": words::say(code)})
@@ -576,7 +585,7 @@ impl At {
         let Some(note) = answer["note"].as_str().filter(|_| status == 200) else {
             sheets.forget(name);
             if status == 404 {
-                kept::forget_changes(&self.places.taught, name);
+                kept::forget(&self.places.taught, name);
             }
             return Some(Err(refused(status, &answer)));
         };
@@ -756,7 +765,7 @@ impl At {
         }
         *lock(&self.state) = answer["state"].as_str().map(String::from);
         for gone in answer["gone"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            kept::forget_changes(&self.places.taught, gone);
+            kept::forget(&self.places.taught, gone);
         }
         if answer["same"] == true {
             return json!({"same": true});

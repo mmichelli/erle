@@ -390,11 +390,12 @@ impl List {
 /// As many changes as are kept for one note: the newest.
 const CHANGES: usize = 200;
 
-/// Where the changes in one note are: a file named after the note without saying its name.
-fn changes_file(taught: &Path, name: &str) -> PathBuf {
+/// Where something of one note is, its changes or its language: a file named after the note without
+/// saying its name.
+fn note_file(taught: &Path, what: &str, name: &str) -> PathBuf {
     // FNV-1a: the same name is the same file on every start.
     let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
-    taught.join("changes").join(format!("{hash:016x}.json"))
+    taught.join(what).join(format!("{hash:016x}.json"))
 }
 
 /// One change, if it is one: where, what stood there, what stands there, and whether it was the
@@ -406,7 +407,7 @@ fn change(told: &Value) -> Option<Value> {
 
 /// What was changed in a note, as it was last handed over. None, if nothing was.
 pub fn changes(taught: &Path, name: &str) -> Value {
-    let told: Option<Value> = std::fs::read(changes_file(taught, name)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
+    let told: Option<Value> = std::fs::read(note_file(taught, "changes", name)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
     told.filter(|told| told["name"] == name).map_or_else(|| json!([]), |told| told["changes"].clone())
 }
 
@@ -414,18 +415,42 @@ pub fn changes(taught: &Path, name: &str) -> Value {
 pub fn changed(taught: &Path, name: &str, all: &Value) -> bool {
     let Some(all) = all.as_array().and_then(|all| all.iter().map(change).collect::<Option<Vec<_>>>()) else { return false };
     if all.is_empty() {
-        forget_changes(taught, name);
+        take_away(taught, "changes", name);
         return true;
     }
     let newest = &all[all.len().saturating_sub(CHANGES)..];
-    put(&changes_file(taught, name), json!({"name": name, "changes": newest}).to_string().as_bytes()).is_ok()
+    put(&note_file(taught, "changes", name), json!({"name": name, "changes": newest}).to_string().as_bytes()).is_ok()
 }
 
-/// The note is gone, and its changes with it.
-pub fn forget_changes(taught: &Path, name: &str) {
-    let file = changes_file(taught, name);
+/// The language the writer said a note is in, "en" or "nb". None, if the editor finds out.
+pub fn language(taught: &Path, name: &str) -> Value {
+    let told: Option<Value> = std::fs::read(note_file(taught, "languages", name)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
+    told.filter(|told| told["name"] == name).map_or(Value::Null, |told| told["language"].clone())
+}
+
+/// The note is in this language from here on. "" is "find out", and then nothing is kept.
+pub fn keep_language(taught: &Path, name: &str, language: &Value) -> bool {
+    match language.as_str() {
+        Some("") => {
+            take_away(taught, "languages", name);
+            true
+        }
+        Some("en" | "nb") => put(&note_file(taught, "languages", name), json!({"name": name, "language": language}).to_string().as_bytes()).is_ok(),
+        _ => false,
+    }
+}
+
+fn take_away(taught: &Path, what: &str, name: &str) {
+    let file = note_file(taught, what, name);
     if std::fs::remove_file(&file).is_ok() {
         settled(file.parent().unwrap_or(taught));
+    }
+}
+
+/// The note is gone, and its changes and its language with it.
+pub fn forget(taught: &Path, name: &str) {
+    for what in ["changes", "languages"] {
+        take_away(taught, what, name);
     }
 }
 
@@ -524,6 +549,22 @@ mod tests {
         assert_eq!((kept.as_array().unwrap().len(), kept[0]["start"].clone()), (200, json!(50)), "the newest 200");
         assert!(changed(disk.path(), "Work/Plan", &json!([])));
         assert_eq!(std::fs::read_dir(disk.path().join("changes")).unwrap().count(), 0, "none is no file");
+    }
+
+    #[test]
+    fn the_language_of_a_note_is_kept_until_the_note_is_gone_and_is_no_word() {
+        let disk = tempfile::tempdir().unwrap();
+        let (name, other) = ("Work/Blåbær og rømme, en lang historie om sommeren", "Plan");
+        assert_eq!(language(disk.path(), name), Value::Null);
+        assert!(keep_language(disk.path(), name, &json!("nb")) && keep_language(disk.path(), other, &json!("en")));
+        assert_eq!((language(disk.path(), name), language(disk.path(), other)), (json!("nb"), json!("en")));
+        for no in [json!("Hei"), json!(2), Value::Null] {
+            assert!(!keep_language(disk.path(), name, &no));
+        }
+        // "Find out" is nothing kept, and so is a note that is gone.
+        assert!(keep_language(disk.path(), other, &json!("")));
+        forget(disk.path(), name);
+        assert_eq!((language(disk.path(), name), language(disk.path(), other)), (Value::Null, Value::Null));
     }
 
     #[test]
